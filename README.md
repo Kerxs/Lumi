@@ -30,7 +30,7 @@
   <a href="https://kerxs.github.io/Lumi/media/intro.mp4"><img src="docs/media/video-poster.png" alt="观看介绍视频（1 分钟）" width="900"></a>
 </p>
 
-### Lumi 课光 1.0.0
+### Lumi 课光
 
 <table>
   <tr>
