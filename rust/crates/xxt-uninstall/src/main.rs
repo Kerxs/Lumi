@@ -1,5 +1,5 @@
 //! `卸载Lumi.exe` in the install folder (the Apps & features UninstallString). A small launcher
-//! (a full copy of Lumi.exe would double the portable zip): it only starts
+//! (a full copy of Lumi.exe would double the setup program): it only starts
 //! `Lumi.exe --uninstall <its own arguments>` next to it (the same mode, the same window,
 //! `--quiet` / `--keep-account` passed on), waits, and exits with the same code, so callers that wait
 //! for the uninstaller (Apps & features, `--quiet` scripts) see no difference. The app schedules the

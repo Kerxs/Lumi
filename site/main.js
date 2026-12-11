@@ -102,7 +102,6 @@
   // ---------- latest release ----------
   var PATTERNS = {
     setup: /setup.*\.exe$/i,
-    zip: /windows.*\.zip$/i,
     apk: /\.apk$/i
   };
   function mb(bytes) { return (bytes / 1048576).toFixed(1) + " MB"; }

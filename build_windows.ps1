@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# Builds the app (rust\ cargo workspace) into three things in dist\: the setup program, the portable zip, and the release folder they are made from.
+# Builds the app (rust\ cargo workspace) into dist\: the setup program and the release folder it is made from.
 # Needs: Rust (stable, x86_64-pc-windows-msvc) and the Visual Studio build tools.
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -27,13 +27,12 @@ foreach ($old in @("Lumi-Setup-*.exe", "Lumi-Windows-*.zip")) {
 }
 
 # dist\Lumi (Lumi.exe is also the task process; 卸载Lumi.exe is the small
-# xxt-uninstall launcher), the zip, and the setup program: a small launcher with the setup UI and
+# xxt-uninstall launcher) and the setup program: a small launcher with the setup UI and
 # the folder appended as one .tar.xz stream (crates\xxt-winsetup\src\payload.rs).
 & (Join-Path $release "xxt-pack.exe") --release $release --repo $projectRoot --out $distRoot --version $appVersion
 if ($LASTEXITCODE -ne 0) { throw "Packing failed." }
 $releaseDir = Join-Path $distRoot "Lumi"
 $installer = Join-Path $distRoot "Lumi-Setup-$appVersion.exe"
-$releaseZip = Join-Path $distRoot "Lumi-Windows-$appVersion.zip"
 
 # The task process loads and uses every heavy part once (captcha model, AI client, TLS, font, crypto).
 # Lumi.exe is a GUI program: capturing its output makes PowerShell wait for it.
@@ -58,5 +57,4 @@ if ((Get-ChildItem -LiteralPath $check -Recurse -File).Count -ne $want.Count) { 
 Remove-Item -LiteralPath $check -Recurse -Force
 
 Write-Host "Build complete: $(Join-Path $releaseDir 'Lumi.exe')"
-Write-Host "Release archive: $releaseZip"
 Write-Host "Installer: $installer"

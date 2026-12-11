@@ -6,6 +6,7 @@
 
 - 仓库整理：只保留当前的应用（`rust/`、`android/`）和它用到的东西。删掉了不再使用的旧实现和它的测试、旧版文档，CI 只跑 Rust、安卓和规则包工具。规则包工具改为独立的 `packaging/rules.py`（只用标准库，自带 Ed25519 签名，测试 `packaging/test_rules.py`）；`xxt-core/resource/schema.json`、`providers.json` 现在直接编辑。开发用的 Python 依赖只剩 `requirements-dev.txt`（验证码模型、图标、宣传素材）。应用本身不变。
 - 统计后台：服务器只接受“文件:函数:行号”格式的崩溃位置，而应用上报的是 `src/scheduler.rs:120`（文件:行号），带崩溃信息的整条上报都被拒收。`worker.js` 的 `FRAME` 改为两种都接受（测试 `panic locations without a function name are accepted`）。要重新部署服务器才生效。
+- 发行：不再提供 Windows 免安装 zip，Windows 只发安装程序（`xxt-pack` 不再打 zip，`xxt-setup` 去掉 zip 依赖；网站和 README 去掉下载项）。应用内更新本来就只选安装程序，不受影响。发行目录的 README.txt 改由 `packaging/README.txt` 提供（之前复制的文件在仓库整理时删掉了，打包会失败）。
 - 文字：网站、README 和仓库简介的介绍语改为“自动化客户端”。
 - CI：安卓任务直接用运行器自带的 SDK 装 NDK（`android-actions/setup-android` 在运行器上接受预览版许可时失败）。
 
@@ -14,6 +15,6 @@
 第一个版本。
 
 - 电脑版（Windows 10 / 11，Slint 界面）和手机版（Android 7.0+，Compose 界面）共用 Rust 任务核心 `xxt-core`：视频、章节检测、课件、直播和作业自动完成，需要手动的单独提醒；题库和 AI 答题（可加备用服务商，题目图片可识别）；验证码由 `xxt-onnx` 识别。
-- 发行文件：`Lumi-Setup-1.0.0.exe`（12.1 MB）、`Lumi-Windows-1.0.0.zip`（13.2 MB）、`Lumi-Android-1.0.0.apk`（14.2 MB）。
+- 发行文件：`Lumi-Setup-1.0.0.exe`（12.1 MB）、`Lumi-Android-1.0.0.apk`（14.2 MB）。
 - 兼容：安装程序能识别旧安装并迁移（`xxt_winsetup::legacy`：安装文件夹、快捷方式、“应用和功能”条目），第一次启动搬走旧的数据文件夹（`paths::LEGACY_WINDOWS_DATA_NAME`）、复制旧的界面设置（`prefs::migrate_legacy`）；已保存的加密账号照常能解开（DPAPI 附加熵不变）。手机 `versionCode` = 100000 + 主×10000 + 次×100 + 修订，比旧安装的都大，可以覆盖安装。旧安装经旧仓库的 v1.3.8（内容是本版本）更新上来。
 - 规则包渠道在本仓库的 Release `hotfix-channel`；新渠道第一次发布时接着旧渠道的 seq 编号（应用记住了 seq，不能变小）。

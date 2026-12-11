@@ -19,10 +19,10 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | ttf-parser | 0.25 | MIT 或 Apache-2.0 | 识别超星的字体反爬 |
 | ed25519-dalek、curve25519-dalek | 2 / 4 | BSD-3-Clause | 规则包签名校验 |
 | liblzma（含 xz） | 0.4 | MIT 或 Apache-2.0；xz 为 0BSD | 安装程序的安装内容、解压验证码模型 |
-| tar、zip | 0.4 / 9 | MIT 或 Apache-2.0 / MIT | 安装内容、免安装 zip、手机分享日志 |
+| tar、zip | 0.4 / 9 | MIT 或 Apache-2.0 / MIT | 安装内容、手机分享日志 |
+| zopfli | 0.8 | Apache-2.0 | zip 的依赖（手机分享日志） |
 | ICU4X 组件（icu_*、zerovec 等） | 2.x | Unicode-3.0 | 界面文字排版 |
 | parley、parley_engine | 0.12 | MIT 或 Apache-2.0；parley_engine 有本项目的修改（`rust/patches/README.md`） | 界面文字排版 |
-| zopfli | 0.8 | Apache-2.0 | 构建时压缩免安装 zip（不随程序分发） |
 | tiny-skia、femtovg | 0.12 / 0.28 | BSD-3-Clause / MIT 或 Apache-2.0 | 界面绘制 |
 | jni | 0.21 | MIT 或 Apache-2.0 | 手机版 Kotlin 与 Rust 的接口 |
 

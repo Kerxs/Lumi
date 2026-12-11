@@ -1,7 +1,7 @@
 //! The task process the desktop app starts: Lumi.exe itself.
 //! the window starts its own exe with these arguments and `main` hands them to [`dispatch`] before
 //! anything else. One exe instead of two: they would share most of
-//! their code (network, TLS, HTML, JSON, the core), which the portable zip would carry twice. The
+//! their code (network, TLS, HTML, JSON, the core), which the setup program would carry twice. The
 //! `chaoxing-worker` binary (src/main.rs) is the same thing for development.
 //!
 //!   --worker <config.ini> <data-directory>        one run; events on stdout, answers on stdin

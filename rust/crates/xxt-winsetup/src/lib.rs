@@ -265,7 +265,7 @@ pub fn needs_register(installed: Option<&Installed>, uninstall_string: Option<&s
 /// are running (other than this one).
 ///
 /// Only processes from the install folder hold its files: another copy elsewhere (a second
-/// install, a portable zip) must not block installing or uninstalling this one. A process whose
+/// install, a copied folder) must not block installing or uninstalling this one. A process whose
 /// path cannot be read (another user's, elevated) is counted, to stay on the safe side.
 pub fn running_app_processes(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
@@ -633,7 +633,7 @@ mod tests {
         assert_eq!(folder_removal_command(Path::new(r"C:\%TEMP%\x")), None);
     }
 
-    /// A copy running from another folder (the user's own install, a portable zip) does not
+    /// A copy running from another folder (the user's own install, a copied folder) does not
     /// block installing into this one; one running from this folder does.
     #[cfg(windows)]
     #[test]

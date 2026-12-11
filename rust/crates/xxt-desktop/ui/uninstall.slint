@@ -63,7 +63,7 @@ export component UninstallWindow inherits Window {
                         color: Theme.muted;
                         text: root.installed
                             ? "卸载向导将从这台电脑上移除 Lumi 课光" + (root.version != "" ? " " + root.version : "") + "。"
-                            : "当前运行的程序不是通过安装程序安装的（例如免安装版或开发版），无法在这里卸载。直接删除程序文件夹即可。";
+                            : "当前运行的程序不是通过安装程序安装的（例如开发版或复制来的程序），无法在这里卸载。直接删除程序文件夹即可。";
                     }
                     if root.installed: VerticalLayout {
                         spacing: 14px;

@@ -26,7 +26,6 @@ promo = ["dep:i-slint-backend-testing", "dep:serde_json"]
 xxt-winsetup.workspace = true
 liblzma = { version = "0.4", features = ["static"] }
 png.workspace = true
-zip = { version = "9", default-features = false, features = ["deflate", "deflate-zopfli"] }
 slint = { version = "1.14", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "renderer-software", "accessibility"] }
 i-slint-backend-testing = { version = "=1.19.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }

@@ -6,7 +6,6 @@
 //!   卸载Lumi.exe (the small xxt-uninstall launcher), ocr\common_old.onnx, LICENSE.txt,
 //!   README.txt, THIRD_PARTY_NOTICES.md, PRIVACY.md
 //!   (ocr\common_old.onnx.xz: the captcha model xz-compressed, unpacked in memory by xxt_core::ocr)
-//! * `dist\Lumi-Windows-<ver>.zip` — that folder (portable copy, Deflate)
 //! * `dist\Lumi-Setup-<ver>.exe` — the launcher (xxt-setup-stub) with the payload appended:
 //!   the setup program (xxt-setup.exe) first, then the folder, in one solid stream (see payload.rs)
 //!
@@ -32,10 +31,6 @@ fn copy(from: &Path, to: &Path) {
     std::fs::copy(from, to).unwrap_or_else(|e| fail(&format!("{} -> {}: {e}", from.display(), to.display())));
 }
 
-/// Zopfli: still plain Deflate (every unzip tool, Explorer included, opens it), about 5% smaller than
-/// zlib's level 9 and much slower to write. Levels above 9 are zopfli iterations.
-const ZOPFLI_ITERATIONS: i64 = 15;
-
 /// `to` = `from` as one .xz stream (preset 9e), the way ocr::read_model reads it.
 fn xz_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(p) = to.parent() {
@@ -48,41 +43,6 @@ fn xz_file(from: &Path, to: &Path) -> std::io::Result<()> {
     );
     enc.write_all(&data)?;
     enc.finish()?.flush()
-}
-
-fn zip_folder(folder: &Path, root: &str, out: &Path) -> std::io::Result<()> {
-    let f = std::fs::File::create(out)?;
-    let mut z = zip::ZipWriter::new(std::io::BufWriter::new(f));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .compression_level(Some(ZOPFLI_ITERATIONS))
-        .large_file(false);
-    let mut files = Vec::new();
-    let mut stack = vec![folder.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d)? {
-            let e = e?;
-            if e.file_type()?.is_dir() {
-                stack.push(e.path());
-            } else {
-                files.push(e.path());
-            }
-        }
-    }
-    files.sort();
-    for p in files {
-        let rel = p.strip_prefix(folder).unwrap().to_string_lossy().replace('\\', "/");
-        // already compressed: stored (Deflate would only make it bigger and take minutes)
-        let opts = if rel.ends_with(".xz") {
-            opts.compression_method(zip::CompressionMethod::Stored).compression_level(None)
-        } else {
-            opts
-        };
-        z.start_file(format!("{root}/{rel}"), opts)?;
-        z.write_all(&std::fs::read(&p)?)?;
-    }
-    z.finish()?;
-    Ok(())
 }
 
 fn main() {
@@ -114,17 +74,13 @@ fn main() {
     xz_file(&model, &folder.join("ocr").join("common_old.onnx.xz")).unwrap_or_else(|e| fail(&format!("captcha model: {e}")));
     for (from, to) in [
         ("LICENSE", "LICENSE.txt"),
-        ("README_DESKTOP.md", "README.txt"),
+        ("packaging/README.txt", "README.txt"),
         ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
         ("PRIVACY.md", "PRIVACY.md"),
     ] {
         copy(&repo.join(from), &folder.join(to));
     }
     println!("release folder: {}", folder.display());
-
-    let zip_path = out.join(format!("Lumi-Windows-{version}.zip"));
-    zip_folder(&folder, ws::APP_NAME, &zip_path).unwrap_or_else(|e| fail(&format!("zip: {e}")));
-    println!("zip: {} ({:.1} MB)", zip_path.display(), mb(&zip_path));
 
     let setup = out.join(format!("Lumi-Setup-{version}.exe"));
     copy(&release.join("xxt-setup-stub.exe"), &setup);

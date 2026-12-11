@@ -36,7 +36,7 @@
   <tr>
     <td width="33%" valign="top"><b>选好课程，点开始</b><br>视频看到最后一秒，章节检测、课件、直播和作业自动完成；需要你自己做的会单独提醒。</td>
     <td width="33%" valign="top"><b>电脑和手机</b><br>Windows 和 Android 用同一套任务核心，验证码用同一个模型识别；手机也能用局域网里的模型。</td>
-    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.1 MB，免安装 zip 13.2 MB，手机 APK 14.2 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
+    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.1 MB，手机 APK 14.2 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
   </tr>
 </table>
 
@@ -61,8 +61,7 @@
 
 | 系统 | 下载 | 说明 |
 | --- | --- | --- |
-| Windows 10 / 11 | [安装程序](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Setup-*.exe`） | 推荐。按当前用户安装，不需要管理员权限；可以在应用内更新 |
-| Windows 10 / 11 | [免安装版](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Windows-*.zip`） | 解压后运行 `Lumi.exe` |
+| Windows 10 / 11 | [安装程序](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Setup-*.exe`） | 按当前用户安装，不需要管理员权限；可以在应用内更新 |
 | Android 7.0 及以上 | [APK](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Android-*.apk`） | 正式版。需要允许“安装未知应用”；纯血鸿蒙不能安装 |
 
 视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装。
@@ -119,7 +118,7 @@ Windows 10 / 11 x64，PowerShell：
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
 ```
 
-需要 Rust（stable，MSVC）。生成 `dist\Lumi-Setup-<版本>.exe`、`dist\Lumi-Windows-<版本>.zip` 和 `dist\Lumi\`。源码在 [`rust/`](rust/)。提交前跑：
+需要 Rust（stable，MSVC）。生成 `dist\Lumi-Setup-<版本>.exe` 和 `dist\Lumi\`。源码在 [`rust/`](rust/)。提交前跑：
 
 ```powershell
 pwsh rust\check.ps1

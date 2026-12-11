@@ -37,7 +37,7 @@ thiserror = "2"
 xxt-core = { path = "crates/xxt-core", default-features = false }
 xxt-winsetup = { path = "crates/xxt-winsetup" }
 
-# Release builds are optimized for size (setup, portable zip and APK aim at 15 MiB, see CLAUDE.md):
+# Release builds are optimized for size (setup and APK aim at 15 MiB, see CLAUDE.md):
 # opt-level "z" + fat LTO for everything (the task process and the window are network / UI bound),
 # except the captcha model interpreter, xxt-onnx, which keeps opt-level 3 (at "z" a captcha took
 # 0.3 s instead of 0.15 s). The setup UI must use the same settings as Lumi.exe: the setup

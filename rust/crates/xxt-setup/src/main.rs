@@ -3,7 +3,7 @@
 //!
 //! `--silent [--dir PATH] [--no-shortcuts] [--no-deps]` installs without UI (exit code 0 on
 //! success); `--extract PATH` only unpacks the program's files (no registry entry, no shortcuts,
-//! no check for a running copy) — for a portable copy and to verify a built setup program.
+//! no check for a running copy) — to verify a built setup program.
 //! Log: %TEMP%\xxtplus-setup.log.
 
 #![windows_subsystem = "windows"]
