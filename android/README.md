@@ -29,7 +29,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk
 ```
 
-NDK 从 `ANDROID_NDK_HOME` 或 `local.properties` 的 `sdk.dir` 下的 `ndk\<最新版本>` 查找。Gradle 的 `cargoBuild` 任务用 cargo-ndk 编出 arm64-v8a 和 x86_64 两份 `.so` 到 `app/build/generated/jniLibs`（不进仓库）。验证码模型取自仓库根目录 `.venv\Lib\site-packages\ddddocr\common_old.onnx`（先按 `requirements-desktop.txt` 建好 .venv），`syncSharedAssets` 把它压成 `assets/ocr/common_old.onnx.xz`（13 → 6.1 MB，构建时用 org.tukaani:xz），核心读取时在内存里解压。APK 里没有项目所在路径和用户名：`cargoBuild` 用 `--remap-path-prefix` 去掉了。
+NDK 从 `ANDROID_NDK_HOME` 或 `local.properties` 的 `sdk.dir` 下的 `ndk\<最新版本>` 查找。Gradle 的 `cargoBuild` 任务用 cargo-ndk 编出 arm64-v8a 和 x86_64 两份 `.so` 到 `app/build/generated/jniLibs`（不进仓库）。验证码模型取自仓库根目录 `.venv\Lib\site-packages\ddddocr\common_old.onnx`（先按 `requirements-dev.txt` 建好 .venv），`syncSharedAssets` 把它压成 `assets/ocr/common_old.onnx.xz`（13 → 6.1 MB，构建时用 org.tukaani:xz），核心读取时在内存里解压。APK 里没有项目所在路径和用户名：`cargoBuild` 用 `--remap-path-prefix` 去掉了。
 
 Android Gradle 插件拒绝含中文的项目路径（项目文件夹名是中文），所以通过 ASCII 目录联接构建：
 
@@ -53,8 +53,4 @@ cd D:\Claude\xxtplus\android
 
 **原生库构建目录**：NDK 的链接器打不开含中文的路径（项目文件夹名是中文），`cargoBuild` 把 cargo 的输出放在 `%USERPROFILE%\.cache\xxtplus-cargo-android`（环境变量 `XXTPLUS_CARGO_ANDROID_DIR` 可改）。CI 用 `-Pxxtplus.ocrModel=<路径>` 指定验证码模型（从 ddddocr 1.6.1 的安装包里取，不安装）。
 
-版本号与电脑版同步：`versionName` 与 `rust/Cargo.toml` 的 workspace 版本一致，`versionCode` = 100000 + 主×10000 + 次×100 + 修订（1.0.0 → 110000；改名前的旧版是 主×10000 + 次×100 + 修订，1.3.7 → 10307，新的必须比它大才能覆盖安装）。
-
-## 旧代码
-
-`app/src/main/python/` 是 1.3.5 及以前（Chaquopy）的 Python 桥接，不再打进 APK；仓库里的 Python 测试（`tests/`）仍用它核对旧版行为，旧版的任务代码热更新也还依赖那份 Python 代码。
+版本号与电脑版同步：`versionName` 与 `rust/Cargo.toml` 的 workspace 版本一致，`versionCode` = 100000 + 主×10000 + 次×100 + 修订（1.0.0 → 110000；加 100000 是为了比旧安装的版本号都大，否则不能覆盖安装）。

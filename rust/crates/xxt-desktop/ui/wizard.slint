@@ -1,4 +1,4 @@
-// Frame shared by the setup program and the uninstaller (Setup.qml / Uninstall.qml): left pane
+// Frame shared by the setup program and the uninstaller: left pane
 // with the brand and the steps (a marker slides to the current one), right side with a title bar
 // (drag to move, minimise, close), the pages and a button row.
 
@@ -16,7 +16,7 @@ export component WizardPage inherits Rectangle {
     animate x { duration: Theme.slow; easing: ease-out; }
 }
 
-// The finish page's round check / warning (Setup.qml done page): pops in with a slight overshoot,
+// The finish page's round check / warning: pops in with a slight overshoot,
 // the glyph a moment later, each time its page becomes current.
 export component ResultBadge inherits Rectangle {
     in property <bool> ok;

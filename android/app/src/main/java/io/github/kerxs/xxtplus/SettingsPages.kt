@@ -333,7 +333,7 @@ private fun DataPage(snackbar: SnackbarHostState) {
     XCard(Modifier.fillMaxWidth(), title = "恢复默认设置", subtitle = "答题、推送等设置恢复默认，账号信息保留") {
         XButton("恢复默认设置", { confirm = "reset" }, Modifier.fillMaxWidth(), enabled = !RunState.running)
     }
-    // 匿名使用统计（api/telemetry.py，默认关闭）和一键反馈（打开 GitHub，由用户自己提交）
+    // 匿名使用统计和一键反馈（打开 GitHub，由用户自己提交）
     var feedbackText by remember { mutableStateOf("") }
     var feedbackUrl by remember { mutableStateOf("") }
     XCard(Modifier.fillMaxWidth(), title = "匿名使用统计",

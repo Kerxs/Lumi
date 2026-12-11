@@ -1,6 +1,4 @@
-//! The task process (Lumi.exe itself with `--worker`, see xxt_worker; chaoxing-worker.exe
-//! before 1.3.6's size work): started with the same arguments and environment as the Qt app
-//! used; its output is handed to the UI thread as text, its exit code when it ends.
+//! The task process (Lumi.exe itself with `--worker`, see xxt_worker): its output is handed to the UI thread as text, its exit code when it ends.
 
 use parking_lot::Mutex;
 use std::io::{Read, Write};
@@ -161,8 +159,7 @@ mod tests {
         assert_eq!(d.decode(&bytes[4..]), "习");
     }
 
-    /// test_output_parser.py StreamDecoder: the Rust task process always writes UTF-8, so the
-    /// GB18030 fallback is gone; bytes that are not UTF-8 (a foreign program, a damaged pipe)
+    /// The task process always writes UTF-8; bytes that are not UTF-8 (a foreign program, a damaged pipe)
     /// must not stop the decoder or swallow the lines after them.
     #[test]
     fn bytes_that_are_not_utf8_do_not_lose_later_lines() {

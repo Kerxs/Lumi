@@ -1,7 +1,7 @@
 //! A small ONNX reader and interpreter for exactly the operators ddddocr's `common_old.onnx` uses
-//! (a dynamically quantized CNN, a com.microsoft DynamicQuantizeLSTM and a quantized MatMul). It
-//! replaced tract (1.3.6): tract was most of the task process's size and of the phone library, and
-//! the model needs only these 17 operators. Its own crate so that it keeps opt-level 3 while the
+//! (a dynamically quantized CNN, a com.microsoft DynamicQuantizeLSTM and a quantized MatMul). A
+//! general interpreter (tract) would be most of the task process's size and of the phone library,
+//! and the model needs only these 17 operators. Its own crate so that it keeps opt-level 3 while the
 //! rest of the release build is optimized for size (rust/Cargo.toml).
 //!
 //! Each operator computes what ONNX Runtime computes, in the graph's order: the integer products are

@@ -1,4 +1,4 @@
-//! AI service providers (ui/cloudmodels.py): built-in companies, the user's 自定义服务商,
+//! AI service providers: built-in companies, the user's 自定义服务商,
 //! model lists and the 测试一下 check. Data in `resource/providers.json`.
 
 use crate::http::{Client, Request};
@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(left, 2);
     }
 
-    // ---- test_cloudmodels.py / test_ai_setup_simple.py
+    // ---- providers, model lists, 测试一下
 
     #[test]
     fn custom_problems_and_damaged_values() {

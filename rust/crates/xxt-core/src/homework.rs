@@ -1,4 +1,4 @@
-//! 作业 (the course's 作业 tab) and 课堂活动 (api/homework.py).
+//! 作业 (the course's 作业 tab) and 课堂活动.
 //!
 //! 作业: the course page has the hidden field `workEnc`; the list is `mooc2/work/list`; every entry
 //! is `<li data="…/work/task?…">` with the title in `p.overHidden2` and the state in `p.status`. The
@@ -103,7 +103,7 @@ pub fn parse_course_page(html: &str) -> Vec<(String, String)> {
     found
 }
 
-/// parse_qs without blank values (the Python default): first value of each key.
+/// Query parameters without blank values: first value of each key.
 fn query_params(url: &str) -> Vec<(String, String)> {
     let query = url.split_once('?').map(|(_, q)| q.split('#').next().unwrap_or("")).unwrap_or("");
     let mut out: Vec<(String, String)> = Vec::new();

@@ -1,4 +1,4 @@
-//! Checks before 开始运行 and in the first-run guide (core/settings.py), same wording on both apps.
+//! Checks before 开始运行 and in the first-run guide, same wording on both apps.
 //! `values` uses the schema ids plus common.username / common.password / common.use_cookies.
 
 use crate::schema::{self, Values};

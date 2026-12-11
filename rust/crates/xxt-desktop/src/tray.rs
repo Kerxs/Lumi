@@ -1,4 +1,4 @@
-//! 系统托盘 (ui/tray.py): icon with 显示主窗口 / 开始运行·停止运行 / 退出, click to show the
+//! 系统托盘: icon with 显示主窗口 / 开始运行·停止运行 / 退出, click to show the
 //! window, balloon messages. Shell_NotifyIcon on a message-only window of the UI thread.
 
 #[cfg(windows)]

@@ -482,7 +482,7 @@ class TaskService : Service() {
         if (ok) idleReceiver = r
     }
 
-    /** Logs network loss / return; the task itself waits for the network (api/net.py). */
+    /** Logs network loss / return; the task itself waits for the network. */
     private fun watchNetwork() {
         if (networkCallback != null) return
         val cm = getSystemService(android.net.ConnectivityManager::class.java)

@@ -1,4 +1,4 @@
-//! Video preview (VideoView.qml): a WebView2 child window (wry) laid over the video area of the
+//! Video preview: a WebView2 child window (wry) laid over the video area of the
 //! run panel. Pages and videos come from the local proxy (videoproxy.rs), which adds the Referer
 //! the CDN wants.
 //!

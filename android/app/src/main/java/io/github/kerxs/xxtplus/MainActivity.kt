@@ -96,7 +96,7 @@ private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_P
  * disclaimer is asked again only when its text changes.
  */
 object Guide {
-    // 2: + 自动完成 step (1.2.8) · 3: + 匿名统计 (1.3.0)
+    // 2: + 自动完成 step · 3: + 匿名统计
     const val VERSION = 3
     const val TELEMETRY_PAGE = 5
     const val AUTO_PAGE = 3
@@ -225,7 +225,7 @@ private fun LoadErrorScreen(message: String, retry: () -> Unit) {
     }
 }
 
-/** Desktop UpdateDialog.qml: version, notes, download progress, 下载并安装 / 稍后. */
+/** Same as the desktop update dialog: version, notes, download progress, 下载并安装 / 稍后. */
 @Composable
 private fun UpdateDialog() {
     val ctx = LocalContext.current

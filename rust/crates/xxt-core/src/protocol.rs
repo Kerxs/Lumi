@@ -1,8 +1,8 @@
-//! The worker's stdout protocol, both directions (worker.py + ui/output_parser.py).
+//! The worker's stdout protocol, both directions.
 //!
 //! The task process writes loguru-style log lines, tqdm-style progress bars, the course list
-//! as printed by main.py, input prompts, and `__CX_…__{json}` lines; the window turns them back
-//! into [`Event`]s. Lines are the same as the Python worker's, so either side can be swapped.
+//! as the run prints them, input prompts, and `__CX_…__{json}` lines; the window turns them back
+//! into [`Event`]s.
 
 use crate::event::Event;
 use once_cell::sync::Lazy;
@@ -312,9 +312,9 @@ mod tests {
         assert_eq!(roundtrip(m.clone()), vec![m]);
     }
 
-    // ---- tests/test_output_parser.py, case by case
+    // ---- reading the protocol, case by case
 
-    // the fixture of test_output_parser.py (loguru prints milliseconds)
+    // a log line as the run writes it (with milliseconds)
     const LOGURU: &str =
         "\u{1b}[32m2026-11-03 17:43:04.123\u{1b}[0m | \u{1b}[1mINFO    \u{1b}[0m | api.base:study:1 - \u{1b}[1m{}\u{1b}[0m";
 

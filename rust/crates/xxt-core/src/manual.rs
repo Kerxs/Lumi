@@ -1,4 +1,4 @@
-//! Task points this program does not complete, reported for manual completion (api/manual.py).
+//! Task points this program does not complete, reported for manual completion.
 //!
 //! Two steps so that few reminders become popups: `report` only says "可能需要手动，正在确认"
 //! (the event carries `checking`); the scheduler looks again (`scheduler::settle_manual`) and then
@@ -306,7 +306,7 @@ pub fn obj(v: Value) -> Obj {
 
 #[cfg(test)]
 mod tests {
-    //! test_manual_tasks.py / test_v130_manual_confirm.py (the manual.py half): once per task
+    //! Once per task
     //! point, "checking" first, confirm → popup event + push, dismiss / resolve take it back.
     use super::*;
     use crate::event::Event;

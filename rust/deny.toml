@@ -19,7 +19,7 @@ ignore = [
     # verify Ed25519 signatures of the rules channel (ed25519-dalek). Drop when ed25519-dalek moves on.
     { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; stable builds use serial/AVX2" },
     # ttf-parser unmaintained, no safe upgrade: reads glyph outlines of 超星's obfuscation font
-    # (font.rs, a fixed set of glyphs mapped to resource/font_map_table.json). No known
+    # (font.rs, a fixed set of glyphs mapped to xxt-core/resource/font_map_table.json). No known
     # vulnerability; replacing it (skrifa / read-fonts) is planned work, not an emergency.
     { id = "RUSTSEC-2026-0192", reason = "unmaintained, no vulnerability; replacement planned" },
     # chrono unmaintained: local date/time formatting for logs and file names only. No known

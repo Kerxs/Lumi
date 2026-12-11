@@ -1,4 +1,4 @@
-// 运行面板 (DashboardPage.qml): left column = state, parameters, task list, log; right = the
+// 运行面板: left column = state, parameters, task list, log; right = the
 // read-only visual panel (video / quiz).
 
 import { Theme, Icons } from "theme.slint";
@@ -148,7 +148,7 @@ component LogPanel inherits Card {
     icon: Icons.log;
     if expanded: VerticalLayout {
         spacing: 8px;
-        // 1.3.5's filter and 复制当前日志 (LogPanel.qml)
+        // filter and 复制当前日志
         HorizontalLayout {
             spacing: 6px;
             Segmented {
@@ -444,8 +444,7 @@ export component DashboardPage inherits Rectangle {
         spacing: Theme.gap;
         // When everything fits, the column is exactly the window's height (nothing scrolls, as
         // before). When it does not (a short window, the account bar shown, 200% scaling), it keeps
-        // its minimum height and scrolls, so the log is never pushed out of the window (1.3.5's
-        // leftScroll, Issue #1).
+        // its minimum height and scrolls, so the log is never pushed out of the window.
         left-scroll := Flickable {
             // narrow windows (down to adaptive.rs MIN) keep both columns: this one gives up width first
             width: root.left-w;

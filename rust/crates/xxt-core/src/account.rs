@@ -1,4 +1,4 @@
-//! Account data and run logs in the user data folder (数据与隐私, core/account.py).
+//! Account data and run logs in the user data folder (数据与隐私).
 
 use crate::config::Ini;
 use std::path::{Path, PathBuf};

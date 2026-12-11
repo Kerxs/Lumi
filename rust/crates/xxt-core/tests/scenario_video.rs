@@ -1,5 +1,4 @@
-//! Video scenarios against the mock (ported from tests/test_video_*.py, test_v130_captcha*.py,
-//! test_v135_captcha_stats.py): end confirmation from the task card, "待确认", captcha restarts.
+//! Video scenarios against the mock: end confirmation from the task card, "待确认", captcha restarts.
 
 mod common;
 

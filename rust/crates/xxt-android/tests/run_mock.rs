@@ -1,4 +1,4 @@
-//! tests/test_android_bridge.py RunTest: `run()` sends the run's events to the app as JSON, the
+//! `run()` sends the run's events to the app as JSON, the
 //! course question is answered through `answer()`, and the exit code comes back. Here the run is
 //! a real one against the local mock of 超星 (`http::test_origin`, debug builds only).
 
@@ -34,7 +34,7 @@ fn a_phone_run_events_course_choice_and_exit_code() {
     xxt_core::http::test_origin::set(Some(&format!("http://127.0.0.1:{port}")));
     let d = tempfile::tempdir().unwrap();
     let data = d.path().join("data");
-    bridge::setup(&data.display().to_string(), &"cd".repeat(32), "", "1.3.6", "Android 15");
+    bridge::setup(&data.display().to_string(), &"cd".repeat(32), "", "1.0.0", "Android 15");
     std::fs::write(data.join("cookies.txt"), "_uid=42;fid=1024;UID=42").unwrap();
     let config = data.join("config.ini");
     std::fs::write(

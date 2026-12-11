@@ -1,7 +1,7 @@
 //! The one runtime component the app needs from the system: the Microsoft Edge WebView2 Runtime
 //! (video preview). Windows 11 has it; Windows 10 may not. If it is missing the setup program
 //! downloads Microsoft's Evergreen bootstrapper, checks it carries a valid Microsoft Authenticode
-//! signature and runs it silently (per-user when not elevated). (ui/runtime_deps.py)
+//! signature and runs it silently (per-user when not elevated).
 
 use crate::reg::{self, Root};
 use std::io::{Read, Write};
@@ -149,7 +149,7 @@ pub fn install_with(work: &Path, progress: &mut dyn FnMut(&str, f32), deps: Deps
 
 #[cfg(test)]
 mod tests {
-    //! tests/test_runtime_deps.py: download → signature → run → check, the bootstrapper removed.
+    //! Download → signature → run → check, the bootstrapper removed.
     use super::*;
     use std::cell::RefCell;
 

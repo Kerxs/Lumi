@@ -1,9 +1,8 @@
 //! Signed rules pack: values that change when 超星 changes (salts, thresholds, retry counts …).
 //!
-//! The defaults are built in (`resource/rules.json`). A newer set can come from the same signed
-//! channel as the old Python hot updates (release `hotfix-channel`), under file names old app
-//! versions never look at: `rules-manifest.json` and `xxtplus-rules-<id>.json`. Trust and safety
-//! rules are those of core/hotfix.py:
+//! The defaults are built in (`resource/rules.json`). A newer set can come from the signed channel
+//! (release `hotfix-channel` of [`REPO`]): `rules-manifest.json` and `xxtplus-rules-<id>.json`,
+//! built with packaging/rules.py. Trust and safety:
 //! * the manifest is signed with the developer's Ed25519 key (`PUBLIC_KEY`, same key);
 //! * `seq` never goes back (an old manifest cannot bring back a revoked pack);
 //! * a pack names the app versions it is for (`app_min`–`app_max`), and can be `revoked`;
@@ -482,10 +481,10 @@ mod tests {
         let pk = sk.verifying_key().to_bytes();
         let pack = br#"{"values":{"captcha.cooldown":40}}"#;
         let payload = json!({"format": 1, "seq": 3, "revoked": [1], "packages": [
-            {"id": 1, "file": "xxtplus-rules-1.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.3.6", "app_max": "1.3.9"},
-            {"id": 2, "file": "xxtplus-rules-2.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.3.6", "app_max": "1.3.9"},
-            {"id": 3, "file": "xxtplus-rules-3.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.4.0", "app_max": "1.4.0"},
-            {"id": 4, "file": "evil.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.3.6", "app_max": "1.3.9"}
+            {"id": 1, "file": "xxtplus-rules-1.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.0.0", "app_max": "1.0.9"},
+            {"id": 2, "file": "xxtplus-rules-2.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.0.0", "app_max": "1.0.9"},
+            {"id": 3, "file": "xxtplus-rules-3.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.1.0", "app_max": "1.1.0"},
+            {"id": 4, "file": "evil.json", "sha256": sha256_hex(pack), "size": pack.len(), "app_min": "1.0.0", "app_max": "1.0.9"}
         ]})
         .to_string();
         let sig = hex::encode(sk.sign(payload.as_bytes()).to_bytes());
@@ -494,9 +493,9 @@ mod tests {
         assert!(read_manifest(raw.as_bytes(), None).is_none(), "other key");
         let tampered = raw.replace("\\\"seq\\\":3", "\\\"seq\\\":9");
         assert!(read_manifest(tampered.as_bytes(), Some(&pk)).is_none());
-        let c = candidates(&m, "1.3.6", &[]);
+        let c = candidates(&m, "1.0.6", &[]);
         assert_eq!(c.iter().map(|p| p["id"].as_i64().unwrap()).collect::<Vec<_>>(), vec![2]);
-        assert!(candidates(&m, "1.3.6", &[2]).is_empty());
+        assert!(candidates(&m, "1.0.6", &[2]).is_empty());
         let v = read_pack(pack, &c[0]).unwrap();
         assert_eq!(v["captcha.cooldown"], json!(40));
         assert!(read_pack(b"{}", &c[0]).is_none());
@@ -504,11 +503,11 @@ mod tests {
 
     #[test]
     fn versions_compare() {
-        assert!(cmp_version(&parse_version("1.3.6"), &parse_version("v1.3.10")).is_lt());
-        assert!(cmp_version(&parse_version("1.3"), &parse_version("1.3.0")).is_eq());
+        assert!(cmp_version(&parse_version("1.0.6"), &parse_version("v1.0.10")).is_lt());
+        assert!(cmp_version(&parse_version("1.0"), &parse_version("1.0.0")).is_eq());
     }
 
-    // ---- tests/test_hotfix.py, on a local channel (the rules are process-wide: one test)
+    // ---- the channel, on a local server (the rules are process-wide: one test)
 
     struct Channel {
         sk: SigningKey,

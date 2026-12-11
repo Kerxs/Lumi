@@ -1,4 +1,4 @@
-//! AES-128-CBC login encryption (api/cipher.py): key = IV = "u2oh6Vu^HWe4_AES", PKCS7, base64.
+//! AES-128-CBC login encryption: key = IV = "u2oh6Vu^HWe4_AES", PKCS7, base64.
 
 use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use base64::Engine;

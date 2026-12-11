@@ -1,6 +1,6 @@
 //! Captcha text recognition: ddddocr's `common_old.onnx` run by the `xxt-onnx` crate (pure Rust, the same on
-//! the desktop and the phone, bit-identical to ONNX Runtime). Preprocessing is a port of android/tools/ocr_reference.py, which is
-//! checked against Pillow pixel for pixel (tests/test_ocr_reference.py): resize to height 64 with
+//! the desktop and the phone, bit-identical to ONNX Runtime). Preprocessing matches Pillow pixel for pixel
+//! (tests/fixtures/ocr_pre.json, from rust/tools/gen_ocr_fixtures.py): resize to height 64 with
 //! Pillow's LANCZOS fixed-point coefficients (palette images NEAREST, RGBA premultiplied), RGB -> L
 //! with Pillow's formula, /255, CTC decode.
 

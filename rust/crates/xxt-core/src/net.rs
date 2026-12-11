@@ -95,7 +95,7 @@ pub fn retry<T>(what: &str, attempts: u32, mut f: impl FnMut() -> Result<T>) -> 
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_network_recovery.py and test_v134_fixes.py (net.retry).
+    //! Waiting for the network, and net::retry.
     use super::*;
     use crate::http::HttpError;
     use std::sync::atomic::{AtomicUsize, Ordering};

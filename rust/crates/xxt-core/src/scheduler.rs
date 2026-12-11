@@ -1,4 +1,4 @@
-//! Chapter scheduling (main.py: process_job, process_chapter, JobProcessor).
+//! Chapter scheduling (process_job, process_chapter, JobProcessor).
 //!
 //! Chapters go through a priority queue (by index) to `jobs` worker threads. A failing chapter is
 //! retried (5 tries), then after logging in again (5 more), then the run stops — unless every try
@@ -1101,7 +1101,7 @@ mod tests {
         assert_eq!(completion_report(&[]), "");
     }
 
-    /// test_v131 task statistics: retries are not failures, only a chapter given up counts `.fail`.
+    /// Task statistics: retries are not failures, only a chapter given up counts `.fail`.
     #[test]
     fn only_a_chapter_given_up_counts_its_failed_kinds() {
         let _g = crate::testsrv::lock();

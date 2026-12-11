@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "libxxtplus.so: the task core for the Android app, called through JNI (replaces the Chaquopy bridge xxtplus_android.py)"
+description = "libxxtplus.so: the task core for the Android app, called through JNI"
 
 [lib]
 name = "xxtplus"

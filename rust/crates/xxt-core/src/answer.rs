@@ -1,9 +1,8 @@
-//! Answer sources (api/answer.py): the answer cache, the question banks (言溪 / GO题 / LIKE知识库 /
+//! Answer sources: the answer cache, the question banks (言溪 / GO题 / LIKE知识库 /
 //! TikuAdapter), the AI source (OpenAI-compatible, backups with failover, images, batching) and
 //! 硅基流动, chained in the configured order.
 //!
-//! Differences from the Python version: the redo feedback is passed per call instead of being
-//! stored on the shared source, and 手动输入题库 (TikuManual, terminal input) is not available —
+//! The redo feedback is passed per call (not stored on the shared source), and 手动输入题库 (TikuManual, terminal input) is not available —
 //! the apps always skipped it.
 
 use crate::aichat::{AiError, AiErrorKind, ChatClient};
@@ -1624,7 +1623,7 @@ impl Tiku {
         matching::check_answer(answer, qtype, &self.true_list, &self.false_list, false)
     }
 
-    /// Answers for every question (titles are cleaned in place, like the Python version). The
+    /// Answers for every question (titles are cleaned in place). The
     /// cache comes first; in a redo round (`feedback`) the questions marked wrong skip it.
     pub fn query_all(&self, qs: &mut [Question], delay: f64, feedback: &[String]) -> Vec<Answer> {
         let mut results: Vec<Answer> = vec![(None, None); qs.len()];
@@ -1757,8 +1756,7 @@ mod tests {
         assert_eq!(switch_reason(&e), Some(Switch::Skip(RETRY_AFTER)));
     }
 
-    // ---- failover: ported from tests/test_ai_failover.py (FailoverTest) and
-    // test_v134_fixes.py (ContentFilterTest). Each test has its own hosts: the skip table is global.
+    // ---- failover (and content-filter refusals). Each test has its own hosts: the skip table is global.
 
     fn err(kind: AiErrorKind, message: &str) -> AiError {
         AiError {
@@ -1909,7 +1907,7 @@ mod tests {
         assert_eq!(used, [0, 1]);
     }
 
-    // ---- fewer, shorter AI requests: ported from tests/test_v130_ai_cost.py. A local fake of an
+    // ---- fewer, shorter AI requests. A local fake of an
     // OpenAI-compatible service answers with canned replies and records what it was sent.
 
     struct FakeModel {
@@ -1962,7 +1960,7 @@ mod tests {
         FakeModel { endpoint, sent }
     }
 
-    /// Ported from tests/test_ai_failover.py (check_llm_connection): one working service is enough
+    /// check_llm_connection: one working service is enough
     /// to start, a working backup included; none working stops the start. The check always ends
     /// pointing at the primary again.
     #[test]
@@ -2129,7 +2127,7 @@ mod tests {
         assert!(text.contains("    \"q\": \"A\""), "{text}");
     }
 
-    // ---- test_answer_origin.py / test_v130_ai_cost.py (redo) / test_images.py (modes)
+    // ---- answer origins, redo rounds, image modes
 
     struct FakeBank {
         answers: HashMap<String, String>,

@@ -84,15 +84,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * config.ini values, edited with the field list from ui/advanced.py (shared with the desktop
- * settings page) plus the basic account / run fields; read and written by Python.
+ * config.ini values, edited with the shared field list (xxt-core resource/schema.json, the same as
+ * the desktop settings page) plus the basic account / run fields; read and written by the core.
  */
 object SettingsModel {
     var loaded by mutableStateOf(false)
     var schema: JSONObject = JSONObject()
         private set
     val values = mutableStateMapOf<String, String>()
-    /** 更多 AI 选项 unfolded (fields marked "more" in ui/advanced.py); folded each time the app starts. */
+    /** 更多 AI 选项 unfolded (fields marked "more" in the schema); folded each time the app starts. */
     var moreOpen by mutableStateOf(false)
 
     suspend fun load(ctx: Context) = withContext(Dispatchers.IO) {
@@ -110,7 +110,7 @@ object SettingsModel {
 
     suspend fun save(ctx: Context) = withContext(Dispatchers.IO) { TaskBridge.saveSettings(ctx, json()) }
 
-    /** Why 开始运行 cannot start ("" = ready). Same rule and wording as the desktop (core/settings.py). */
+    /** Why 开始运行 cannot start ("" = ready). Same rule and wording as the desktop. */
     suspend fun problem(ctx: Context): String = withContext(Dispatchers.IO) { TaskBridge.setupProblem(ctx, json()) }
 
     /** Settings entries that need attention (red dots on the entry and on the 设置 tab). */
@@ -133,7 +133,7 @@ fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else 
 
 private fun split(value: String?) = (value ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-/** Same rules as the desktop AdvancedOptions.qml ("show" in ui/advanced.py). */
+/** Same rules as the desktop settings ("show" in the schema). */
 private fun visible(field: JSONObject, values: Map<String, String>): Boolean {
     val show = field.opt("show") ?: return true
     val conds = when (show) {
@@ -303,7 +303,7 @@ fun FieldView(f: JSONObject) {
 
 private fun fmt(d: Double) = if (d.isNaN()) "" else if (d == d.toLong().toDouble()) d.toLong().toString() else d.toString()
 
-/** 答题方式: mode (none / 题库 / AI / both) + the providers of those kinds, 题库 first (ui/advanced.py). */
+/** 答题方式: mode (none / 题库 / AI / both) + the providers of those kinds, 题库 first. */
 @Composable
 private fun ProvidersField(f: JSONObject) {
     val c = X.colors
@@ -359,7 +359,7 @@ private fun ProvidersField(f: JSONObject) {
 
 private const val CUSTOM_PROVIDERS = "tiku.custom_providers"
 
-/** Saved 自定义服务商 (ui/cloudmodels.py): [{name, endpoint}] as JSON in tiku.custom_providers. */
+/** Saved 自定义服务商: [{name, endpoint}] as JSON in tiku.custom_providers. */
 private fun customProviders(saved: String): List<Pair<String, String>> = runCatching {
     JSONArray(saved.ifBlank { "[]" }).objects().map { it.optString("name") to it.optString("endpoint") }
         .filter { it.first.isNotBlank() && it.second.isNotBlank() }
@@ -616,7 +616,7 @@ private fun ModelPicker() {
     }
 }
 
-// ---------------------------------------------------------------- 备用服务商 (core/aiproviders.py)
+// ---------------------------------------------------------------- 备用服务商
 
 private const val BACKUPS = "tiku.backup_providers"
 private const val MAX_BACKUPS = 8

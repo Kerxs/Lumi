@@ -1,4 +1,4 @@
-//! 看图答题 (api/images.py): images in a question for AI models that can see images. They are
+//! 看图答题: images in a question for AI models that can see images. They are
 //! downloaded through the 超星 session (the image server wants its Referer) and attached in the
 //! OpenAI multimodal format. Not shrunk (the phone never could; the desktop used Pillow): large
 //! images over 4 MB are skipped.
@@ -166,7 +166,7 @@ pub fn user_content(text: &str, title: &str, options: &str) -> (Value, usize) {
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_v134_fixes.py (ImageAddressTest) and test_images.py (urls).
+    //! Image addresses (relative ones completed) and which images are used.
     use super::*;
 
     #[test]

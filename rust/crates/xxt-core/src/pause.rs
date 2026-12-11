@@ -66,7 +66,7 @@ pub fn sleep(secs: f64) {
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_pause.py.
+    //! Pausing: the paused time is not watching time.
     use super::*;
 
     #[test]

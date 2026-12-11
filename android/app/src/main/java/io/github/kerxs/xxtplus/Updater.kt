@@ -19,7 +19,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 检查更新, like the desktop ui/updater.py: the latest GitHub release of [REPO], its .apk asset,
+ * 检查更新, like the desktop updater.rs: the latest GitHub release of [REPO], its .apk asset,
  * downloaded to the app cache and checked against the SHA-256 digest GitHub publishes, then
  * handed to the system installer (which asks the user to confirm).
  */

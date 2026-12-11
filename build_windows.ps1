@@ -1,7 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# 1.3.6: the whole app is Rust (rust\ cargo workspace). Builds three files in dist\ with the same
-# names as before: the setup program, the portable zip, and the release folder they are made from.
+# Builds the app (rust\ cargo workspace) into three things in dist\: the setup program, the portable zip, and the release folder they are made from.
 # Needs: Rust (stable, x86_64-pc-windows-msvc) and the Visual Studio build tools.
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -22,8 +21,8 @@ $env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$rust
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed." }
 $release = Join-Path $rustRoot "target\release"
 
-# Old outputs (also the Python build's) so nothing stale is shipped.
-foreach ($old in @("Chaoxing", "Chaoxing-Windows", "chaoxing-worker.exe", "Chaoxing-Windows.zip", "学习通PLUS-Windows.zip", "学习通PLUS-Setup-*.exe", "XueXiTong-Plus-Setup-*.exe", "XueXiTong-Plus-Windows-*.zip", "学习通PLUS", "Lumi-Setup-*.exe", "Lumi-Windows-*.zip")) {
+# Old outputs, so nothing stale is shipped.
+foreach ($old in @("Lumi-Setup-*.exe", "Lumi-Windows-*.zip")) {
     Remove-Item -Path (Join-Path $distRoot $old) -Recurse -Force -ErrorAction SilentlyContinue  # -Path: entries may be wildcards
 }
 

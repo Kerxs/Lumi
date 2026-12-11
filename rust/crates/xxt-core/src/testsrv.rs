@@ -1,6 +1,5 @@
 //! Tests only: a tiny local HTTP server with a routing closure, shared by the module tests that
-//! need 超星, a model service or the statistics collector to answer (ported Python tests used
-//! mocks for the same purpose).
+//! need 超星, a model service or the statistics collector to answer.
 //!
 //! `http::test_origin` and a few other switches are process-wide, so tests that point 超星's
 //! addresses at a server hold [`lock`] for their whole run.
@@ -10,7 +9,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::Arc;
 
 /// One received request.
-// `method` / `body` are for the scenario tests still being ported (POST forms).
+// `method` / `body` are for scenario tests that check POST forms.
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct Hit {

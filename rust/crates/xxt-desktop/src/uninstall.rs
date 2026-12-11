@@ -1,4 +1,4 @@
-//! The uninstaller (ui/uninstall.py + Uninstall.qml): `卸载Lumi.exe` in the install folder
+//! The uninstaller: `卸载Lumi.exe` in the install folder
 //! (xxt-uninstall, which starts `Lumi.exe --uninstall` with its arguments), or that command.
 //! `--quiet` has no window and clears account data unless `--keep-account`.
 
@@ -28,7 +28,7 @@ fn run(dir: &Path, clear_account: bool, remove_all: bool) -> Result<(), String> 
         }
     }
     ws::unregister();
-    // and whatever is left from before the rename: old shortcuts, entry, files
+    // and whatever an old install left: old shortcuts, entry, files
     let _ = ws::legacy::cleanup(dir, std::time::Instant::now());
     // the folder in use: %APPDATA%\Lumi, or the old one if it could not be moved yet
     let data = crate::app::data_dir();

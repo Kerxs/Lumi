@@ -1,4 +1,4 @@
-//! A small OpenAI-compatible chat client (what the Python code used the `openai` package for):
+//! A small OpenAI-compatible chat client:
 //! POST {endpoint}/chat/completions, 120 s timeout, 2 retries with backoff on connection errors,
 //! 408 / 409 / 429 / 5xx — the same policy as the official SDK.
 
@@ -263,7 +263,7 @@ fn error_message(status: u16, body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! test_ai_client.py: local addresses skip the key and the proxy, the retry policy, error text.
+    //! Local addresses skip the key and the proxy, the retry policy, error text.
     use super::*;
     use crate::testsrv::{Reply, Server};
     use std::sync::atomic::{AtomicUsize, Ordering};

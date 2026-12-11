@@ -1,6 +1,5 @@
-//! Where the task keeps its files. The Python worker chdir'ed into the data directory and used
-//! relative names (config.ini, cookies.txt, cache.json, chaoxing.log …); the Rust core keeps an
-//! explicit data directory instead (set by the worker / the phone bridge, default: current dir).
+//! Where the task keeps its files (config.ini, cookies.txt, cache.json, chaoxing.log …): an
+//! explicit data directory (set by the worker / the phone bridge, default: current dir).
 
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -30,7 +29,7 @@ pub fn cookies_path() -> PathBuf {
 
 /// The data folder's name under %APPDATA% (Windows).
 pub const WINDOWS_DATA_NAME: &str = "Lumi";
-/// Its name up to 1.3.7 (before the rename); moved over by [`default_windows_data_dir`].
+/// The data folder of old installs; moved over by [`default_windows_data_dir`].
 pub const LEGACY_WINDOWS_DATA_NAME: &str = "ChaoxingDesktop";
 
 /// %APPDATA%\Lumi on Windows (what the desktop app and its task processes use). Decided once
@@ -43,7 +42,7 @@ pub fn default_windows_data_dir() -> PathBuf {
     DIR.clone()
 }
 
-/// The data folder under `base`. The first start after the rename moves the old folder
+/// The data folder under `base`. The first start after an old install moves the old folder
 /// (`ChaoxingDesktop`: account, settings, logs) to the new name; it is one rename on the same
 /// drive, so it happens whole or not at all. When it cannot be moved yet (a file in it is open,
 /// say an old task process still running) the old folder is used as it is and the move is tried

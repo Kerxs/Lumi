@@ -1,4 +1,4 @@
-//! Answer matching (api/base.py helpers + api/answer_check.py): turning an answer text into the
+//! Answer matching: turning an answer text into the
 //! option letters / true-false the form wants, and reading 章节检测 result pages.
 
 use once_cell::sync::Lazy;
@@ -379,7 +379,7 @@ fn extract_answer(block: &str, label: &str) -> Option<String> {
 }
 
 pub fn parse_work_record_detail(html: &str) -> Vec<RecordQuestion> {
-    // Python: <div class="TiMu…singleQuesId" data="(\d+)"…>(.*?)(?=<div class="TiMu|$)
+    // <div class="TiMu…singleQuesId" data="(\d+)"…>(.*?)(?=<div class="TiMu|$)
     let starts: Vec<(usize, usize, String)> = QBLOCK_START
         .captures_iter(html)
         .map(|c| {
@@ -487,7 +487,7 @@ pub fn classify_empty_work_page(status: u16, text: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_chapter_content.py (classification) and test_v129.py (graded pages).
+    //! Classifying pages without questions, and graded pages.
     use super::*;
 
     const GRADED: &str = r#"<div class="TiMu newTiMu singleQuesId" data="1"><div class="Zy_TItle"><span class="newZy_TItle">【单选题】</span>题</div><div class="newAnswerBx"><div class="myAnswerBx"><span class="answerFont">我的答案：</span><div class="fl answerCon">C</div><div class="CorrectOrNot"><span class="marking_dui"></span></div></div></div></div>"#;

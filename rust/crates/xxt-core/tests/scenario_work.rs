@@ -1,5 +1,4 @@
-//! Chapter test scenarios against the mock (ported from tests/test_job_processor.py,
-//! test_v129.py, test_chapter_content.py, test_v135_work_stuck.py, test_v130_manual_confirm.py):
+//! Chapter test scenarios against the mock:
 //! answer from a question bank and submit, already graded, not created, closed (to the user after
 //! confirming), the same failure every time (to the user, the run goes on), low coverage (saved).
 

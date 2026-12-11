@@ -1,4 +1,4 @@
-//! tests/test_v130_security.py: Windows' own programs are started by their full System32 path
+//! Windows' own programs are started by their full System32 path
 //! (`system_exe`). A bare name makes Windows look in the exe's own folder first — for the setup
 //! program that is the Downloads folder, where a file with that name could be waiting.
 

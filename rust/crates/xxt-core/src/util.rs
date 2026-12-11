@@ -1,8 +1,8 @@
-//! Small helpers for code ported from Python (truthiness, str(), dict access on JSON objects).
+//! Small helpers for JSON values (truthiness, text form, field access on objects).
 
 use serde_json::{Map, Value};
 
-/// Python truthiness of a JSON value.
+/// Truthiness of a JSON value (empty, zero, false and null are false).
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -14,7 +14,7 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// Python `str(value)` for JSON values (None -> "None", True -> "True", 1.0 -> "1.0").
+/// Text form of JSON values (None -> "None", True -> "True", 1.0 -> "1.0").
 pub fn py_str(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),

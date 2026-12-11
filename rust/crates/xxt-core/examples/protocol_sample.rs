@@ -1,5 +1,4 @@
-//! Prints one protocol line of each kind (checked by rust/tools/check_protocol.py against the
-//! Python parser ui/output_parser.py).
+//! Prints one protocol line of each kind (for checking a reader of the protocol by hand).
 use serde_json::json;
 use xxt_core::event::Event;
 use xxt_core::protocol::to_line;

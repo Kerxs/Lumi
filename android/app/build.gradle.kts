@@ -68,7 +68,7 @@ val syncSharedAssets by tasks.registering {
     outputs.dir(sharedAssets)
     doLast {
         if (!ocrModel.isFile) {
-            throw GradleException("找不到验证码识别模型 $ocrModel：先在仓库根目录建好 .venv 并安装 requirements-desktop.txt（含 ddddocr），或用 -Pxxtplus.ocrModel=<路径> 指定")
+            throw GradleException("找不到验证码识别模型 $ocrModel：先在仓库根目录建好 .venv 并安装 requirements-dev.txt（含 ddddocr），或用 -Pxxtplus.ocrModel=<路径> 指定")
         }
         val out = sharedAssets.get().asFile
         out.deleteRecursively()
@@ -88,8 +88,8 @@ android {
         applicationId = "io.github.kerxs.xxtplus"
         minSdk = 24
         targetSdk = 35
-        // versionCode = 100000 + major*10000 + minor*100 + patch: Lumi restarted at 1.0.0, and the
-        // code must stay above the old app's (1.3.7 = 10307) or the update will not install over it
+        // versionCode = 100000 + major*10000 + minor*100 + patch; the 100000 keeps it above the codes
+        // of old installs (below 100000), or the update would not install over them
         versionCode = 110000
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

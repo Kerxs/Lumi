@@ -1,4 +1,4 @@
-"""Screen recordings of the 1.3.6 phone app on the emulator, for the promo videos.
+"""Screen recordings of the phone app on the emulator, for the promo videos.
 
   python phone_record.py build                 promo debug APK + test APK (gradle -Pxxtplus.promo=true)
   python phone_record.py demo [dark]           running panel: 开始运行, video, quiz, network drop, settings

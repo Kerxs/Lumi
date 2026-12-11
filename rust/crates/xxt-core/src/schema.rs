@@ -1,6 +1,6 @@
-//! Settings form shared by the desktop and the phone (ui/advanced.py): groups of fields, each one
+//! Settings form shared by the desktop and the phone: groups of fields, each one
 //! `[section] key` of config.ini with a control type, label, hint, default and `show` condition.
-//! The data is `resource/schema.json` (rust/tools/gen_schema.py); values travel as strings.
+//! The data is `resource/schema.json` (edit it there); values travel as strings.
 
 use crate::config::Ini;
 use once_cell::sync::Lazy;
@@ -109,7 +109,7 @@ pub fn normalize(value: &Value) -> String {
     }
 }
 
-/// Python's "{:g}" for the values a settings control produces.
+/// "%g"-style formatting for the values a settings control produces.
 fn fmt_g(f: f64) -> String {
     if f.fract() == 0.0 && f.abs() < 1e15 {
         format!("{f:.0}")
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(normalize(&json!(["a", " b ", ""])), "a,b");
     }
 
-    // ---- tests/test_advanced.py
+    // ---- the settings form
 
     const TEMPLATE: &str = include_str!("../../../../config_template.ini");
 

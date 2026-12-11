@@ -1,8 +1,8 @@
-//! Windows install bookkeeping shared by the setup program and the uninstaller (ui/winsetup.py).
+//! Windows install bookkeeping shared by the setup program and the uninstaller.
 //!
 //! Per-user install: files under %LOCALAPPDATA%\Programs\Lumi, an entry in HKCU\...\Uninstall,
-//! and .lnk shortcuts on the desktop / Start menu. Up to 1.3.7 the app had another name and
-//! used other names everywhere ([`legacy`]); the setup program moves such an install over.
+//! and .lnk shortcuts on the desktop / Start menu. Old installs used other names
+//! everywhere ([`legacy`]); the setup program moves such an install over.
 
 pub mod legacy;
 pub mod payload;
@@ -17,7 +17,7 @@ pub const APP_NAME: &str = "Lumi";
 /// What users see (window titles, Apps & features, shortcut files, …).
 pub const DISPLAY_NAME: &str = "Lumi 课光";
 pub const APP_EXE: &str = "Lumi.exe";
-/// The task process of older versions (1.3.6 runs it as APP_EXE `--worker`): still looked for
+/// The separate task process of old installs (this version runs APP_EXE `--worker`): still looked for
 /// as a running copy, and removed when upgrading in place.
 pub const WORKER_EXE: &str = "chaoxing-worker.exe";
 /// The uninstaller in the install folder: the small xxt-uninstall launcher, which runs
@@ -27,7 +27,7 @@ pub const PUBLISHER: &str = "Lumi";
 const UNINSTALL_KEY_NAME: &str = "Lumi";
 /// Written into every install folder; the uninstaller refuses to delete a folder without it.
 pub const MARKER: &str = ".lumi-install";
-/// 1.3.5 and older (PyInstaller): removed when upgrading in place.
+/// Left by old installs: removed when upgrading in place.
 pub const OLD_INTERNAL: &str = "_internal";
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -348,13 +348,12 @@ pub fn folder_removal_command(dir: &Path) -> Option<String> {
     ))
 }
 
-/// Remove what an older version left that the new one does not have (1.3.5: the PyInstaller
-/// `_internal` folder with Qt and Python; up to 1.3.6's size work: chaoxing-worker.exe; the exes
-/// and marker under the old name are [`legacy::remove_old_names`]).
+/// Remove what an old install left that this version does not have (the `_internal` folder,
+/// chaoxing-worker.exe; the exes and marker under the old name are [`legacy::remove_old_names`]).
 ///
-/// An old version that started the installer from its in-app update may still be exiting, and
+/// An app that started the installer from its in-app update may still be exiting, and
 /// antivirus or the search indexer may hold a file for a moment: Windows then refuses the delete
-/// ("拒绝访问。(os error 5)", seen updating 1.3.2). So each file is retried for up to `patience`, a
+/// ("拒绝访问。(os error 5)", seen when updating). So each file is retried for up to `patience`, a
 /// read-only file loses its attribute first, and whatever still cannot be removed is moved aside
 /// (`_internal.old-<n>`) or, failing that, left for the new app to remove on its next start
 /// ([`remove_leftovers`]). The new version does not use these files, so they never fail the install.
@@ -449,7 +448,7 @@ fn remove_with_retry(path: &Path, deadline: std::time::Instant) -> std::io::Resu
     }
 }
 
-/// Wait up to `patience` for the app's processes to end (an old version that started the installer
+/// Wait up to `patience` for the app's processes to end (an app that started the installer
 /// from its in-app update is still closing). Returns the names still running.
 pub fn wait_for_app_exit(dir: &Path, patience: std::time::Duration) -> Vec<String> {
     let deadline = std::time::Instant::now() + patience;
@@ -516,7 +515,7 @@ mod tests {
         assert!(super::remove_old_files(d.path(), std::time::Duration::ZERO));
     }
 
-    /// Updating 1.3.2 failed with "无法移除旧版本文件：拒绝访问。(os error 5)": read-only files are
+    /// An update once failed with "无法移除旧版本文件：拒绝访问。(os error 5)": read-only files are
     /// removed, a file held open only for a moment is retried, and one that stays locked is moved
     /// aside or left behind without failing the install; the new app removes it later.
     #[test]
@@ -552,7 +551,7 @@ mod tests {
             // held for good: the install goes on, the folder is left (or moved aside) for later
             std::fs::create_dir_all(&internal).unwrap();
             std::fs::write(&f, b"old").unwrap();
-            std::fs::write(d.path().join(super::MARKER), b"1.3.6").unwrap();
+            std::fs::write(d.path().join(super::MARKER), b"1.0.0").unwrap();
             let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap();
             let _ = super::remove_old_files(d.path(), Duration::from_millis(300));
             assert!(d.path().join(super::MARKER).exists());
@@ -587,7 +586,7 @@ mod tests {
         assert!(same_path(r"C:\A\b\", Path::new(r"c:\a\B")));
     }
 
-    /// test_winsetup.py ensure_registered: written again only when something is off.
+    /// ensure_registered: written again only when something is off.
     #[test]
     fn needs_register_rules() {
         let d = tempfile::tempdir().unwrap();
@@ -598,27 +597,27 @@ mod tests {
             location: loc.into(),
         };
         let loc = dir.display().to_string();
-        assert!(needs_register(None, None, dir, "1.3.6"), "no entry");
-        assert!(!needs_register(Some(&here("1.3.6", &loc)), Some(&cmd), dir, "1.3.6"));
+        assert!(needs_register(None, None, dir, "1.0.1"), "no entry");
+        assert!(!needs_register(Some(&here("1.0.1", &loc)), Some(&cmd), dir, "1.0.1"));
         let other_case = format!("{}\\", loc.to_uppercase());
         assert!(
-            !needs_register(Some(&here("1.3.6", &other_case)), Some(&cmd), dir, "1.3.6"),
+            !needs_register(Some(&here("1.0.1", &other_case)), Some(&cmd), dir, "1.0.1"),
             "same folder, other spelling"
         );
-        assert!(needs_register(Some(&here("1.3.5", &loc)), Some(&cmd), dir, "1.3.6"), "old version");
+        assert!(needs_register(Some(&here("1.0.0", &loc)), Some(&cmd), dir, "1.0.1"), "old version");
         assert!(
-            needs_register(Some(&here("1.3.6", r"D:\elsewhere")), Some(&cmd), dir, "1.3.6"),
+            needs_register(Some(&here("1.0.1", r"D:\elsewhere")), Some(&cmd), dir, "1.0.1"),
             "another folder"
         );
         assert!(
-            needs_register(Some(&here("1.3.6", &loc)), None, dir, "1.3.6"),
+            needs_register(Some(&here("1.0.1", &loc)), None, dir, "1.0.1"),
             "uninstall command missing"
         );
         assert!(needs_register(
-            Some(&here("1.3.6", &loc)),
+            Some(&here("1.0.1", &loc)),
             Some("\"old.exe\" --uninstall"),
             dir,
-            "1.3.6"
+            "1.0.1"
         ));
     }
 

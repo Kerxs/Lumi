@@ -83,9 +83,9 @@ object TaskBridge {
             ctx.assets.open(path).use { input -> part.outputStream().use { input.copyTo(it) } }
             part.renameTo(target)
         }
-        // left by 1.3.5 (Python): no longer read
+        // left by old installs: no longer read
         File(ctx.filesDir, "resource").deleteRecursively()
-        // the uncompressed model of earlier 1.3.6 builds (13 MB)
+        // an uncompressed model left by old installs (13 MB)
         File(ctx.filesDir, "ocr/common_old.onnx").delete()
         stamp.writeText(version)
     }

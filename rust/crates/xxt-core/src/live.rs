@@ -1,4 +1,4 @@
-//! Live-stream task points (api/live.py + api/live_process.py): the watch time is reported once a
+//! Live-stream task points: the watch time is reported once a
 //! minute, in real time, until the stream's length is reached.
 
 use crate::decode::Obj;
@@ -278,7 +278,7 @@ mod tests {
         assert!(!accepted("error"));
     }
 
-    /// Ported from tests/test_v130_live.py (only mp4 replays on 超星 hosts are previewed).
+    /// Only mp4 replays on 超星 hosts are previewed.
     #[test]
     fn only_mp4_on_chaoxing_hosts() {
         let status = json!({"temp": {"data": {"duration": 60, "a": "http://s1.cldisk.com/x/replay.mp4?k=1",
@@ -309,7 +309,7 @@ mod tests {
         })
     }
 
-    /// Ported from tests/test_v130_telemetry.py LiveTest.test_watched_minute_by_minute. Regression:
+    /// Watched minute by minute. Regression:
     /// run_live treated stop::sleep's "slept the whole time" (true) as "stopped", so every live
     /// stream ended after one second and its chapter failed.
     #[test]
@@ -345,8 +345,8 @@ mod tests {
         assert_eq!(srv.hits_to("/saveTimePc").len(), 1);
     }
 
-    /// test_no_status_is_left_to_the_user / test_refused_reports_stop_instead_of_pretending /
-    /// test_stops_early_when_the_platform_shows_it_finished.
+    /// No status: left to the user; refused reports stop instead of pretending; stops early when
+    /// the platform shows it finished.
     #[test]
     fn no_status_refused_reports_and_early_finish() {
         let _g = crate::testsrv::lock();
@@ -378,7 +378,7 @@ mod tests {
         }
     }
 
-    /// test_length: 125 s → 3 minutes; no length → 30.
+    /// Length: 125 s → 3 minutes; no length → 30.
     #[test]
     fn length_rounding_and_default() {
         assert_eq!(live_minutes(&json!({"temp": {"data": {"duration": 125}}})), 3);

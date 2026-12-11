@@ -1,4 +1,4 @@
-//! 识别课程 (core/courses.py): log in with the saved account and read the course list.
+//! 识别课程: log in with the saved account and read the course list.
 
 use crate::answer::Tiku;
 use crate::chaoxing::{Account, Chaoxing, Options};
@@ -46,7 +46,7 @@ pub fn list_courses(config: &Path) -> Value {
 
 #[cfg(test)]
 mod tests {
-    //! test_course_detect.py: without an account the window is told to fill one in (code 3)
+    //! Without an account the window is told to fill one in (code 3)
     //! before anything is sent to 超星.
     use super::*;
 

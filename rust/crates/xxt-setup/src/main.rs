@@ -1,4 +1,4 @@
-//! Lumi 课光 setup program (installer/setup.py). The files to install are appended to the end of
+//! Lumi 课光 setup program. The files to install are appended to the end of
 //! this exe (xxt_winsetup::payload); for development pass `--payload <release folder>`.
 //!
 //! `--silent [--dir PATH] [--no-shortcuts] [--no-deps]` installs without UI (exit code 0 on
@@ -47,12 +47,12 @@ struct Options {
 fn install(payload: &Path, o: &Options, progress: &mut dyn FnMut(f32, &str)) -> Result<String, String> {
     progress(0.0, "检查运行中的程序");
     let target = &o.target;
-    // the version from before the rename, moved over after installing
+    // an old install, moved over after installing
     let old = ws::legacy::find();
     if let Some(old) = &old {
         log(&format!("old install: {}", old.display()));
     }
-    // started by an old version's in-app update: give it time to close
+    // started by the in-app update: give the app time to close
     let busy = |dir: &Path| !ws::wait_for_app_exit(dir, std::time::Duration::from_secs(20)).is_empty();
     if busy(target) || old.as_deref().is_some_and(busy) {
         return Err(RUNNING.into());
@@ -104,10 +104,10 @@ fn install(payload: &Path, o: &Options, progress: &mut dyn FnMut(f32, &str)) -> 
     Ok(warning)
 }
 
-const RUNNING: &str = "Lumi 课光（或改名前的旧版本）正在运行，请先关闭程序（包括正在运行的任务）后重试。";
+const RUNNING: &str = "Lumi 课光（或旧版本）正在运行，请先关闭程序（包括正在运行的任务）后重试。";
 
-/// Where to install when nobody picked a folder: the current install, else next to the version from
-/// before the rename (its folder `legacy::APP_NAME` becomes `Lumi`), else the default.
+/// Where to install when nobody picked a folder: the current install, else next to an old install
+/// (its folder `legacy::APP_NAME` becomes `Lumi`), else the default.
 fn default_target(installed: Option<&ws::Installed>) -> PathBuf {
     installed
         .map(|i| i.location.trim())
@@ -118,7 +118,7 @@ fn default_target(installed: Option<&ws::Installed>) -> PathBuf {
 }
 
 fn silent(args: &[String]) -> i32 {
-    // `--dir` naming the old folder (scripts written for 1.3.x) installs next to it, like the default
+    // `--dir` naming an old install's folder (older scripts) installs next to it, like the default
     let target = arg_value(args, "--dir")
         .map(|d| ws::legacy::migrated_dir(Path::new(&d)))
         .unwrap_or_else(|| default_target(ws::read_installed().as_ref()));

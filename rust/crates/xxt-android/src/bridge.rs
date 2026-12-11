@@ -1,4 +1,4 @@
-//! What the Android app asks of the task core (xxtplus_android.py, same functions and JSON).
+//! What the Android app asks of the task core.
 //! Plain Rust so it is tested on the desktop; jni.rs only converts strings.
 
 use parking_lot::Mutex;
@@ -472,7 +472,7 @@ mod tests {
             &d.path().join("data").display().to_string(),
             &"ab".repeat(32),
             "",
-            "1.3.6",
+            "1.0.0",
             "Android 15",
         );
         let config = d.path().join("config.ini").display().to_string();
@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(models, vec!["qwen2.5-7b".to_string()]);
     }
 
-    // ---- tests/test_android_bridge.py
+    // ---- the bridge
 
     fn values(config: &str, template: &str) -> Map<String, Value> {
         serde_json::from_str(&load_settings(config, template)).unwrap()
@@ -611,7 +611,7 @@ mod tests {
         assert!(!raw.contains("sk-test-123") && !raw.contains("13800000000"));
         let ini = Ini::parse(&raw);
         assert_eq!(ini.get("common", "speed"), Some("1"), "倍速已失效");
-        // 1.3.6 on purpose: the phone may use a proxy and its own address (the Python bridge emptied them)
+        // on purpose: the phone may use a proxy and its own address
         assert_eq!(ini.get("tiku", "http_proxy"), Some("http://192.168.1.2:7890"));
         let back = values(&config, &template);
         assert_eq!(

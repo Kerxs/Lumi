@@ -10,7 +10,7 @@ const fakeD1 = () => openD1(":memory:");
 
 const ID = "0123456789abcdef0123456789abcdef";
 const report = (extra = {}) => ({
-  v: 1, kind: "run", id: ID, app: "1.3.0", os: "Windows 11", proc: "worker", day: "2026-11-10",
+  v: 1, kind: "run", id: ID, app: "1.0.0", os: "Windows 11", proc: "worker", day: "2026-11-10",
   counts: { runs: 1, "video.ok": 4, "video.fail": 1, "captcha.seen": 2 },
   timings: { "task.video": [600000, 5] }, gauges: { "perf.mem_peak_mb": 180.5 }, ...extra,
 });
@@ -78,11 +78,20 @@ test("an install that sends too often is limited", async () => {
 
 test("crashes are kept with type and code location only", async () => {
   const e = env();
-  const crash = { type: "KeyError", message: "<文> <n>", frames: ["api/base.py:study_video:1234", "main.py:main:900"] };
+  const crash = { type: "KeyError", message: "<文> <n>", frames: ["src/chaoxing.rs:study_video:1234", "src/run.rs:run:900"] };
   assert.equal((await post(e, report({ kind: "crash", counts: { "worker.crash": 1 }, timings: {}, gauges: {}, crash }))).status, 200);
   const row = e.DB.raw.prepare("SELECT * FROM crashes").get();
   assert.equal(row.type, "KeyError");
   assert.deepEqual(JSON.parse(row.frames), crash.frames);
+});
+
+test("panic locations without a function name are accepted (file:line)", async () => {
+  const e = env();
+  const crash = { type: "panic", message: "<文>", frames: ["src/scheduler.rs:120"] };
+  assert.equal((await post(e, report({ kind: "crash", counts: { "worker.crash": 1 }, timings: {}, gauges: {}, crash }))).status, 200);
+  assert.deepEqual(JSON.parse(e.DB.raw.prepare("SELECT frames FROM crashes").get().frames), crash.frames);
+  const bad = { type: "panic", message: "", frames: ["C:\\Users\\张三\\a.rs:1"] };
+  assert.notEqual((await post(e, report({ kind: "crash", counts: { "worker.crash": 1 }, timings: {}, gauges: {}, crash: bad }))).status, 200);
 });
 
 test("the dashboard data needs the admin password", async () => {
@@ -96,7 +105,7 @@ test("the dashboard data needs the admin password", async () => {
   const data = await ok.json();
   assert.equal(data.active, 1);
   assert.equal(data.totals.find((r) => r.key === "video.ok").value, 4);
-  assert.deepEqual(data.versions, [{ name: "1.3.0", installs: 1 }]);
+  assert.deepEqual(data.versions, [{ name: "1.0.0", installs: 1 }]);
   const csv = await (await get(e, "/api/export.csv", "a-long-admin-password")).text();
   assert.match(csv, /^day,app,os,key,kind,value\n/);
 });
@@ -111,11 +120,11 @@ test("no password configured means the data stays closed", async () => {
 test("filters by version and platform", async () => {
   const e = env();
   await post(e, report());
-  await post(e, report({ id: "a".repeat(32), app: "1.2.9", os: "Android 14" }));
-  const data = await (await get(e, "/api/summary?app=1.2.9&os=Android%2014", "a-long-admin-password")).json();
+  await post(e, report({ id: "a".repeat(32), app: "1.0.1", os: "Android 14" }));
+  const data = await (await get(e, "/api/summary?app=1.0.1&os=Android%2014", "a-long-admin-password")).json();
   assert.equal(data.active, 1);
   assert.equal(data.totals.find((r) => r.key === "video.ok").value, 4);
-  const injected = await get(e, "/api/summary?app=1.3.0'%20OR%201=1--", "a-long-admin-password");
+  const injected = await get(e, "/api/summary?app=1.0.0'%20OR%201=1--", "a-long-admin-password");
   assert.equal((await injected.json()).active, 0);              // bound as a value, not SQL
 });
 

@@ -314,7 +314,7 @@ private fun ProgressPane() {
     }
 }
 
-/** Only addresses from the 超星 video status response, like the desktop preview (ui/videoproxy.py). */
+/** Only addresses from the 超星 video status response, like the desktop preview (videoproxy.rs). */
 private fun allowedVideo(source: String): Boolean {
     val uri = runCatching { Uri.parse(source) }.getOrNull() ?: return false
     val host = uri.host?.lowercase() ?: return false

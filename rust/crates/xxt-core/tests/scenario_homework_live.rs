@@ -1,5 +1,4 @@
-//! Homework and live scenarios against the mock (ported from tests/test_homework.py,
-//! test_v130_live.py, test_v133_live_json.py, test_v130_activities): the homework list, answer and
+//! Homework and live scenarios against the mock: the homework list, answer and
 //! submit / save, a failed homework goes to the user; a live stream watched minute by minute and
 //! confirmed on its card; refused reports go to the user.
 

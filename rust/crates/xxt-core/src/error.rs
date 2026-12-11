@@ -1,4 +1,4 @@
-//! Task errors (api/exceptions.py + the control-flow exceptions of main.py).
+//! Task errors, including the ones that steer the run (stop, relogin, captcha …).
 
 #[derive(Debug, thiserror::Error)]
 pub enum TaskError {

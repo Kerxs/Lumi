@@ -1,4 +1,4 @@
-"""Screen recordings of the real 1.3.6 desktop app (Rust / Slint) for the promo videos.
+"""Screen recordings of the real desktop app (Rust / Slint) for the promo videos.
 
   python record.py build              promo builds of the app and the installer (rust/target/promo)
   python record.py demo [dark]        running panel: 开始运行, tasks, quiz, network drop, settings, dark theme
@@ -113,7 +113,7 @@ class Sandbox:
             "USERPROFILE": str(self.tmp / "Profile"),
             "CHAOXING_DESKTOP_SETTINGS_ORG": ORG,
             "XXTPLUS_UNINSTALL_KEY": TEST_KEY,
-            # the setup program also looks for (and removes) the install from before the rename
+            # the setup program also looks for (and removes) an old install
             "XXTPLUS_LEGACY_UNINSTALL_KEY": TEST_KEY + "Old",
             "XXTPLUS_TELEMETRY_URL": "off",
             "XXTPLUS_HOTFIX": "off",
@@ -377,7 +377,7 @@ def tutorial() -> None:
         # 4 开始使用
         app.press("开始使用", "finish", dur=1.0, where=lambda r: r[1] > 900)
         time.sleep(2.0)
-        # 识别课程: read the course list, tick two, confirm (the step the 1.3.5 tutorial missed)
+        # 识别课程: read the course list, tick two, confirm
         app.press("识别课程", "detect", dur=1.0)
         app.find("全选", timeout=10)
         time.sleep(1.2)

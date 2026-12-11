@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Same tokens as the desktop ui/qml/Theme.qml (light / dark). */
+/** Same tokens as the desktop theme.slint (light / dark). */
 @Immutable
 data class XColors(
     val dark: Boolean,
@@ -91,7 +91,7 @@ object X {
     val motion: Motion @Composable get() = LocalMotion.current
 }
 
-/** UI preferences kept like the desktop QSettings: theme (system / light / dark) and 界面动画. */
+/** UI preferences, like the desktop's: theme (system / light / dark) and 界面动画. */
 object UiPrefs {
     var theme by mutableStateOf("system")
     var motion by mutableStateOf(true)

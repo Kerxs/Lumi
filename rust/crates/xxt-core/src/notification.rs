@@ -1,4 +1,4 @@
-//! Push notifications (api/notification.py): ServerChan, Qmsg, Bark, Telegram, or the host app's
+//! Push notifications: ServerChan, Qmsg, Bark, Telegram, or the host app's
 //! own (本机通知: the phone's system notification). Failures are logged, never raised.
 
 use crate::config::Ini;
@@ -157,7 +157,7 @@ impl Notifier {
 
 #[cfg(test)]
 mod tests {
-    //! test_logger_platform.py / test_notification: provider selection, secrets kept out of pushes.
+    //! Provider selection, secrets kept out of pushes.
     use super::*;
     use crate::testsrv::{lock, Reply, Server};
 

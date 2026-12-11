@@ -44,7 +44,7 @@ object RunState {
     /** How the last run ended: "" (none yet) | done | stopped | error — like the desktop status. */
     var lastResult by mutableStateOf("")
 
-    /** Content the program does not do (api/manual.py): documents, reading, surveys … */
+    /** Content the program does not do: documents, reading, surveys … */
     val manualTasks = mutableStateListOf<ManualTask>()
     var showManualDialog by mutableStateOf(false)
 

@@ -1,8 +1,8 @@
-//! 超星 courses and task points (api/base.py `Chaoxing`): login, course / chapter / task point
+//! 超星 courses and task points : login, course / chapter / task point
 //! lists, watching videos (progress reports), documents, chapter tests (answer, submit, check the
 //! score, redo), reading tasks, chapter learning counts.
 //!
-//! Courses, chapters and jobs stay JSON objects (`Obj`) as in the Python version: the fields come
+//! Courses, chapters and jobs stay JSON objects (`Obj`) on purpose: the fields come
 //! from 超星's pages and are passed back to it unchanged.
 
 use crate::answer::Tiku;
@@ -1424,7 +1424,7 @@ impl Chaoxing {
             NotCreated,
             Failed(String, u16, String),
         }
-        // up to 3 tries a second apart (tenacity in the Python version)
+        // up to 3 tries a second apart
         let fetch = || -> Result<Fetch> {
             let mut last = (0u16, String::new(), String::new());
             for attempt in 0..3 {
@@ -1830,7 +1830,7 @@ mod tests {
 
     #[test]
     fn enc_and_formats() {
-        // md5 of the Python f-string with the same values
+        // md5 of the joined values
         assert_eq!(video_enc("1", "2", "3", "4", 5, 6).len(), 32);
         assert_eq!(fmt_sizeof(5.0), "5.00");
         assert_eq!(fmt_sizeof(42.0), "42.0");
@@ -1856,7 +1856,7 @@ mod tests {
         serde_json::from_value(v).unwrap()
     }
 
-    /// Ported from tests/test_v130_live.py (SameCardTest).
+    /// Same card: any of the card ids or the liveId.
     #[test]
     fn cards_match_by_any_of_their_ids_but_never_by_empty_ones() {
         assert!(same_card(&o(json!({"jobid": "a1"})), &o(json!({"jobid": "a1"}))));
@@ -1877,7 +1877,7 @@ mod tests {
         assert!(!same_card(&Obj::new(), &o(json!({"type": "live"}))));
     }
 
-    /// Ported from tests/test_v130_stability.py (the user name in logs).
+    /// The user name in logs.
     #[test]
     fn name_is_masked() {
         assert_eq!(crate::util::mask_name("张三丰"), "张**");

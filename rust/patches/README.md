@@ -5,7 +5,7 @@
 ## parley_engine 0.12.0（Slint 的文字排版）
 
 - **改动**：`src/analysis.rs` 里五处 `feature = "complex-scripts"` 改成 `feature = "dictionary-segmentation"`；`Cargo.toml` 新增 `dictionary-segmentation = []` 这个特性，没有任何地方开启它。
-- **原因**：i-slint-core 1.19 在所有非 wasm 平台上无条件开启 parley 的 `complex-scripts`。这会把 ICU4X 的中日文分词词典和泰、老、高棉、缅文的 LSTM 模型链接进程序，在 zip 和安装程序里各占约 2.2 MiB（1.3.6 的 15 MiB 体积目标）。
+- **原因**：i-slint-core 1.19 在所有非 wasm 平台上无条件开启 parley 的 `complex-scripts`。这会把 ICU4X 的中日文分词词典和泰、老、高棉、缅文的 LSTM 模型链接进程序，在 zip 和安装程序里各占约 2.2 MiB（三个发行包各 15 MiB 以内的体积目标）。
 - **影响**：
   - 中文、英文的显示和换行不变。中文断行按 UAX #14 逐字进行，与浏览器一致。
   - 文本框里双击选词、Ctrl+方向键按词移动，中日文从“按词典分词”变为“逐字”。parley 自带这种情况的处理（UAX #29 WB999），wasm 版 Slint 一直是这样。

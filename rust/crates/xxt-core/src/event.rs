@@ -1,7 +1,6 @@
 //! Events from a run to the window (desktop through the worker's stdout, Android directly).
 //!
-//! The JSON form is the one the Android app has always consumed (the Python bridge turned the
-//! parsed worker output into these objects): `{"type": "log" | "activity" | "progress" |
+//! The JSON form is what the Android app consumes: `{"type": "log" | "activity" | "progress" |
 //! "videopreview" | "workpreview" | "manualtask" | "courselist" | "prompt" | "notify", ...}`.
 
 use once_cell::sync::Lazy;

@@ -1,4 +1,4 @@
-//! Account data at rest (same format as core/secret.py, so 1.3.x configs keep working):
+//! Account data at rest (same format as old installs wrote, so their configs keep working):
 //! secret fields of config.ini and cookies.txt are stored as `enc:v1:<base64>`.
 //!
 //! * Windows: DPAPI (current user), entropy `XueXiTongPlus/config`.
@@ -293,7 +293,7 @@ mod tests {
         assert!(keyed_unprotect(&[8u8; 32], &ct).is_err());
     }
 
-    /// A value written by core/secret.py (pyaes CTR, counter from the nonce) decrypts here.
+    /// A value written by an old install (AES-CTR, counter from the nonce) decrypts here.
     #[test]
     fn python_compatible_ctr() {
         // python: key=bytes(range(32)); data=b"hello"; nonce=bytes(16) -> body computed below
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(unprotect(&v).unwrap(), "13800000000");
     }
 
-    /// The rename to Lumi moves %APPDATA%\ChaoxingDesktop to %APPDATA%\Lumi: the saved account is
+    /// An old install's %APPDATA%\ChaoxingDesktop moves to %APPDATA%\Lumi: the saved account is
     /// still readable there (the entropy is fixed, not derived from the app name or folder).
     #[cfg(windows)]
     #[test]
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(back.get("common", "password"), Some("密码%1"));
     }
 
-    // ---- test_secret.py (keyed backend = the phone's; DPAPI above)
+    // ---- secrets (keyed backend = the phone's; DPAPI above)
 
     const KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
@@ -427,7 +427,7 @@ keep = me
         let raw = Ini::load(&path).unwrap();
         assert!(is_protected(raw.get("common", "password").unwrap()));
         assert!(is_protected(raw.get("tiku", "key").unwrap()));
-        // like core/secret.py: once migrating, the whole secret set is written encrypted (xxx too)
+        // once migrating, the whole secret set is written encrypted (xxx too)
         assert_eq!(read_config(&path).get("common", "username"), Some("xxx"));
         assert_eq!(raw.get("common", "speed"), Some("1"));
         assert_eq!(raw.get("tiku", "provider"), Some("TikuAdapter"));

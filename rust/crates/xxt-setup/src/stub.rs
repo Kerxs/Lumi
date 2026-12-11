@@ -1,4 +1,4 @@
-//! `Lumi-Setup-<版本>.exe` itself since 1.3.6: a small launcher with the payload appended
+//! `Lumi-Setup-<版本>.exe` itself: a small launcher with the payload appended
 //! (xxt_winsetup::payload). The setup program (xxt-setup.exe, Slint) is the payload's first entry:
 //! it is unpacked to a new folder in %TEMP%, run with `--payload <this exe>` and the arguments this
 //! exe got (`--silent`, `--dir`, `--extract`, …), and its exit code is returned; the folder is

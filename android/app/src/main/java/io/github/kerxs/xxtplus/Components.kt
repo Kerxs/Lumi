@@ -70,7 +70,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Desktop Card.qml: surface, 12 radius, 1 px border; fades in and lifts 14 px, staggered by [appearDelay]. */
+/** Same as the desktop card: surface, 12 radius, 1 px border; fades in and lifts 14 px, staggered by [appearDelay]. */
 @Composable
 fun XCard(
     modifier: Modifier = Modifier,
@@ -113,7 +113,7 @@ fun XCard(
 
 enum class Kind { Primary, Secondary, Danger, Warning, Ghost }
 
-/** Desktop AppButton.qml: same kinds and colours, presses to 0.97, colours fade. */
+/** Same as the desktop button: same kinds and colours, presses to 0.97, colours fade. */
 @Composable
 fun XButton(
     text: String,
@@ -171,7 +171,7 @@ private fun lerpDarker(color: Color, dark: Boolean): Color {
     return Color((color.red * f).coerceIn(0f, 1f), (color.green * f).coerceIn(0f, 1f), (color.blue * f).coerceIn(0f, 1f), color.alpha)
 }
 
-/** Desktop StatusPill.qml: idle / running (green, pulsing dot) / paused (accent). */
+/** Same as the desktop status pill: idle / running (green, pulsing dot) / paused (accent). */
 @Composable
 fun StatusPill(kind: String, text: String) {
     val c = X.colors
@@ -197,7 +197,7 @@ fun StatusPill(kind: String, text: String) {
     }
 }
 
-/** Desktop StatTile.qml: label + value, accent flash on change, counters roll to the new number. */
+/** Same as the desktop stat tile: label + value, accent flash on change, counters roll to the new number. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier, count: Int? = null, appearDelay: Int = 0,
              icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
@@ -230,7 +230,7 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, count:
     }
 }
 
-/** Desktop Segmented.qml: a highlight that slides to the picked segment. */
+/** Same as the desktop segmented control: a highlight that slides to the picked segment. */
 @Composable
 fun Segmented(options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = X.colors
@@ -293,7 +293,7 @@ private val TYPE_LABELS = mapOf("single" to "单选题", "multiple" to "多选�
 /** Answers whose reveal animation already played (cleared with the questions on a new quiz). */
 val RevealedAnswers: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
-/** Desktop QuestionCard.qml: options light up when the answer is revealed; written answers type out. */
+/** Same as the desktop question card: options light up when the answer is revealed; written answers type out. */
 @Composable
 fun QuestionCard(q: Question, pending: Boolean, revealDelay: Int) {
     val c = X.colors

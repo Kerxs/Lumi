@@ -1,5 +1,4 @@
-//! Media scenarios against the mock (ported from tests/test_v134_media_lock.py, test_pause.py,
-//! test_documents.py, test_manual_tasks.py): one video at a time unless parallel_media, the other
+//! Media scenarios against the mock: one video at a time unless parallel_media, the other
 //! task points of a chapter first, pause time not counted as watching, documents, and task points
 //! the program cannot do.
 

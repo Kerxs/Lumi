@@ -1,6 +1,6 @@
 // Lumi 课光 匿名统计的接收端和管理后台（Cloudflare Worker + D1）。
 //
-//   POST /v1/report        客户端上报（api/telemetry.py）。不需要密钥；只接受白名单里的数字。
+//   POST /v1/report        客户端上报（xxt-core 的 telemetry.rs）。不需要密钥；只接受白名单里的数字。
 //   GET  /                 管理后台页面（数据要用管理密码才能读取）。
 //   GET  /api/summary      后台用的汇总数据。   Authorization: Bearer <ADMIN_TOKEN>
 //   GET  /api/export.csv   导出聚合数据。       同上
@@ -12,7 +12,8 @@ const MAX_BODY = 16000;
 const MAX_KEYS = 200;
 const REPORTS_PER_HOUR = 30;
 const KEY = /^(runs|video|audio|live|workid|work|document|other|homework|captcha|relogin|chapter|chapters|run|network|net|ai|app|worker|preview|task|perf|cfg|rules)(\.[a-z][a-z0-9_]{0,23}){0,3}$/;
-const FRAME = /^[A-Za-z0-9_./]{1,80}:[A-Za-z0-9_<>]{1,60}:\d{1,6}$/;
+// file:function:line, or file:line (the app's panic locations, e.g. src/scheduler.rs:120)
+const FRAME = /^[A-Za-z0-9_./]{1,80}(:[A-Za-z0-9_<>]{1,60})?:\d{1,6}$/;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },

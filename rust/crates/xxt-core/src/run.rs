@@ -1,4 +1,4 @@
-//! One run from start to end (main.py `main()`): settings, login, courses, chapters, catch-up
+//! One run from start to end: settings, login, courses, chapters, catch-up
 //! pass, 作业 / 课堂活动, completion report, summary push, 章节学习次数. Returns the exit code
 //! (0 done or cancelled by the user, 2 stopped / login failed, 1 crashed).
 
@@ -421,7 +421,7 @@ pub fn run(config: &Path) -> i32 {
 mod tests {
     use super::*;
 
-    /// test_v130_old_config.py: a 1.2.9 config.ini as the user left it.
+    /// A config.ini written by an old install, as the user left it.
     const OLD: &str = "[common]
 use_cookies = false
 username = 13800000000

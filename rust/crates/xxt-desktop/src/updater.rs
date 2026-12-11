@@ -1,4 +1,4 @@
-//! 联网更新 (ui/updater.py): the latest GitHub Release → its setup exe → SHA-256 from GitHub's
+//! 联网更新: the latest GitHub Release → its setup exe → SHA-256 from GitHub's
 //! `digest` → start it and quit. Only this project's release downloads are accepted; without a
 //! digest nothing is installed.
 
@@ -275,7 +275,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// test_v130_security.py / test_updater.py: refused before any download.
+    /// Refused before any download.
     #[test]
     fn untrusted_or_unchecked_downloads_are_refused() {
         let url = "https://github.com/Kerxs/Lumi/releases/download/v1.0.0/Lumi-Setup-1.0.0.exe";
@@ -323,20 +323,19 @@ mod tests {
 
     #[test]
     fn versions_and_assets() {
-        assert!(is_newer("v1.3.6", "1.3.5"));
-        assert!(!is_newer("1.3.6", "1.3.6"));
-        assert!(is_newer("1.4", "1.3.9"));
+        assert!(is_newer("v1.0.1", "1.0.0"));
+        assert!(!is_newer("1.0.1", "1.0.1"));
+        assert!(is_newer("1.1", "1.0.9"));
         assert_eq!(parse_version("x"), vec![0]);
         let r = json!({"assets": [{"name": "Lumi-Windows-1.0.1.zip"}, {"name": "Lumi-Setup-1.0.1.exe"}]});
         assert_eq!(pick_asset(&r).unwrap()["name"], "Lumi-Setup-1.0.1.exe");
-        assert!(trusted_download("https://github.com/Kerxs/Lumi/releases/download/v1.3.6/a.exe"));
+        assert!(trusted_download("https://github.com/Kerxs/Lumi/releases/download/v1.0.1/a.exe"));
         assert!(!trusted_download("https://example.com/Kerxs/Lumi/releases/download/a.exe"));
     }
 
-    /// After the rename the release files are Lumi-…: this version and the old ones (1.3.5's
-    /// ui/updater.py and 1.3.6/1.3.7 use the same rule) must still pick the setup program. Old
-    /// versions only trust their own repository, so the bridge release there (tag v1.3.8, newer
-    /// than 1.3.7) carries the Lumi 1.0.0 files; from then on this version reads `REPO`.
+    /// Old installs update themselves with the same rule (a setup exe among the assets) but only
+    /// from their own repository and only to a higher tag: the release there (tag v1.3.8, above
+    /// their versions) carries this app's files. This version reads `REPO`.
     #[test]
     fn renamed_release_files_are_still_picked_by_old_versions() {
         let r = json!({"assets": [
@@ -348,9 +347,9 @@ mod tests {
         let old_rule = regex::Regex::new(r"(?i)^[\w.\-]*setup[\w.\-]*\.exe$").unwrap();
         assert!(old_rule.is_match("Lumi-Setup-1.0.0.exe"));
         assert!(!old_rule.is_match("Lumi-Windows-1.0.0.zip"));
-        // 1.3.7 compares the bridge tag with its own version: it has to be newer
+        // an old install compares that tag with its own version: it has to be newer
         assert!(is_newer("v1.3.8", "1.3.7"));
-        // the old versions' trust rule, with their repository
+        // an old install's trust rule, with its repository
         let old_prefix = "https://github.com/Kerxs/XueXiTong-Plus/releases/download/";
         assert!(format!("{old_prefix}v1.3.8/Lumi-Setup-1.0.0.exe").starts_with(old_prefix));
         assert_eq!(REPO, "Kerxs/Lumi");

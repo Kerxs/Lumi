@@ -1,4 +1,4 @@
-// Main window (Main.qml): frameless, self-drawn title bar with navigation, resize edges, the
+// Main window: frameless, self-drawn title bar with navigation, resize edges, the
 // two pages, dialogs on top and a toast.
 
 import { Theme, Icons } from "theme.slint";
@@ -98,7 +98,7 @@ export component AppWindow inherits Window {
     property <bool> splash-done: !Ctl.splash-run;
     property <int> splash-replays: Ctl.splash-replays;
     changed splash-replays => { root.splash-done = false; }
-    // page switch: the new page fades in and settles 8 px up (Main.qml page transitions)
+    // page switch: the new page fades in and settles 8 px up
     property <float> page-t: 1;
     property <string> page: Ctl.page;
     changed page => {

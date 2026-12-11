@@ -13,7 +13,7 @@ if (process.argv.includes("--sample")) {
   const hex = (n) => n.toString(16).padStart(32, "0");
   for (let i = 1; i <= 24; i++) {
     const body = {
-      v: 1, kind: "run", id: hex(i), app: i % 4 ? "1.3.0" : "1.2.9", os: i % 3 ? "Windows 11" : "Android 14", proc: "worker",
+      v: 1, kind: "run", id: hex(i), app: i % 4 ? "1.0.1" : "1.0.0", os: i % 3 ? "Windows 11" : "Android 14", proc: "worker",
       counts: { runs: 1 + (i % 3), "video.ok": 6 + i, "video.fail": i % 3, "video.unconfirmed": i % 2, "workid.ok": 4, "workid.fail": i % 5 === 0 ? 1 : 0,
         "document.ok": 3, "captcha.seen": i % 4, "chapter.retry": i % 3, "chapters.done": 20 + i, "chapters.total": 30 + i,
         "net.requests": 400 + i * 10, "net.fail": i % 6, "net.timeout": i % 7 === 0 ? 1 : 0, "ai.requests": 5, "ai.questions": 22 },
@@ -23,8 +23,8 @@ if (process.argv.includes("--sample")) {
     await worker.fetch(new Request("http://local/v1/report", { method: "POST", body: JSON.stringify(body) }), env);
   }
   await worker.fetch(new Request("http://local/v1/report", { method: "POST", body: JSON.stringify({
-    v: 1, kind: "crash", id: hex(3), app: "1.3.0", os: "Windows 11", proc: "worker", counts: { "worker.crash": 1 },
-    crash: { type: "KeyError", message: "<文>", frames: ["main.py:main:900", "api/base.py:study_video:1234"] } }) }), env);
+    v: 1, kind: "crash", id: hex(3), app: "1.0.1", os: "Windows 11", proc: "worker", counts: { "worker.crash": 1 },
+    crash: { type: "KeyError", message: "<文>", frames: ["src/run.rs:run:900", "src/scheduler.rs:120"] } }) }), env);
   // spread the sample over the last days so the trend chart has something to draw
   const days = [...Array(6)].map((_, k) => new Date(Date.now() - k * 86400000).toISOString().slice(0, 10));
   db.exec("UPDATE installs SET day = CASE " + days.map((d, k) => `WHEN rowid % 6 = ${k} THEN '${d}'`).join(" ") + " END");

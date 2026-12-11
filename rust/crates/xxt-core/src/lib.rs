@@ -1,4 +1,4 @@
-//! Lumi 课光 task engine (Rust port of main.py + api/ + core/).
+//! Lumi 课光 task engine, shared by the desktop and the phone.
 
 #[macro_use]
 pub mod log;

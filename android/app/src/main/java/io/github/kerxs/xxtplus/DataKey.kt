@@ -13,10 +13,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The key that encrypts the account, password, API keys and saved cookies (core/secret.py).
+ * The key that encrypts the account, password, API keys and saved cookies.
  *
  * A random 256-bit data key is kept in the app's preferences, wrapped (AES-GCM) by a key that
- * lives in the Android Keystore and never leaves it. Python gets the unwrapped data key as hex
+ * lives in the Android Keystore and never leaves it. The task core gets the unwrapped data key as hex
  * (XXTPLUS_DATA_KEY), in the UI process and in the :worker process alike.
  */
 object DataKey {

@@ -1,5 +1,4 @@
-//! Scheduler scenarios against the mock (ported from tests/test_retry_relogin.py,
-//! test_scheduler_*.py, test_chapter_content.py, test_v135_*): chapter errors, relogin, stop,
+//! Scheduler scenarios against the mock: chapter errors, relogin, stop,
 //! locked and not-open chapters.
 
 mod common;

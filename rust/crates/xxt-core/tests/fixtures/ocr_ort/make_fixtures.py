@@ -2,7 +2,7 @@ r"""Fixtures for xxt-core/tests/ocr_samples.rs: captcha images and ONNX Runtime'
 
 For each PNG, ort.json records the text ddddocr reads and the SHA-256 of the model output (float32,
 little endian) that ONNX Runtime computes; the Rust interpreter (src/onnx.rs) must give the same bits.
-The images are ones where tract (used before 1.3.6's own interpreter) differed from ONNX Runtime.
+The images are ones where other interpreters (tract) differed from ONNX Runtime.
 Run again only when the model changes:
 
     .venv\Scripts\python -I rust\crates\xxt-core\tests\fixtures\ocr_ort\make_fixtures.py <model> <folder>

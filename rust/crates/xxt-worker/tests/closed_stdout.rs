@@ -1,4 +1,4 @@
-//! Ported from tests/test_v134_fixes.py (worker._QuietStream): when the window is gone (its end of
+//! When the window is gone (its end of
 //! the stdout pipe closed) writing events must not end the task process. Here the run stops at
 //! "no account" (exit 2); a write that panicked would end it with 101 instead.
 

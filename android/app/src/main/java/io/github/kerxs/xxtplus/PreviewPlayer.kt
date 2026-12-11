@@ -15,7 +15,7 @@ import kotlin.math.abs
  *
  * The 超星 video CDN (s1/s2.cldisk.com) refuses requests without the player page's Referer.
  * A WebView page cannot be made to send it, so the player requests the video itself with the
- * same Referer / User-Agent the desktop's local proxy uses (ui/videoproxy.py — keep in sync).
+ * same Referer / User-Agent the desktop's local proxy uses (videoproxy.rs — keep in sync).
  * Muted and never asks for audio focus, so the user's music keeps playing.
  */
 class PreviewPlayer(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureListener {

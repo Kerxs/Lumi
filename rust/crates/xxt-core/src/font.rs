@@ -1,7 +1,7 @@
-//! 超星's encrypted question font (api/cxsecret_font.py + font_decoder.py).
+//! 超星's encrypted question font.
 //!
 //! The page embeds a TTF whose glyphs for common characters are shuffled to other code points.
-//! Each glyph is hashed exactly like the Python version (md5 over "{x}{y}{onCurve}" of every
+//! Each glyph is hashed (md5 over "{x}{y}{onCurve}" of every
 //! point, absolute coordinates) and looked up in the table of the real font.
 
 use crate::error::{Result, TaskError};
@@ -206,7 +206,7 @@ impl FontDecoder {
 mod tests {
     use super::*;
 
-    /// How the table was read from the JSON before 1.3.6's size work (serde_json keeps file order;
+    /// How the table reads from the JSON source (serde_json keeps file order;
     /// a later entry with the same hash wins).
     fn table_from_json(text: &str) -> HashMap<String, char> {
         let raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).unwrap();

@@ -1,5 +1,4 @@
-//! Anonymous usage statistics (api/telemetry.py; on by default since 1.3.0, the guide says so and
-//! the switch turns it off).
+//! Anonymous usage statistics (on by default; the guide says so and the switch turns it off).
 //!
 //! Only counts under fixed names, durations, sizes, the app version, the system and a random
 //! install id; for a crash the error type and where in this program it happened. Names outside
@@ -778,7 +777,7 @@ pub fn feedback_url(text: &str, title: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Ported from tests/test_v134_version.py: the version reports carry is the workspace's, and the
+    /// The version reports carry is the workspace's, and the
     /// phone's versionName / versionCode say the same.
     #[test]
     fn version_is_the_workspaces_and_the_phones() {
@@ -804,7 +803,7 @@ mod tests {
         assert!(!s.contains("张三") && !s.contains("13800000000") && !s.contains("https"), "{s}");
     }
 
-    /// Ported from tests/test_v130_telemetry.py. One test: the counters are process-wide.
+    /// Counters, crashes, the switch. One test: the counters are process-wide.
     #[test]
     fn queue_whitelist_crashes_and_switching_off() {
         let _g = crate::testsrv::lock();
@@ -877,7 +876,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// test_v130_telemetry.py upload half: a report leaves the queue only when the collector
+    /// Uploading: a report leaves the queue only when the collector
     /// took it; a failing collector keeps it for next time.
     #[test]
     fn upload_clears_the_queue_only_when_accepted() {
@@ -917,7 +916,7 @@ mod tests {
         std::env::remove_var("XXTPLUS_TELEMETRY_URL");
     }
 
-    /// test_v133_telemetry_host.py: only https (or this machine) is ever used; "off" turns it off;
+    /// Only https (or this machine) is ever used; "off" turns it off;
     /// the built-in collector goes through the pinned certificate, anything else the system's.
     #[test]
     fn upload_address_rules() {

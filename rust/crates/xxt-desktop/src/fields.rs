@@ -1,4 +1,4 @@
-//! Settings form rows from the shared schema (AdvancedOptions.qml): which fields of a group are
+//! Settings form rows from the shared schema: which fields of a group are
 //! shown for the current values, in the shape the Slint `FieldRow` draws.
 
 use crate::{Choice, MenuEntry, ProviderPick, SettingField};

@@ -1,4 +1,4 @@
-//! AppController (ui/controller.py): config.ini, the task process, the run panel, settings, the
+//! AppController: config.ini, the task process, the run panel, settings, the
 //! first-run guide and the dialogs. Lives on the UI thread; other threads hand work back with
 //! `ui(|app| …)`.
 
@@ -119,7 +119,7 @@ fn parse_int(v: &str) -> i64 {
     } else if v.chars().all(|c| c.is_ascii_digit()) {
         v.parse().unwrap_or(0)
     } else {
-        // older versions stored the app version ("1.2.9"): that was disclaimer 1
+        // old installs stored an app version string here: that was disclaimer 1
         1
     }
 }
@@ -2648,18 +2648,7 @@ mod tests {
         assert!(!s.contains(&"disclaimer"));
     }
 
-    #[test]
-    fn disclaimer_matches_qml() {
-        let qml = include_str!("../../../../ui/qml/Onboarding.qml");
-        // every line of the statement is in Onboarding.qml (escaped the QML way); only the data
-        // folder's name changed with the rename to Lumi (not a new statement: no new version)
-        for line in DISCLAIMER.lines() {
-            let escaped = line.replace(r"%APPDATA%\Lumi", r"%APPDATA%\ChaoxingDesktop").replace('\\', "\\\\");
-            assert!(qml.contains(&escaped), "missing: {line}");
-        }
-    }
-
-    // ---- test_controller_* / test_desktop_stability.py / test_multi_preview.py / test_onboarding_version.py
+    // ---- exit codes, restarts, previews, onboarding
 
     #[test]
     fn exit_codes_decide_what_happens() {

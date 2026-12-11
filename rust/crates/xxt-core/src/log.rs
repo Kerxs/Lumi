@@ -1,6 +1,6 @@
 //! Run log: to the window (events) and to `chaoxing.log` in the data folder.
 //!
-//! Same rules as the Python version (api/logger.py): registered secrets (password, API keys,
+//! Registered secrets (password, API keys,
 //! tokens, push addresses) are replaced with `***` everywhere; the file holds DEBUG and up
 //! (TRACE with CHAOXING_TRACE=1), is started anew at 10 MB, and old files are kept 30 days but
 //! never more than 30 files.
@@ -178,7 +178,7 @@ impl FileSink {
     }
 }
 
-/// Markers the window turns into dashboard fields (same list as ui/output_parser.py).
+/// Markers the window turns into dashboard fields.
 const ACTIVITY_MARKERS: [(&str, &str); 7] = [
     ("开始学习课程:", "course"),
     ("正在读取课程章节:", "course"),
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(redact_with(&s, "x abcdef y abcd"), "x *** y ***");
     }
 
-    /// Ported from tests/test_v130_stability.py: kept 30 days, never more than the cap.
+    /// Log files: kept 30 days, never more than the cap.
     #[test]
     fn logs_are_kept_thirty_days_and_never_more_than_the_cap() {
         let dir = std::env::temp_dir().join(format!("xxtplus-logs-{}", std::process::id()));

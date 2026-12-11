@@ -1,5 +1,4 @@
-// Everything the Rust side (src/controller.rs) shows and handles: one global, like the QML
-// `controller` object.
+// Everything the Rust side (src/app.rs) shows and handles: one global.
 
 import { Choice } from "widgets.slint";
 
@@ -188,7 +187,7 @@ export global Ctl {
     in property <bool> splash-run;
     // screenshot scripts and promo recordings (uiscript `splash`): show the splash again
     in-out property <int> splash-replays;
-    // window animations (Main.qml fadeOutThen / maximizeFx): content fading out before the
+    // window animations: content fading out before the
     // window is minimized / hidden / closed, and the dip around maximize / restore
     in property <bool> leaving;
     in property <bool> max-dip;

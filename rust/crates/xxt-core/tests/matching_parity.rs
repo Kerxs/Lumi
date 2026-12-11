@@ -1,4 +1,4 @@
-//! Answer matching must agree with the Python helpers (fixtures from tools/gen_matching_fixtures.py).
+//! Answer matching against recorded cases (the fixtures hold the expected results).
 
 use serde_json::{json, Value};
 use xxt_core::matching as m;

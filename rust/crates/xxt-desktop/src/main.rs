@@ -1,7 +1,7 @@
-//! Lumi 课光 desktop app (Slint). `--uninstall` (or the name 卸载Lumi.exe, as before 1.3.6)
-//! is the uninstaller; the 卸载Lumi.exe in the install folder is now xxt-uninstall, which starts
-//! this exe with `--uninstall`. `--worker` / `--list-courses` / `--selftest` make it the task
-//! process (xxt_worker; before 1.3.6's size work that was a separate chaoxing-worker.exe).
+//! Lumi 课光 desktop app (Slint). `--uninstall` (or the name 卸载Lumi.exe) is the
+//! uninstaller; the 卸载Lumi.exe in the install folder is xxt-uninstall, which starts this exe with
+//! `--uninstall`. `--worker` / `--list-courses` / `--selftest` make it the task
+//! process (xxt_worker).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -74,7 +74,7 @@ fn animating(a: &App) -> bool {
     a.w.global::<Theme>().get_motion() && a.w.window().is_visible()
 }
 
-/// Fade the content out (170 ms, Main.qml fadeOutThen), then do `then`; immediately without motion.
+/// Fade the content out (170 ms), then do `then`; immediately without motion.
 fn fade_out_then(a: &mut App, then: impl FnOnce(&mut App) + 'static) {
     if !animating(a) || a.w.global::<Ctl>().get_leaving() {
         then(a);
@@ -117,7 +117,7 @@ pub fn window_minimize(a: &mut App) {
     });
 }
 
-/// Maximize / restore (Main.qml maximizeFx): a quick dip, one resize, then fade and settle back
+/// Maximize / restore: a quick dip, one resize, then fade and settle back
 /// (resizing this window frame by frame is expensive, so the size itself is not animated).
 pub fn window_toggle_maximize(a: &mut App) {
     let toggle = |a: &mut App| {
@@ -172,7 +172,7 @@ pub fn flash_window(a: &App) {
 pub fn request_close(a: &mut App) {
     match a.w.global::<Ctl>().get_close_action().as_str() {
         // no tray icon (Explorer not running, notification area refused it): hiding would leave
-        // a running app with no window and no way back, so close instead (1.3.5 did the same)
+        // a running app with no window and no way back, so close instead
         "tray" if !tray::available() => quit(a),
         "tray" => hide_to_tray(a),
         "quit" => quit(a),
@@ -247,11 +247,11 @@ fn main() {
         return;
     }
     let started = std::time::Instant::now();
-    // first start after the rename: app::data_dir() moves %APPDATA%\ChaoxingDesktop to
+    // first start after an old install: app::data_dir() moves %APPDATA%\ChaoxingDesktop to
     // %APPDATA%\Lumi; the interface preferences are copied to their new registry place
     xxt_core::paths::set_data_dir(app::data_dir());
     if prefs::migrate_legacy() {
-        gui_log("preferences copied from the old version");
+        gui_log("preferences copied from the old install");
     }
     xxt_core::telemetry::install_panic_hook("app.crash");
     std::panic::set_hook({
@@ -271,9 +271,9 @@ fn main() {
                 }
                 // old files the installer could not remove while they were in use
                 xxt_winsetup::remove_leftovers(&dir);
-                // and what is left of the install from before the rename
+                // and what is left of an old install
                 if !xxt_winsetup::legacy::cleanup(&dir, std::time::Instant::now()) {
-                    gui_log("parts of the old install (before the rename) are still in use");
+                    gui_log("parts of the old install are still in use");
                 }
             }
         });

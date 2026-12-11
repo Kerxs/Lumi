@@ -1,6 +1,5 @@
-//! Chaoxing's image captcha (api/captcha.py): fetch the PNG, read it with the OCR model, submit.
-//! Uses the shared session directly, so cookies the captcha pages set stay in the session (the
-//! Python version copied cookies into a separate requests session and back).
+//! Chaoxing's image captcha: fetch the PNG, read it with the OCR model, submit.
+//! Uses the shared session directly, so cookies the captcha pages set stay in the session.
 
 use crate::http::{self, Client, Request};
 

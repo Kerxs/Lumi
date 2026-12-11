@@ -1,9 +1,9 @@
-//! Interface preferences in the registry where Qt's QSettings kept them:
+//! Interface preferences in the registry:
 //! `HKCU\Software\<org>\<app>`, a key such as "ui/theme" being subkey `ui`, value `theme`.
-//! Qt wrote bools as the strings "true" / "false" and some ints as REG_DWORD; both are read.
+//! Bools are the strings "true" / "false" (old installs also wrote some ints as REG_DWORD); both are read.
 //! `CHAOXING_DESKTOP_SETTINGS_ORG` replaces the organisation (tests never touch the real one).
 //!
-//! Since the rename the place is `Software\Lumi\Lumi`; up to 1.3.7 it was
+//! The place is `Software\Lumi\Lumi`; old installs used
 //! `Software\ChaoxingDesktop\<LEGACY_APP_NAME>` ([`migrate_legacy`] copies it over once).
 
 pub const APP_NAME: &str = "Lumi";
@@ -23,12 +23,12 @@ pub fn root_path() -> String {
     format!("Software\\{}\\{}", org(), APP_NAME)
 }
 
-/// Where 1.3.7 and older kept the preferences (with a test organisation: under that one).
+/// Where old installs kept the preferences (with a test organisation: under that one).
 fn legacy_root_path() -> String {
     format!("Software\\{}\\{}", test_org().unwrap_or_else(|| LEGACY_ORG.into()), LEGACY_APP_NAME)
 }
 
-/// First start after the rename: copy the old preferences (theme, window size, onboarding done,
+/// First start after an old install: copy the old preferences (theme, window size, onboarding done,
 /// close action, …) to the new place, so nothing has to be chosen again. Only while the new place
 /// is empty, so it happens once; the old key is left for an old copy and removed by the
 /// uninstaller. Returns true when something was copied.
@@ -239,8 +239,7 @@ pub fn set_bool(key: &str, value: bool) {
     set(key, if value { "true" } else { "false" });
 }
 
-/// The whole settings tree (卸载 → 删除全部数据): `Software\<org>`, like 1.3.5, and the one from
-/// before the rename.
+/// The whole settings tree (卸载 → 删除全部数据): `Software\<org>`, and an old install's.
 pub fn clear_all() {
     reg::delete_tree(&format!("Software\\{}", org()));
     if test_org().is_none() {

@@ -1,4 +1,4 @@
-//! 自动检测本机模型 (ui/localmodels.py): ask 127.0.0.1:<port>/v1/models on the usual ports, the
+//! 自动检测本机模型: ask 127.0.0.1:<port>/v1/models on the usual ports, the
 //! port of the current address and every listening port (netstat + Get-NetTCPConnection).
 
 use serde_json::Value;

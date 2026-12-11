@@ -1,4 +1,4 @@
-//! AI 答题的服务商列表 (core/aiproviders.py): the primary (`[tiku] endpoint / key / model`) plus
+//! AI 答题的服务商列表: the primary (`[tiku] endpoint / key / model`) plus
 //! the backups in their order (`[tiku] backup_providers`, a JSON list, stored encrypted).
 
 use serde_json::{json, Value};
@@ -72,8 +72,8 @@ pub fn is_local(endpoint: &str) -> bool {
     crate::aichat::is_local(endpoint)
 }
 
-/// Why one service entry cannot work ("" when it looks usable). `cloud_only` was the phone's
-/// restriction before 1.3.6; the phone now also accepts LAN http models.
+/// Why one service entry cannot work ("" when it looks usable). `cloud_only`: https
+/// cloud services only (the phone itself accepts LAN http models too).
 pub fn problem(endpoint: &str, key: &str, model: &str, cloud_only: bool) -> String {
     let e = endpoint.trim();
     let lower = e.to_lowercase();
@@ -180,7 +180,6 @@ pub fn promote(text: &str, index: i64, primary: &Profile) -> (Profile, Vec<Profi
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_ai_failover.py (CoreTest).
     use super::*;
 
     fn p(e: &str, k: &str, m: &str) -> Profile {

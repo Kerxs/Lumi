@@ -46,7 +46,7 @@
         </provider>
 
         <!-- The task runs in its own process, like the desktop worker: 停止 kills that process,
-             so Python threads stop at once and the UI process is unaffected. -->
+             so the task stops at once and the UI process is unaffected. -->
         <service
             android:name=".TaskService"
             android:exported="false"

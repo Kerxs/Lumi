@@ -1,4 +1,4 @@
-//! Small Windows helpers: single instance (the named pipe the Qt app used), keep-awake, rounded
+//! Small Windows helpers: single instance (a named pipe, the same as old installs), keep-awake, rounded
 //! corners, opening folders / links, full paths of system programs.
 
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Another copy is running (1.3.6 or an older Qt version): ask it to show its window.
+/// Another copy is running (this version or an old install): ask it to show its window.
 #[cfg(windows)]
 pub fn activate_running_instance() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_WRITE, INVALID_HANDLE_VALUE};

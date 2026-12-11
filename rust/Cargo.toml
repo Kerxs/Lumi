@@ -64,7 +64,7 @@ debug-assertions = true
 opt-level = 3
 
 [workspace.lints.clippy]
-# ports of Python code keep its index loops and tuple-heavy signatures
+# the task code keeps index loops and tuple-heavy signatures
 needless_range_loop = "allow"
 type_complexity = "allow"
 

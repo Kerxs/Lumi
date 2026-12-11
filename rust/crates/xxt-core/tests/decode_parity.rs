@@ -1,4 +1,4 @@
-//! The Rust decoders must return what the Python ones did (fixtures from tools/gen_decode_fixtures.py).
+//! The page decoders against recorded cases (the fixtures hold the expected results).
 
 use serde_json::{json, Value};
 use xxt_core::decode;

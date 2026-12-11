@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Install bookkeeping shared by the setup program and the uninstaller (ui/winsetup.py, installer/payload.py, ui/runtime_deps.py)"
+description = "Install bookkeeping shared by the setup program and the uninstaller"
 
 [dependencies]
 xxt-core.workspace = true

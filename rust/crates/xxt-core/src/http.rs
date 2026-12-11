@@ -1,6 +1,6 @@
 //! HTTP for everything that talks to 超星 and the answer services.
 //!
-//! [`Session`] mirrors the Python `SessionManager`: one shared cookie jar and connection pool,
+//! [`Session`]: one shared cookie jar and connection pool,
 //! browser headers, (connect 10 s, read 20 s) timeouts, and retries with backoff for connection
 //! failures and 502/503/504 (GET only for statuses and read failures, like urllib3's Retry).
 
@@ -510,7 +510,7 @@ pub fn timestamp_ms() -> String {
 mod tests {
     use super::*;
 
-    /// test_session_manager.py / test_v130_connections.py: one shared session; cookies survive
+    /// One shared session; cookies survive
     /// `reset_connections` (dropping dead pooled connections after a network change).
     #[test]
     fn one_session_and_cookies_survive_reset() {
@@ -528,7 +528,7 @@ mod tests {
     }
 
     /// A body cut off mid-way (ChunkedEncodingError in requests) is a network error: the
-    /// scheduler waits for the network instead of failing the chapter (test_v134_fixes.py).
+    /// scheduler waits for the network instead of failing the chapter.
     #[test]
     fn cut_off_body_is_a_network_error() {
         use std::io::{Read, Write};

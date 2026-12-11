@@ -1,10 +1,9 @@
-//! The names the app had up to 1.3.7 (学习通 PLUS), kept only to find an old install and move it
-//! over: install folder `学习通PLUS`, `学习通PLUS.exe` / `卸载学习通PLUS.exe`, marker
+//! The names old installs used, kept only to find an old install and move it over: install folder `学习通PLUS`, `学习通PLUS.exe` / `卸载学习通PLUS.exe`, marker
 //! `.xxtplus-install`, Apps & features entry `XueXiTongPlus`, shortcuts `学习通PLUS.lnk`. The
 //! data folder (%APPDATA%\ChaoxingDesktop) is moved by `xxt_core::paths`, the interface
 //! preferences by the desktop app's `prefs`.
 //!
-//! An old version's in-app update downloads and runs the new setup program, which finds the old
+//! An old install's in-app update downloads and runs the new setup program, which finds the old
 //! install ([`find`]), installs next to it (a folder named `学习通PLUS` becomes `Lumi` in the same
 //! place, [`migrated_dir`]) and removes the old one ([`cleanup`]). What is still in use then is
 //! removed by the new app on its next start (`remove_leftovers` calls [`cleanup`] again).
@@ -35,7 +34,7 @@ pub fn shortcuts() -> [PathBuf; 2] {
     ]
 }
 
-/// A folder an old version installed (or a copy of its files): its marker or its exe.
+/// A folder an old install made (or a copy of its files): its marker or its exe.
 pub fn is_install(dir: &Path) -> bool {
     dir.join(MARKER).is_file() || dir.join(APP_EXE).is_file()
 }
@@ -132,7 +131,7 @@ pub fn cleanup_in(new_dir: &Path, old: &Old, deadline: Instant, idle: &dyn Fn(&P
             clean = false;
         }
     }
-    // the entry goes once it points at nothing of the old version any more
+    // the entry goes once it points at nothing of the old install any more
     let drop_entry = old
         .registered
         .as_deref()
@@ -223,7 +222,7 @@ mod tests {
         let dir = root.path().join("网课工具");
         old_install(&dir);
         std::fs::write(dir.join(super::super::APP_EXE), b"new").unwrap();
-        std::fs::write(dir.join(super::super::MARKER), b"1.3.8").unwrap();
+        std::fs::write(dir.join(super::super::MARKER), b"1.0.0").unwrap();
         let old = Old {
             registered: Some(dir.display().to_string()),
             default_dir: root.path().join(APP_NAME),

@@ -1,14 +1,13 @@
-//! The setup program's payload: the release folder, appended to the end of the setup exe
-//! (installer/payload.py, same layout):
+//! The setup program's payload: the release folder, appended to the end of the setup exe:
 //!
 //! `[header: UTF-8 JSON] [the files: one solid .tar.xz stream] [footer: MAGIC, header length, stream length]`
 //!
 //! One solid stream (similar files sorted next to each other, executables through the x86 filter,
-//! 64 MB dictionary). The Python setup program could also "share" files it carried itself; the
-//! Rust one carries nothing of the app, so `shared` is always empty (and refused if present).
+//! 64 MB dictionary). The header's `shared` list (files the setup program would supply itself) is
+//! always empty and refused if present: the setup program carries nothing of the app.
 //! A release folder can be given instead (`--payload <folder>`, development).
 //!
-//! Since 1.3.6 the setup exe is a small launcher (xxt-setup's `setup-stub`) and the setup program
+//! The setup exe is a small launcher (xxt-setup's `setup-stub`) and the setup program
 //! itself is the stream's first entry, [`LAUNCHER`]: it shares most of its code (Slint, the core)
 //! with Lumi.exe, so in one solid stream it costs almost nothing, where on its own it was
 //! 12.5 MB uncompressed. The launcher unpacks only that entry ([`Payload::extract_launcher`]) and
@@ -352,7 +351,7 @@ mod tests {
         assert!(safe("_internal/x.dll") && safe("Lumi.exe"));
     }
 
-    // ---- tests/test_payload.py (installer/payload.py)
+    // ---- the payload format
 
     /// A setup exe with a hand-made payload: `entries` are (raw tar name, data).
     fn hand_made(dir: &Path, head: serde_json::Value, entries: &[(&str, &[u8])]) -> PathBuf {

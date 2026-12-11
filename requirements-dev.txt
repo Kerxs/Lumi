@@ -1,9 +1,12 @@
-# 开发和检查用的工具，不随发行包分发。
-#   python -m unittest discover -s tests          自动测试（也可以用 pytest 运行）
-#   python -m ruff check api core ui installer packaging main.py gui.py worker.py --select S,F,E9,B
-#   python -m pip_audit -r <构建环境的 pip freeze 输出> --no-deps --disable-pip
-#   cd server/telemetry && node --test test/      统计后台的测试（Node 22.5+）
--r requirements-desktop.txt
-pytest>=8
-ruff>=0.6
-pip-audit>=2.7
+# 开发用的 Python 工具，不随发行包分发（应用本身是 Rust，见 rust/）。
+#   python -m venv .venv
+#   .venv\Scripts\python -m pip install -r requirements-dev.txt
+#
+# - ddddocr：只用它带的验证码模型 common_old.onnx（build_windows.ps1、安卓构建从 .venv 里取）
+# - onnxruntime / numpy：rust/crates/xxt-core/tests/fixtures/ocr_ort/make_fixtures.py
+# - Pillow / numpy：assets/render_icon.py、rust/tools/gen_ocr_fixtures.py、promo/ 的录制和剪辑
+# 规则包工具 packaging/rules.py 只用标准库。
+ddddocr==1.6.1
+onnxruntime
+numpy
+Pillow

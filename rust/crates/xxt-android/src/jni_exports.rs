@@ -1,5 +1,5 @@
 //! JNI exports for io.github.kerxs.xxtplus.NativeBridge. Every function takes and returns
-//! strings (JSON where structured), like the old Python bridge.
+//! strings (JSON where structured).
 
 use crate::bridge;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};

@@ -119,7 +119,7 @@ Windows 10 / 11 x64，PowerShell：
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
 ```
 
-需要 Rust（stable，MSVC）。生成 `dist\Lumi-Setup-<版本>.exe`、`dist\Lumi-Windows-<版本>.zip` 和 `dist\Lumi\`。源码在 [`rust/`](rust/)（1.3.6 起；仓库里的 Python 代码是 1.3.5 及以前的版本，保留作行为对照）。提交前跑：
+需要 Rust（stable，MSVC）。生成 `dist\Lumi-Setup-<版本>.exe`、`dist\Lumi-Windows-<版本>.zip` 和 `dist\Lumi\`。源码在 [`rust/`](rust/)。提交前跑：
 
 ```powershell
 pwsh rust\check.ps1
@@ -128,11 +128,11 @@ pwsh rust\check.ps1
 - 安卓版：见 [android/README.md](android/README.md)。
 - 统计后台（自建服务器，华为云；也可部署为 Cloudflare Worker）：见 [server/telemetry/README.md](server/telemetry/README.md)。
 - 网站：[`site/`](site/)（GitHub Pages）；介绍视频、教程和截图的录制与剪辑：[`promo/`](promo/)。
-- 开发说明：[CLAUDE.md](CLAUDE.md)；开发工具和检查命令：[requirements-dev.txt](requirements-dev.txt)。
+- 开发说明：[CLAUDE.md](CLAUDE.md)；开发用的 Python 工具（验证码模型、图标、宣传素材、规则包）：[requirements-dev.txt](requirements-dev.txt)。
 
 ## 致谢
 
-Lumi 课光 基于 [Samueli924/chaoxing](https://github.com/Samueli924/chaoxing) 开发，登录、任务处理和题库对接的核心逻辑来自原仓库及其[贡献者](https://github.com/Samueli924/chaoxing/graphs/contributors)。本项目在此基础上增加了桌面和手机界面、预览面板、安装程序等。用到的第三方软件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Lumi 课光 基于 [Samueli924/chaoxing](https://github.com/Samueli924/chaoxing) 开发：登录、任务处理和题库对接的核心逻辑来自原仓库及其[贡献者](https://github.com/Samueli924/chaoxing/graphs/contributors)，本项目用 Rust 重新实现，并增加了桌面和手机界面、预览面板、安装程序等。用到的第三方软件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可与免责声明
 

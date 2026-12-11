@@ -1,6 +1,6 @@
-//! Parsing of 超星 pages (api/decode.py): courses, chapters, task cards, question forms.
+//! Parsing of 超星 pages: courses, chapters, task cards, question forms.
 //!
-//! Task points stay JSON objects (as the Python dicts were): later code adds keys to them
+//! Task points stay JSON objects : later code adds keys to them
 //! (card_num, knowledgeid, _work_err …) and they travel to the window as JSON.
 
 use crate::error::Result;
@@ -737,8 +737,7 @@ pub fn extract_choice(el: ElementRef, decoder: Option<&FontDecoder>) -> Result<S
 
 #[cfg(test)]
 mod tests {
-    //! Ported from tests/test_media_type.py, test_file_types.py, test_chapter_content.py
-    //! (kind_from_card_fields) and test_manual_tasks.py (unknown cards, labels).
+    //! Media and file kinds (kind_from_card_fields), unknown cards and their labels.
     use super::*;
     use crate::manual::kind_label;
 

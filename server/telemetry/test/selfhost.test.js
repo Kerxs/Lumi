@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { start } from "../selfhost/server.js";
 
 const report = {
-  v: 1, kind: "run", id: "0123456789abcdef0123456789abcdef", app: "1.3.3", os: "Windows 11", proc: "worker",
+  v: 1, kind: "run", id: "0123456789abcdef0123456789abcdef", app: "1.0.0", os: "Windows 11", proc: "worker",
   counts: { runs: 1, "live.ok": 1, "workid.retry": 2 }, timings: {}, gauges: {},
 };
 const TOKEN = "a-long-admin-password";

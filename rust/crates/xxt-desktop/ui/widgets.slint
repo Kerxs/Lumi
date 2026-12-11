@@ -327,7 +327,7 @@ export component StatusPill inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: 3.5px;
             background: fg;
-            // breathing while running (Pulse.qml): an 80 ms timer, not an endless animation, and
+            // breathing while running: an 80 ms timer, not an endless animation, and
             // only while the window is on screen (Theme.loop-motion)
             property <float> phase: 0;
             property <bool> pulsing: root.kind == "running" && Theme.loop-motion;
@@ -544,14 +544,14 @@ export component StatTile inherits Rectangle {
     }
 }
 
-// Full-window dim layer + centered dialog card (BaseDialog.qml)
+// Full-window dim layer + centered dialog card
 export component DialogFrame inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <length> dialog-width: 460px;
     in property <bool> closable: true;
     callback close();
-    // opening (BaseDialog.qml enter): the dim fades in, the card fades in and grows from 0.96
+    // opening: the dim fades in, the card fades in and grows from 0.96
     property <bool> shown: false;
     init => { shown = true; }
     background: shown ? #00000060 : #00000000;

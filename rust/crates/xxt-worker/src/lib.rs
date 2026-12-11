@@ -1,15 +1,15 @@
-//! The task process the desktop app starts (worker.py). Since 1.3.6 it is Lumi.exe itself:
+//! The task process the desktop app starts: Lumi.exe itself.
 //! the window starts its own exe with these arguments and `main` hands them to [`dispatch`] before
-//! anything else. One exe instead of Lumi.exe + chaoxing-worker.exe: the two shared most of
-//! their code (network, TLS, HTML, JSON, the core), which the portable zip carried twice. The
+//! anything else. One exe instead of two: they would share most of
+//! their code (network, TLS, HTML, JSON, the core), which the portable zip would carry twice. The
 //! `chaoxing-worker` binary (src/main.rs) is the same thing for development.
 //!
 //!   --worker <config.ini> <data-directory>        one run; events on stdout, answers on stdin
 //!   --list-courses <config.ini> <data-directory>  one line __CX_COURSES__{json}
 //!   --selftest                                    load and use every heavy part once
 //!
-//! stdout is the protocol the window reads (ui/output_parser.py, `xxt_core::protocol`): loguru
-//! style log lines, tqdm style progress bars, `__CX_VIDEO_PREVIEW__` / `__CX_WORK_PREVIEW__` /
+//! stdout is the protocol the window reads (`xxt_core::protocol`): log lines, text progress
+//! bars, `__CX_VIDEO_PREVIEW__` / `__CX_WORK_PREVIEW__` /
 //! `__CX_MANUAL_TASK__` lines, the course list and the two input prompts. Exit codes: 0 done,
 //! 1 crashed, 2 stopped on purpose (login failed, chapter given up), 3 account missing.
 

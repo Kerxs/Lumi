@@ -1,4 +1,4 @@
-//! Local video proxy for the read-only preview (ui/videoproxy.py). The WebView page cannot send
+//! Local video proxy for the read-only preview. The WebView page cannot send
 //! the Referer the 超星 video CDN wants, so the page and the video are served from 127.0.0.1 and
 //! the proxy forwards with that Referer, passing Range through so the <video> can stream and seek.
 //! Only registered addresses on *.chaoxing.com / *.cldisk.com are served, each under a random
@@ -378,7 +378,7 @@ mod tests {
         t
     }
 
-    /// test_videoproxy.py: forwards with 超星's Referer, passes Range through, moves to the next
+    /// Forwards with 超星's Referer, passes Range through, moves to the next
     /// address when one is refused and remembers the working one, reports when all fail.
     #[test]
     fn forwards_with_referer_ranges_and_falls_back() {

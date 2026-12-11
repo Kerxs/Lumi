@@ -1,7 +1,7 @@
-//! `config.ini`, read and written like Python's `ConfigParser(interpolation=None)`:
+//! `config.ini` (INI without interpolation):
 //! option names are lower-cased, `=` or `:` separates, `#` / `;` lines are comments, indented
-//! lines continue the previous value, and writing produces `key = value` lines (so files stay
-//! interchangeable with the 1.3.x versions).
+//! lines continue the previous value, and writing produces `key = value` lines (files written by
+//! older installs read the same).
 
 use std::fs;
 use std::io;
@@ -140,7 +140,7 @@ impl Ini {
         self.get(section, key).is_some()
     }
 
-    /// Python ConfigParser.getboolean: 1/yes/true/on and 0/no/false/off.
+    /// Booleans: 1/yes/true/on and 0/no/false/off.
     pub fn get_bool(&self, section: &str, key: &str, fallback: bool) -> bool {
         match self.get(section, key).map(|v| v.trim().to_lowercase()) {
             Some(v) if ["1", "yes", "true", "on"].contains(&v.as_str()) => true,

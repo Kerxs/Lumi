@@ -206,7 +206,7 @@ const val DISCLAIMER = "1. 本软件基于开源项目 Samueli924/chaoxing，遵
 
 private fun normalize(s: String) = s.replace(Regex("\\s+"), "")
 
-/** Desktop Onboarding.qml step indicator: dots fill and turn into checks, connectors fill as you advance. */
+/** Same as the desktop guide's step indicator: dots fill and turn into checks, connectors fill as you advance. */
 @Composable
 private fun StepIndicator(count: Int, step: Int) {
     val c = X.colors
@@ -241,8 +241,8 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..6).toList(), n
     val c = X.colors
     val scope = rememberCoroutineScope()
     val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "权限设置")
-    // Users from before 1.3.0 have "false" stored for the statistics that they never chose (it was
-    // the default): the first time the guide is shown the switch is on; after that it is theirs.
+    // Old installs may have "false" stored for the statistics that the user never chose (it was
+    // the old default): the first time the guide is shown the switch is on; after that it is theirs.
     LaunchedEffect(Unit) {
         val prefs = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
         if (!prefs.getBoolean("telemetry_asked", false)) {
