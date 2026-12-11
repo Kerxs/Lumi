@@ -4,8 +4,6 @@
 
 <h1 align="center">Lumi 课光</h1>
 
-<p align="center"><sub>1.3.7 及以前的版本在应用内更新后会自动改名为 Lumi 课光，账号和设置都保留。</sub></p>
-
 <p align="center">
   <b>网课，交给它。</b><br>
   自动化客户端，Windows 和 Android：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
@@ -32,17 +30,15 @@
   <a href="https://kerxs.github.io/Lumi/media/intro.mp4"><img src="docs/media/video-poster.png" alt="观看介绍视频（1 分钟）" width="900"></a>
 </p>
 
-### 1.0.0 新在哪里
+### Lumi 课光 1.0.0
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>新名字：Lumi 课光</b><br>原创的黑底白色四芒星图标，界面改为黑白配色，彩色只用来表示状态。项目搬到新仓库，版本号从 1.0.0 重新开始。</td>
-    <td width="33%" valign="top"><b>星芒点亮</b><br>新的启动动画：光点展开成四芒星，再飞到标题位置，比以前更短。</td>
-    <td width="33%" valign="top"><b>更稳</b><br>断网恢复、手机切换 Wi-Fi 和流量后不再丢失登录状态。安装程序 12.1 MB、免安装 zip 13.2 MB、手机 APK 14.2 MB。</td>
+    <td width="33%" valign="top"><b>选好课程，点开始</b><br>视频看到最后一秒，章节检测、课件、直播和作业自动完成；需要你自己做的会单独提醒。</td>
+    <td width="33%" valign="top"><b>电脑和手机</b><br>Windows 和 Android 用同一套任务核心，验证码用同一个模型识别；手机也能用局域网里的模型。</td>
+    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.1 MB，免安装 zip 13.2 MB，手机 APK 14.2 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
   </tr>
 </table>
-
-已经装了旧版本（1.3.7 及以前）：应用内更新会直接装上 1.0.0，安装位置和数据自动改成新名字，账号和设置都保留；手机 APK 可以直接覆盖安装。
 
 ## 功能
 
