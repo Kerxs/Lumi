@@ -35,6 +35,9 @@ jobs:
     runs-on: windows-latest
     env:
       QT_QPA_PLATFORM: offscreen
+      # the runner's console code page (cp1252) cannot print the Chinese log lines the tests write
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,7 +59,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, x86_64-linux-android
@@ -66,10 +68,13 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
+      # The runner image already has the Android SDK (ANDROID_SDK_ROOT); android-actions/setup-android
+      # failed there while accepting preview licences.
       - name: Install the NDK
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "ndk;27.2.12479018"
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       # The captcha model is not in the repository: take the same file from the ddddocr package
       # (downloaded, not installed), the version the OCR samples were checked against.

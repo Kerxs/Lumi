@@ -82,7 +82,7 @@ class AIModesTest(unittest.TestCase):
             if isinstance(user, list) and any(p.get("type") == "image_url" for p in user):
                 if refuse_images and kwargs["model"] == "deepseek-chat":
                     import openai
-                    raise openai.BadRequestError("image_url is not supported", response=mock.Mock(status_code=400), body=None)
+                    raise openai.BadRequestError("image_url is not supported", response=mock.Mock(status_code=400, request=mock.Mock(headers={})), body=None)
                 if kwargs["model"] == "qwen-vl-max":
                     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="一个直角三角形，两直角边 3 和 4"))])
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"Answer":["5"]}'))])

@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- CI（维护）：Python 测试设 `PYTHONUTF8` / `PYTHONIOENCODING`（Windows 运行器的 cp1252 控制台打印不了中文日志，15 个测试报错）；`test_images` 的模拟响应补上 `request.headers`（新版 openai 构造错误时会读它）；安卓任务不再用 `android-actions/setup-android`（在运行器上接受预览版许可时失败），直接用运行器自带的 SDK 装 NDK。只改测试和 CI，应用不变。
+
 ## 1.0.0
 
 - 发布：搬到新仓库 **Kerxs/Lumi**（网站 `kerxs.github.io/Lumi`），版本号从 1.0.0 重新开始。应用内更新、项目主页、反馈、规则包渠道都改读新仓库（`updater.rs` / `rules.rs` / `telemetry.rs` / `Updater.kt` 的 `REPO`）。老版本只认旧仓库 `Kerxs/XueXiTong-Plus`、按版本号比较，所以旧仓库发一个过渡版本 `v1.3.8`（比 1.3.7 新），里面放的就是 Lumi 1.0.0 的安装文件，之后旧仓库存档。安卓 `versionCode` 改为 100000 + 主×10000 + 次×100 + 修订（1.0.0 = 110000，必须比旧的 10307 大才能覆盖安装）。规则包：应用记住了上次的 `seq`，所以 `packaging/hotfix.py rules build` 在新渠道还没有清单时接着旧渠道的 seq 编号（旧包 id 记为撤回、不再复用；测试 `test_rules_on_the_new_repository_continue_the_old_seq`）；新渠道不存在时应用照常用内置规则。
