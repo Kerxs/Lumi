@@ -36,7 +36,7 @@
   <tr>
     <td width="33%" valign="top"><b>选好课程，点开始</b><br>视频看到最后一秒，章节检测、课件、直播和作业自动完成；需要你自己做的会单独提醒。</td>
     <td width="33%" valign="top"><b>电脑和手机</b><br>Windows 和 Android 用同一套任务核心，验证码用同一个模型识别；手机也能用局域网里的模型。</td>
-    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.1 MB，手机 APK 14.2 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
+    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.1 MB，Linux 压缩包 12.8 MB，手机 APK 14.2 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
   </tr>
 </table>
 

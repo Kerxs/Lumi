@@ -101,7 +101,7 @@
 - 账号加密（`xxt-core/src/syskey.rs`）：每个进程（窗口、任务进程、`--cli`）启动时取数据密钥：`XXTPLUS_DATA_KEY` > 已有的 `data.key` > Secret Service（GNOME Keyring / KWallet，属性 application=lumi purpose=data-key）> 新建 `data.key`（600，目录 700）。`data.key` 一旦存在就一直用它；坏了报错、不覆盖。`XXTPLUS_NO_KEYRING=1` 跳过密钥环（测试必须设）。
 - 窗口：同时有 DISPLAY 和 WAYLAND_DISPLAY 时去掉 WAYLAND_DISPLAY 走 XWayland（预览要 X11 窗口；`LUMI_WAYLAND=1` 保留原生 Wayland、没有预览）；都没有时打印用 `--cli` 的提示、退出码 2。`--uninstall` 在 Linux 只提示运行 install.sh。
 - 图标：界面图标是 Segoe Fluent Icons 的码位（`theme.slint` 的 `Icons`），Windows 用系统字体；Linux 没有它（也不能随软件分发），用内置的 `ui/assets/lumi-icons.ttf`（`assets/make_linux_icons.py` 从 Fluent UI System Icons（MIT）取同样的图标放到同样的码位，约 9 KB）。`Theme.icon-font` 按 `Platform.os` 选。**给 `Icons` 加图标时同时在 `make_linux_icons.py` 的 `MAP` 里加上并重新生成**。
-- 体积：Linux 包用 xz 压缩（gzip 时 16.1 MB，超过 15 MiB），主程序比 Windows 大（X11 + Wayland 两套后端、D-Bus）。
+- 体积：Linux 包用 xz 压缩（1.0.0：12.8 MiB；gzip 时 16.1 MB，超过 15 MiB），主程序比 Windows 大（X11 + Wayland 两套后端、D-Bus）。
 - 命令行（`xxt-worker/src/cli.rs`，`lumi --cli [--data <目录>] init|set|show|courses|run [--yes]`）：给没有屏幕的电脑（服务器、AI 代理的虚拟机）。和窗口共用数据目录和 `config.ini`；`set` 只接受模板或 `schema.json` 里有的设置项；`run` 把事件翻译成文字（终端里进度单行刷新，写到文件时每 10% 一行），`--yes` 不装输入、全用默认回答。用户文档 `docs/CLI.md`。
 - 测试：这台开发机没有 Linux，Linux 的编译和测试在 CI 的 `linux` 任务（`packaging/linux/ci_smoke.sh`：临时 HOME 安装、无显示提示、data.key 权限与密文、gnome-keyring、Xvfb 截图、卸载；`ci_cli_mock.sh`：debug 构建的命令行对着模拟服务器跑完一门课）。有 WSL 时可以在 WSLg 里实跑界面和预览。
 
