@@ -35,6 +35,62 @@ jobs:
         env:
           PYTHONUTF8: '1'
 
+  linux:
+    name: Linux (clippy, test, package, screenshot)
+    # the oldest supported base: a program built here runs on glibc 2.35 and newer
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
+            xvfb imagemagick fonts-noto-cjk gstreamer1.0-libav dbus-x11 gnome-keyring libsecret-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # the Windows-only crates (setup program, uninstaller, registry) are left out
+      - name: clippy
+        working-directory: rust
+        run: cargo clippy --keep-going --workspace --all-targets --exclude xxt-setup --exclude xxt-uninstall -- -D warnings
+      - name: tests
+        working-directory: rust
+        # xxt-winsetup's tests are about Windows paths, cmd and the setup payload (the Windows job runs them)
+        run: cargo test --workspace --exclude xxt-setup --exclude xxt-uninstall --exclude xxt-winsetup
+        env:
+          XXTPLUS_TELEMETRY_URL: 'off'
+          XXTPLUS_NO_KEYRING: '1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Captcha model
+        run: |
+          pip download "ddddocr==1.6.1" --no-deps -d "$RUNNER_TEMP/ddddocr"
+          python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
+      - name: build_linux.sh
+        run: sh build_linux.sh "$RUNNER_TEMP/ddddocr/common_old.onnx"
+      - name: Install, start in Xvfb, keyring, command line, uninstall (temporary home)
+        run: sh packaging/linux/ci_smoke.sh "$(ls dist/Lumi-Linux-x86_64-*.tar.xz)" "$RUNNER_TEMP/smoke"
+      - name: Command line run against the mock server (debug build)
+        working-directory: rust
+        run: |
+          cargo build -p xxt-desktop
+          cargo build -p xxt-core --example mock_server
+          sh ../packaging/linux/ci_cli_mock.sh target/debug/xxt-desktop target/debug/examples/mock_server "$RUNNER_TEMP/cli"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            dist/Lumi-Linux-x86_64-*.tar.xz
+            ${{ runner.temp }}/smoke/*.png
+            ${{ runner.temp }}/smoke/*.log
+            ${{ runner.temp }}/cli/*.txt
+          retention-days: 7
+
   android:
     name: Android build (Rust core via cargo-ndk)
     runs-on: ubuntu-latest

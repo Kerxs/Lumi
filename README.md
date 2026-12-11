@@ -6,14 +6,14 @@
 
 <p align="center">
   <b>网课，交给它。</b><br>
-  自动化客户端，Windows 和 Android：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
+  自动化客户端，Windows、Linux 和 Android：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
 </p>
 
 <p align="center">
   <a href="https://github.com/Kerxs/Lumi/releases/latest"><img src="https://img.shields.io/github/v/release/Kerxs/Lumi?label=release&color=f97316" alt="最新版本"></a>
   <a href="https://github.com/Kerxs/Lumi/releases"><img src="https://img.shields.io/github/downloads/Kerxs/Lumi/total?label=downloads&color=22c55e&logo=github" alt="下载量"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-f97316" alt="GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Android%207%2B-2563eb" alt="Windows 10/11 · Android 7+">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%20%C2%B7%20Android%207%2B-2563eb" alt="Windows 10/11 · Linux · Android 7+">
 </p>
 
 <p align="center">
@@ -62,9 +62,10 @@
 | 系统 | 下载 | 说明 |
 | --- | --- | --- |
 | Windows 10 / 11 | [安装程序](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Setup-*.exe`） | 按当前用户安装，不需要管理员权限；可以在应用内更新 |
+| Linux x86_64 | [压缩包](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Linux-x86_64-*.tar.xz`） | 解压后运行 `sh install.sh`，按当前用户安装，不需要管理员权限；可以在应用内更新。Ubuntu 22.04、Debian 12 及更新的发行版；没有屏幕的电脑用命令行（见下） |
 | Android 7.0 及以上 | [APK](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Android-*.apk`） | 正式版。需要允许“安装未知应用”；纯血鸿蒙不能安装 |
 
-视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装。
+视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装。Linux 上视频预览需要 WebKitGTK（`libwebkit2gtk-4.1`）和 X11 / XWayland，`install.sh` 会检查并告诉你缺什么；没有它只是不显示画面，任务照常。
 
 ## 截图
 
@@ -97,15 +98,23 @@
 - **云端 AI**：选服务商，填 API Key，模型列表会自动获取；可以再加几个备用服务商，首选不可用时自动换。
 - **本机模型**（仅电脑版）：先启动模型服务，点“自动检测本机模型”。
 
-应用会自动检查新版本，下载后校验再安装，配置不受影响。卸载在 Windows“设置 → 应用”里，或运行安装目录里的 `卸载Lumi.exe`。
+应用会自动检查新版本，下载后校验再安装，配置不受影响。卸载在 Windows“设置 → 应用”里，或运行安装目录里的 `卸载Lumi.exe`；Linux 运行 `sh ~/.local/lib/lumi/install.sh --uninstall`。
 
-命令行用法和 `config.ini` 各项的含义见 [docs/CLI.md](docs/CLI.md)。
+**没有屏幕的 Linux 电脑**（服务器、AI 代理的云端虚拟机、SSH）用命令行，和窗口版共用同一份设置：
+
+```sh
+lumi --cli init        # 填写账号和密码（加密保存）
+lumi --cli courses     # 列出课程
+lumi --cli run --yes   # 开始运行，所有问题用默认回答
+```
+
+全部命令和设置项见 [docs/CLI.md](docs/CLI.md)。
 
 ## 反馈问题
 
 到 [Issues](https://github.com/Kerxs/Lumi/issues) 描述遇到的问题，最好附上运行日志：
 
-- **电脑**：日志在 `%APPDATA%\Lumi`（`chaoxing*.log`）。
+- **电脑**：日志在 `%APPDATA%\Lumi`（Linux：`~/.local/share/Lumi`）里的 `chaoxing*.log`。
 - **手机**：设置 → 数据与隐私 → 分享日志，会把最近 3 份日志打包分享。
 
 日志里账号已打码、密码和 Key 已替换成 `***`，但可能包含课程和章节名称，发出前可以看一下。
@@ -124,6 +133,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
 pwsh rust\check.ps1
 ```
 
+- Linux 版：在 Ubuntu 22.04 上运行 `sh build_linux.sh <common_old.onnx>`（需要 `libwebkit2gtk-4.1-dev libgtk-3-dev`），生成 `dist/Lumi-Linux-x86_64-<版本>.tar.xz`。
 - 安卓版：见 [android/README.md](android/README.md)。
 - 统计后台（自建服务器，华为云；也可部署为 Cloudflare Worker）：见 [server/telemetry/README.md](server/telemetry/README.md)。
 - 网站：[`site/`](site/)（GitHub Pages）；介绍视频、教程和截图的录制与剪辑：[`promo/`](promo/)。

@@ -7,11 +7,14 @@
 //!   --worker <config.ini> <data-directory>        one run; events on stdout, answers on stdin
 //!   --list-courses <config.ini> <data-directory>  one line __CX_COURSES__{json}
 //!   --selftest                                    load and use every heavy part once
+//!   --cli <command>                               the app without a window (cli.rs)
 //!
 //! stdout is the protocol the window reads (`xxt_core::protocol`): log lines, text progress
 //! bars, `__CX_VIDEO_PREVIEW__` / `__CX_WORK_PREVIEW__` /
 //! `__CX_MANUAL_TASK__` lines, the course list and the two input prompts. Exit codes: 0 done,
 //! 1 crashed, 2 stopped on purpose (login failed, chapter given up), 3 account missing.
+
+mod cli;
 
 use parking_lot::Mutex;
 use std::io::{BufRead, Write};
@@ -54,21 +57,39 @@ impl Input for Stdin {
     }
 }
 
-fn setup(data_dir: &Path) {
+/// Linux: the data key every process loads itself (the keyring or `data.key`, see
+/// `xxt_core::syskey`). Windows (DPAPI) and Android (the app hands the key over) need nothing.
+pub fn load_data_key(data_dir: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    xxt_core::syskey::load(data_dir)?;
+    let _ = data_dir;
+    Ok(())
+}
+
+/// The data folder, logs and the debug-only test origin; shared with `--cli`.
+fn prepare_dir(data_dir: &Path) {
     let _ = std::fs::create_dir_all(data_dir);
     let _ = std::env::set_current_dir(data_dir);
     xxt_core::paths::set_data_dir(data_dir);
     xxt_core::log::init_file(data_dir);
     xxt_core::log::expire_logs(data_dir);
-    let preview = std::env::var("CHAOXING_DESKTOP_PREVIEW").is_ok_and(|v| v == "1");
-    event::install(Arc::new(Stdout(Mutex::new(()))), Some(Arc::new(Stdin)), preview);
-    if let Some(f) = std::env::var_os("CHAOXING_PREVIEW_REFRESH_FILE").filter(|v| !v.is_empty()) {
-        xxt_core::chaoxing::set_preview_refresh_file(Some(PathBuf::from(f)));
-    }
     // debug builds only: talk to the mock 超星 (examples/mock_server.rs) instead of the real one
     #[cfg(debug_assertions)]
     if let Ok(origin) = std::env::var("XXTPLUS_TEST_ORIGIN") {
         xxt_core::http::test_origin::set(Some(&origin));
+    }
+}
+
+fn setup(data_dir: &Path) {
+    prepare_dir(data_dir);
+    if let Err(e) = load_data_key(data_dir) {
+        // the run reads the account as empty and says so; the reason goes to the log
+        eprintln!("data key: {e}");
+    }
+    let preview = std::env::var("CHAOXING_DESKTOP_PREVIEW").is_ok_and(|v| v == "1");
+    event::install(Arc::new(Stdout(Mutex::new(()))), Some(Arc::new(Stdin)), preview);
+    if let Some(f) = std::env::var_os("CHAOXING_PREVIEW_REFRESH_FILE").filter(|v| !v.is_empty()) {
+        xxt_core::chaoxing::set_preview_refresh_file(Some(PathBuf::from(f)));
     }
 }
 
@@ -174,13 +195,17 @@ fn selftest() -> i32 {
 
 /// Arguments that make this process the task process (args[0] is the program).
 pub fn is_worker_call(args: &[String]) -> bool {
-    matches!(args.get(1).map(String::as_str), Some("--worker" | "--list-courses" | "--selftest"))
+    matches!(
+        args.get(1).map(String::as_str),
+        Some("--worker" | "--list-courses" | "--selftest" | "--cli")
+    )
 }
 
 /// Run as the task process; None when `args` are not a task-process call (see [`is_worker_call`]).
 pub fn dispatch(args: &[String]) -> Option<i32> {
     Some(match args.get(1).map(String::as_str) {
         Some("--selftest") if args.len() == 2 => selftest(),
+        Some("--cli") => cli::main(args),
         Some("--list-courses") if args.len() == 4 => list_courses(abs(&args[2]), abs(&args[3])),
         Some("--worker") if args.len() == 4 => worker(abs(&args[2]), abs(&args[3])),
         _ if is_worker_call(args) => {
@@ -191,7 +216,7 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     })
 }
 
-fn abs(p: &str) -> PathBuf {
+pub(crate) fn abs(p: &str) -> PathBuf {
     let p = PathBuf::from(p);
     std::path::absolute(&p).unwrap_or(p)
 }

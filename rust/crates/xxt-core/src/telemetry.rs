@@ -299,8 +299,40 @@ pub fn platform() -> String {
     {
         return "Android".into();
     }
+    #[cfg(target_os = "linux")]
+    {
+        return linux_name(&std::fs::read_to_string("/etc/os-release").unwrap_or_default());
+    }
     #[allow(unreachable_code)]
     std::env::consts::OS.to_string()
+}
+
+/// "Linux ubuntu 24.04" from /etc/os-release (`ID` and `VERSION_ID` only; the server accepts
+/// letters, digits, space and `._-`, at most 40 characters).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_name(os_release: &str) -> String {
+    let field = |key: &str| {
+        os_release
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| {
+                v.trim()
+                    .trim_matches('"')
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+                    .take(12)
+                    .collect::<String>()
+            })
+            .unwrap_or_default()
+    };
+    let mut name = "Linux".to_string();
+    for part in [field("ID"), field("VERSION_ID")] {
+        if !part.is_empty() {
+            name.push(' ');
+            name.push_str(&part);
+        }
+    }
+    name
 }
 
 #[cfg(windows)]
@@ -350,7 +382,16 @@ fn cpu_seconds() -> f64 {
     }
     #[cfg(not(windows))]
     {
-        0.0
+        // utime + stime (fields 14 and 15) in clock ticks; USER_HZ is 100 on Linux
+        std::fs::read_to_string("/proc/self/stat")
+            .ok()
+            .and_then(|s| {
+                // the command name (field 2) may hold spaces: count from after its ')'
+                let rest = s.rsplit_once(')')?.1;
+                let f: Vec<&str> = rest.split_whitespace().collect();
+                Some((f.get(11)?.parse::<f64>().ok()? + f.get(12)?.parse::<f64>().ok()?) / 100.0)
+            })
+            .unwrap_or(0.0)
     }
 }
 
@@ -776,6 +817,19 @@ pub fn feedback_url(text: &str, title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_names_keep_to_what_the_server_accepts() {
+        let ubuntu = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";
+        assert_eq!(linux_name(ubuntu), "Linux ubuntu 24.04");
+        assert_eq!(linux_name("ID=arch\n"), "Linux arch");
+        assert_eq!(linux_name(""), "Linux");
+        let odd = linux_name("ID=\"we<ird>/$(x)\"\nVERSION_ID=1234567890123456789\n");
+        assert!(
+            odd.len() <= 40 && odd.chars().all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c)),
+            "{odd}"
+        );
+    }
 
     /// The version reports carry is the workspace's, and the
     /// phone's versionName / versionCode say the same.

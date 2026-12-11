@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Lumi 课光
+Comment=自动化客户端
+Exec=@EXEC@
+Icon=lumi
+Terminal=false
+Categories=Education;Utility;
+Keywords=Lumi;课光;

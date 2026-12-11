@@ -265,7 +265,7 @@ pub fn model_path() -> Option<PathBuf> {
 pub fn read_model(path: &std::path::Path) -> Result<Vec<u8>, String> {
     let data = std::fs::read(path).map_err(|e| format!("读取验证码识别模型失败：{e}"))?;
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xz")) {
-        #[cfg(any(windows, target_os = "android"))]
+        #[cfg(any(windows, target_os = "android", target_os = "linux"))]
         {
             use std::io::Read;
             let mut out = Vec::with_capacity(16 << 20);
@@ -274,7 +274,7 @@ pub fn read_model(path: &std::path::Path) -> Result<Vec<u8>, String> {
                 .map_err(|e| format!("验证码识别模型已损坏：{e}"))?;
             return Ok(out);
         }
-        #[cfg(not(any(windows, target_os = "android")))]
+        #[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
         return Err("这个版本不能读取压缩的验证码识别模型".into());
     }
     Ok(data)

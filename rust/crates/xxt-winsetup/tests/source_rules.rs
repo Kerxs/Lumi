@@ -1,6 +1,8 @@
 //! Windows' own programs are started by their full System32 path
 //! (`system_exe`). A bare name makes Windows look in the exe's own folder first — for the setup
 //! program that is the Downloads folder, where a file with that name could be waiting.
+//! Linux-only calls are marked `// Linux: PATH only`: there a bare name is looked up in PATH only,
+//! never in the program's own folder.
 
 use std::path::{Path, PathBuf};
 
@@ -33,7 +35,7 @@ fn no_program_is_started_by_a_bare_name() {
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_default();
         for (i, line) in text.lines().enumerate() {
-            if literal.is_match(line) || system.is_match(line) {
+            if (literal.is_match(line) || system.is_match(line)) && !line.contains("// Linux: PATH only") {
                 bad.push(format!("{}:{}: {}", f.display(), i + 1, line.trim()));
             }
         }

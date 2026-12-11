@@ -1,0 +1,21 @@
+[package]
+name = "xxt-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Linux only: the video preview host `lumi-preview` (WebKitGTK through wry), started by the
+# window (xxt-desktop/src/preview.rs). A separate program so that `lumi` itself does not link GTK:
+# without libwebkit2gtk only this program fails to start. Elsewhere it builds to a stub.
+[[bin]]
+name = "lumi-preview"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+serde_json.workspace = true
+wry = { version = "0.58", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
+
+[lints]
+workspace = true

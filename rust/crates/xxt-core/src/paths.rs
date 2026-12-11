@@ -27,7 +27,33 @@ pub fn cookies_path() -> PathBuf {
     file("cookies.txt")
 }
 
-/// The data folder's name under %APPDATA% (Windows).
+/// The desktop app's data folder (the window, its task processes and `lumi --cli`):
+/// %APPDATA%\Lumi on Windows, `$XDG_DATA_HOME/Lumi` (normally ~/.local/share/Lumi) elsewhere.
+pub fn default_desktop_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        default_windows_data_dir()
+    }
+    #[cfg(not(windows))]
+    {
+        xdg_home("XDG_DATA_HOME", ".local/share").join(WINDOWS_DATA_NAME)
+    }
+}
+
+/// An XDG base folder: the variable when it holds an absolute path (the spec ignores relative
+/// ones), else `$HOME/<fallback>`.
+pub fn xdg_home(var: &str, fallback: &str) -> PathBuf {
+    xdg_base(std::env::var_os(var), std::env::var_os("HOME"), fallback)
+}
+
+fn xdg_base(value: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>, fallback: &str) -> PathBuf {
+    match value.map(PathBuf::from).filter(|p| p.is_absolute()) {
+        Some(p) => p,
+        None => home.map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join(fallback),
+    }
+}
+
+/// The data folder's name under %APPDATA% (Windows) and the XDG folders (Linux).
 pub const WINDOWS_DATA_NAME: &str = "Lumi";
 /// The data folder of old installs; moved over by [`default_windows_data_dir`].
 pub const LEGACY_WINDOWS_DATA_NAME: &str = "ChaoxingDesktop";
@@ -86,6 +112,21 @@ mod tests {
         std::fs::write(old.join("config.ini"), "old").unwrap();
         assert_eq!(windows_data_dir_in(base.path()), dir);
         assert!(old.join("config.ini").exists());
+    }
+
+    // "/data" is not an absolute path on Windows
+    #[cfg(unix)]
+    #[test]
+    fn xdg_folders_follow_the_spec() {
+        let some = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(xdg_base(some("/data"), some("/home/u"), ".local/share"), PathBuf::from("/data"));
+        // unset, empty or relative: $HOME/<fallback>
+        for v in [None, some(""), some("rel/dir")] {
+            assert_eq!(
+                xdg_base(v, some("/home/u"), ".local/share"),
+                PathBuf::from("/home/u").join(".local/share")
+            );
+        }
     }
 
     #[test]

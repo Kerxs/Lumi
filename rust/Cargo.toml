@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/xxt-core", "crates/xxt-onnx", "crates/xxt-worker", "crates/xxt-desktop", "crates/xxt-winsetup", "crates/xxt-setup", "crates/xxt-uninstall", "crates/xxt-android"]
+members = ["crates/xxt-core", "crates/xxt-onnx", "crates/xxt-worker", "crates/xxt-desktop", "crates/xxt-preview", "crates/xxt-winsetup", "crates/xxt-setup", "crates/xxt-uninstall", "crates/xxt-android"]
 exclude = ["patches/parley_engine"]
 
 [workspace.package]

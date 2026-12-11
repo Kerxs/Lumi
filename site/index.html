@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumi 课光</title>
-  <meta name="description" content="自动化客户端：视频、章节检测、课件、直播和作业自动完成。Windows 和 Android，开源免费。">
+  <meta name="description" content="自动化客户端：视频、章节检测、课件、直播和作业自动完成。Windows、Linux 和 Android，开源免费。">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
@@ -46,7 +46,7 @@
         <a class="textlink" href="#video">观看介绍视频 →</a>
         <a class="textlink" href="#tutorial">视频教程 →</a>
       </div>
-      <p class="fine">Windows 10 / 11 · Android 7.0 及以上 · GPL-3.0</p>
+      <p class="fine">Windows 10 / 11 · Linux x86_64 · Android 7.0 及以上 · GPL-3.0</p>
     </section>
 
     <div class="stage wrap">
@@ -246,6 +246,12 @@
           <span class="f-size" data-size></span>
           <span class="f-go">下载</span>
         </a>
+        <a class="file" data-asset="linux" href="https://github.com/Kerxs/Lumi/releases/latest">
+          <span class="f-name">Linux（x86_64）</span>
+          <span class="f-desc">解压后运行 <code>sh install.sh</code>，不需要管理员权限；没有屏幕的电脑用 <code>lumi --cli</code>。</span>
+          <span class="f-size" data-size></span>
+          <span class="f-go">下载</span>
+        </a>
         <a class="file" data-asset="apk" href="https://github.com/Kerxs/Lumi/releases/latest">
           <span class="f-name">Android APK</span>
           <span class="f-desc">Android 7.0 及以上，需要允许“安装未知应用”。</span>
@@ -253,7 +259,7 @@
           <span class="f-go">下载</span>
         </a>
       </div>
-      <p class="fine">视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装。自动化不能保证 100% 成功：视频可能遇到验证码或平台限制，章节检测和作业可能答错。</p>
+      <p class="fine">视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装；Linux 上需要 WebKitGTK，<code>install.sh</code> 会提示怎么装。自动化不能保证 100% 成功：视频可能遇到验证码或平台限制，章节检测和作业可能答错。</p>
     </section>
 
     <section class="block wrap faq" id="faq">

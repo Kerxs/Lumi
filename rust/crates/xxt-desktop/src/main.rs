@@ -1,7 +1,8 @@
 //! Lumi 课光 desktop app (Slint). `--uninstall` (or the name 卸载Lumi.exe) is the
 //! uninstaller; the 卸载Lumi.exe in the install folder is xxt-uninstall, which starts this exe with
 //! `--uninstall`. `--worker` / `--list-courses` / `--selftest` make it the task
-//! process (xxt_worker).
+//! process (xxt_worker). On Linux the program is `lumi` (installed by install.sh), `--cli` runs
+//! it without a window.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -17,7 +18,10 @@ mod preview;
 mod promo;
 mod tray;
 mod uiscript;
+#[cfg(windows)]
 mod uninstall;
+#[cfg(target_os = "linux")]
+mod unixsys;
 mod updater;
 mod videoproxy;
 mod winsys;
@@ -30,7 +34,7 @@ use std::io::Write;
 
 pub use xxt_winsetup::UNINSTALL_EXE;
 
-/// Installed by the setup program (its marker file is next to the exe)?
+/// Installed by the setup program / install.sh (its marker file is next to the exe)?
 pub fn installed() -> bool {
     std::env::current_exe()
         .ok()
@@ -54,13 +58,54 @@ fn with_winit<T>(a: &App, f: impl FnOnce(&winit::window::Window) -> T) -> Option
     a.w.window().with_winit_window(f)
 }
 
+/// Minimized (Linux preview: no decoding while minimized).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn minimized(a: &App) -> bool {
+    with_winit(a, |w| w.is_minimized().unwrap_or(false)).unwrap_or(false)
+}
+
 pub fn hwnd(a: &App) -> isize {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     with_winit(a, |w| match w.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        // Linux: the X11 window the preview is put into (none under native Wayland)
+        Ok(RawWindowHandle::Xlib(h)) => h.window as isize,
+        Ok(RawWindowHandle::Xcb(h)) => h.window.get() as isize,
         _ => 0,
     })
     .unwrap_or(0)
+}
+
+/// Linux before the window: no screen at all → say how to use the command line; with both X11
+/// (XWayland) and Wayland, use X11 so the video preview can be put into the window
+/// (`LUMI_WAYLAND=1` keeps native Wayland, without preview).
+#[cfg(target_os = "linux")]
+fn linux_display() -> Result<(), String> {
+    let has = |v: &str| std::env::var_os(v).is_some_and(|s| !s.is_empty());
+    if !has("DISPLAY") && !has("WAYLAND_DISPLAY") {
+        return Err("没有找到图形界面（DISPLAY / WAYLAND_DISPLAY 都没有设置）。\n\
+                    没有屏幕的电脑请用命令行: lumi --cli help"
+            .into());
+    }
+    if has("DISPLAY") && has("WAYLAND_DISPLAY") && std::env::var("LUMI_WAYLAND").as_deref() != Ok("1") {
+        std::env::remove_var("WAYLAND_DISPLAY");
+    }
+    // winit loads the keyboard library at run time and panics when it is missing
+    let lib = if has("WAYLAND_DISPLAY") {
+        "libxkbcommon.so.0"
+    } else {
+        "libxkbcommon-x11.so.0"
+    };
+    // SAFETY: a system library with no load-time code beyond its constructors, dropped at once
+    if unsafe { libloading::Library::new(lib) }.is_err() {
+        return Err(format!(
+            "缺少键盘库 {lib}，窗口打不开。安装后重新打开：\n\
+             Ubuntu / Debian: sudo apt install libxkbcommon-x11-0\n\
+             Fedora: sudo dnf install libxkbcommon-x11    Arch: sudo pacman -S libxkbcommon-x11\n\
+             没有屏幕也可以用命令行: lumi --cli help"
+        ));
+    }
+    Ok(())
 }
 
 fn sync_maximized(a: &App) {
@@ -240,8 +285,21 @@ fn main() {
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
+    #[cfg(windows)]
     if exe_name.eq_ignore_ascii_case(UNINSTALL_EXE) || args.iter().any(|a| a == "--uninstall") {
         std::process::exit(uninstall::entry(&args));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = exe_name;
+        if args.iter().any(|a| a == "--uninstall") {
+            println!("卸载: 运行安装目录里的 install.sh --uninstall（通常是 ~/.local/lib/lumi/install.sh --uninstall）");
+            std::process::exit(2);
+        }
+        if let Err(e) = linux_display() {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
     }
     if winsys::activate_running_instance() {
         return;
@@ -250,6 +308,10 @@ fn main() {
     // first start after an old install: app::data_dir() moves %APPDATA%\ChaoxingDesktop to
     // %APPDATA%\Lumi; the interface preferences are copied to their new registry place
     xxt_core::paths::set_data_dir(app::data_dir());
+    // Linux: the key for saved accounts (keyring or data.key), before settings are read
+    if let Err(e) = xxt_worker::load_data_key(&app::data_dir()) {
+        gui_log(&format!("data key: {e}"));
+    }
     if prefs::migrate_legacy() {
         gui_log("preferences copied from the old install");
     }
@@ -263,6 +325,7 @@ fn main() {
     });
     gui_log(&format!("start Lumi 课光 {}", app::APP_VERSION));
     // an installed copy that lost its 应用和功能 entry (or it is old / points elsewhere) gets it back
+    #[cfg(windows)]
     if installed() {
         std::thread::spawn(|| {
             if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {

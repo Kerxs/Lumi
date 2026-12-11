@@ -41,8 +41,12 @@ xxt-onnx = { path = "../xxt-onnx", optional = true }
 thiserror.workspace = true
 
 # the captcha model is shipped xz-compressed on the desktop and in the APK (ocr::read_model)
-[target.'cfg(any(windows, target_os = "android"))'.dependencies]
+[target.'cfg(any(windows, target_os = "android", target_os = "linux"))'.dependencies]
 liblzma = { version = "0.4", features = ["static"] }
+
+# Linux desktop: the data key in the Secret Service (GNOME Keyring, KWallet), see syskey.rs
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "6", features = ["crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_System_Memory", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

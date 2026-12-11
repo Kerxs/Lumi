@@ -23,7 +23,7 @@
 
 ## 产品范围
 
-- 产品名：**Lumi 课光**，Windows 桌面应用 + Android 应用，GitHub 仓库 `Kerxs/Lumi`，网站 `kerxs.github.io/Lumi`（`site/`，GitHub Pages）。基于 Samueli924/chaoxing（GPL-3.0）：核心逻辑来自原仓库，本项目用 Rust 重新实现，所以继续以 GPL-3.0 发布，README、网站、`THIRD_PARTY_NOTICES.md` 里的署名要保留。
+- 产品名：**Lumi 课光**，Windows / Linux 桌面应用 + Android 应用，GitHub 仓库 `Kerxs/Lumi`，网站 `kerxs.github.io/Lumi`（`site/`，GitHub Pages）。基于 Samueli924/chaoxing（GPL-3.0）：核心逻辑来自原仓库，本项目用 Rust 重新实现，所以继续以 GPL-3.0 发布，README、网站、`THIRD_PARTY_NOTICES.md` 里的署名要保留。
 - 对外介绍时当作一个新软件：不写改名经过、旧版本号和旧仓库。只有旧安装的识别和迁移代码（及其注释、测试）提到旧安装，注释里写“旧安装”，不写具体旧版本号。
 - 当前目标平台只有超星。**任何内容里平台都只写“超星”，不写它的 App 名字**（界面、日志、文档、注释、网站、视频），免责声明不点名平台；介绍语写“自动化客户端”。旧的名字只出现在旧安装的识别和迁移代码里。后续开发保持单平台，不加入其他网课平台入口。
 - 图标是原创的黑底白色四芒星（`assets/render_icon.py` 生成 `assets/lumi.png` / `lumi.ico` 和界面里的 `icon256.png` / `icon32.png`，`assets/render_android_icon.py` 生成手机图标；改了图形两个都要重新运行）。界面风格跟图标一致：黑白单色（`theme.slint` / `Theme.kt` 的 accent 浅色 #111111、深色 #f5f5f5，深色背景 #111111，灰色不带色调），彩色只用于状态；不要再加品牌色。
@@ -42,6 +42,7 @@
 | `xxt-onnx` | 库 | 手写的 ONNX 解释器，只支持验证码模型用到的 17 个算子（量化 CNN + com.microsoft 的 DynamicQuantizeLSTM），无依赖。输出与 onnxruntime 逐位相同（`xxt-core/tests/fixtures/ocr_ort/`，`make_fixtures.py` 生成），代替 tract（tract 有 28/400 个样本与 onnxruntime 不同）。换模型或升级 ddddocr 后重新生成这些样本 |
 | `xxt-worker` | 库 + 开发用 `chaoxing-worker.exe` | 任务进程：`--worker` / `--list-courses` / `--selftest`；标准输出事件行、标准输入回答、退出码 0/1/2。发行包里没有单独的 worker：`Lumi.exe` 的 `main` 开头先调 `xxt_worker::dispatch`，界面以自己的 exe 加这些参数起任务进程 |
 | `xxt-desktop` | `Lumi.exe` | Slint 界面（`ui/*.slint`）；`worker.rs` 起子进程并解析输出；`preview.rs` 用 wry 在窗口里嵌 WebView2 子窗口放视频（每次显示都新建、隐藏就销毁，原因见下面“预览数据流”）；`videoproxy.rs`；`prefs.rs` 读写注册表里的界面偏好；`tray.rs`、`updater.rs`、`localmodels.rs`；`--uninstall`（或文件名是 `卸载Lumi.exe`）时进入 `uninstall.rs`；`--worker` 等参数时是任务进程（见 `xxt-worker`） |
+| `xxt-preview` | `lumi-preview`（仅 Linux） | Linux 视频预览的宿主程序：wry + WebKitGTK，按标准输入的 JSON 行（show / load / bounds / eval / hide）把网页嵌进主窗口的 X11 窗口。单独一个程序，`lumi` 本身不链接 GTK，系统没有 WebKitGTK 时只有它起不来 |
 | `xxt-uninstall` | `卸载Lumi.exe` | 几百 KB 的启动器：在同目录运行 `Lumi.exe --uninstall <原参数>`、等它结束、返回同一退出码（主程序的完整副本会让 zip 大一倍） |
 | `xxt-winsetup` | 库 | 安装和卸载共用：注册表（`XXTPLUS_UNINSTALL_KEY` 可把 Uninstall 项名改成测试用的）、快捷方式、进程检查、WebView2 检测与安装、安装内容 `payload.rs`（JSON 头 + x86 BCJ/LZMA2 tar.xz + 尾部魔数） |
 | `xxt-setup` | `Lumi-Setup-<版本>.exe`、`xxt-pack` | Slint 安装程序（`--silent / --dir / --no-shortcuts / --no-deps / --extract <目录>`）；原地升级旧安装（删除旧安装留下的 `_internal`、`chaoxing-worker.exe`）。发行的 Setup.exe 是 `xxt-setup-stub`（`stub.rs`，约 0.5 MB）加一条整体压缩的 tar.xz：第一项是安装界面 `.setup/xxt-setup.exe`，后面是应用文件（两者共用的 Slint / 核心代码因此只占一份）。启动器把安装界面解到 `%TEMP%\xxtplus-setup-*`，带 `--payload <Setup.exe>` 和原参数运行它，返回同一退出码后删除临时目录。`xxt-pack` 组装 `dist\Lumi` 和安装程序 |
@@ -92,6 +93,17 @@
 - 关闭窗口：`ui/closeAction` = ask（默认）/ tray / quit；托盘不可用时 tray 改为退出。再次启动程序唤出已运行的窗口（命名管道）。窗口无边框，自绘标题栏；最大化铺满可用区域，偏好里只存还原尺寸。
 - 动画：循环“呼吸”效果用定时器一步一步走，不要用无限循环动画（整个窗口每帧重绘）；关闭“界面动画”时所有动画立即完成。窗口最小化 / 隐藏到托盘时停掉循环动画并释放预览。
 - 开屏交接（“星芒点亮”）：光点转着展开成四芒星（与 `render_icon.star_points(38, 10)` 同一组曲线：桌面 `splash.slint` 的 `Star` 是 128 视口的 Path，手机 `Splash.kt` 的 `starPath`，改图标形状时两处一起改）→ 闪一下 → 背后长出圆角底块（深色主题加 `border` 色描边）→ “Lumi 课光”从图标后面滑出（裁剪框遮住）→ 停一下 → 图标先到，标题逐字（L、u、m、i、课、光，桌面每个晚 60 ms）飞到真正的标题位置；每个字是原生文字，落点每帧实时读取目标位置，所以落地时与真实标题一致（桌面标题直接显示、不交叉淡入，手机同帧交接）。手机的底块就是 `brand_icon` 图片本身（淡入替换画出来的星），落地的和品牌行是同一张图；Android 12+ 系统启动画面只有背景色（`splash_icon.xml` 是透明的）。手机等 `loaded` 才飞。首次启动有引导时落到引导欢迎页的图标和标题。检查：`promo/record.py splash [dark]`（界面脚本步骤 `splash` 重放）录下来逐帧看；手机用 `adb shell screenrecord` 录冷启动。品牌下没有副标题；启动画面没有进度条。
+
+## Linux 版
+
+- 发行 `Lumi-Linux-x86_64-<版本>.tar.xz`（`build_linux.sh`，在 Ubuntu 22.04 上构建，glibc 2.35 起）：`lumi`（就是 `xxt-desktop`）、`lumi-preview`、`ocr/common_old.onnx.xz`、`install.sh`、`lumi.desktop`、图标。`packaging/linux/install.sh` 按当前用户装到 `~/.local/lib/lumi`（标记 `.lumi-install`，整个文件夹替换）、`~/.local/bin/lumi`、菜单项；`--uninstall [--remove-data]`；`--update --wait-pid <pid>` 是应用内更新用的（`updater.rs` 选 `Lumi-Linux-x86_64-*.tar.xz`，校验 digest 后解压、启动新包的 install.sh 再退出）。
+- 平台代码：`unixsys.rs`（单实例 Unix 套接字 `$XDG_RUNTIME_DIR/lumi-gui.sock`、logind 防睡眠、xdg-open、剪贴板 wl-copy / xclip / xsel、D-Bus 通知、gsettings 深色），`winsys.rs` 里同名函数在 Linux 转过去；`tray.rs` 用 ksni；`prefs.rs` 的偏好在 `$XDG_CONFIG_HOME/<org>/prefs.json`（键与注册表路径相同）；`localmodels.rs` 读 `/proc/net/tcp[6]`；数据目录 `xxt_core::paths::default_desktop_data_dir()`（`$XDG_DATA_HOME/Lumi`）。Linux 专用的 `Command::new("名字")` 行尾加 `// Linux: PATH only`（`source_rules.rs` 认这个标记）。
+- 账号加密（`xxt-core/src/syskey.rs`）：每个进程（窗口、任务进程、`--cli`）启动时取数据密钥：`XXTPLUS_DATA_KEY` > 已有的 `data.key` > Secret Service（GNOME Keyring / KWallet，属性 application=lumi purpose=data-key）> 新建 `data.key`（600，目录 700）。`data.key` 一旦存在就一直用它；坏了报错、不覆盖。`XXTPLUS_NO_KEYRING=1` 跳过密钥环（测试必须设）。
+- 窗口：同时有 DISPLAY 和 WAYLAND_DISPLAY 时去掉 WAYLAND_DISPLAY 走 XWayland（预览要 X11 窗口；`LUMI_WAYLAND=1` 保留原生 Wayland、没有预览）；都没有时打印用 `--cli` 的提示、退出码 2。`--uninstall` 在 Linux 只提示运行 install.sh。
+- 图标：界面图标是 Segoe Fluent Icons 的码位（`theme.slint` 的 `Icons`），Windows 用系统字体；Linux 没有它（也不能随软件分发），用内置的 `ui/assets/lumi-icons.ttf`（`assets/make_linux_icons.py` 从 Fluent UI System Icons（MIT）取同样的图标放到同样的码位，约 9 KB）。`Theme.icon-font` 按 `Platform.os` 选。**给 `Icons` 加图标时同时在 `make_linux_icons.py` 的 `MAP` 里加上并重新生成**。
+- 体积：Linux 包用 xz 压缩（gzip 时 16.1 MB，超过 15 MiB），主程序比 Windows 大（X11 + Wayland 两套后端、D-Bus）。
+- 命令行（`xxt-worker/src/cli.rs`，`lumi --cli [--data <目录>] init|set|show|courses|run [--yes]`）：给没有屏幕的电脑（服务器、AI 代理的虚拟机）。和窗口共用数据目录和 `config.ini`；`set` 只接受模板或 `schema.json` 里有的设置项；`run` 把事件翻译成文字（终端里进度单行刷新，写到文件时每 10% 一行），`--yes` 不装输入、全用默认回答。用户文档 `docs/CLI.md`。
+- 测试：这台开发机没有 Linux，Linux 的编译和测试在 CI 的 `linux` 任务（`packaging/linux/ci_smoke.sh`：临时 HOME 安装、无显示提示、data.key 权限与密文、gnome-keyring、Xvfb 截图、卸载；`ci_cli_mock.sh`：debug 构建的命令行对着模拟服务器跑完一门课）。有 WSL 时可以在 WSLg 里实跑界面和预览。
 
 ## 安卓版（`android/`）
 

@@ -38,6 +38,7 @@ pub mod schema;
 pub mod secret;
 pub mod settings;
 pub mod stop;
+pub mod syskey;
 pub mod telemetry;
 #[cfg(test)]
 pub(crate) mod testsrv;

@@ -5,6 +5,9 @@
 //!
 //! The place is `Software\Lumi\Lumi`; old installs used
 //! `Software\ChaoxingDesktop\<LEGACY_APP_NAME>` ([`migrate_legacy`] copies it over once).
+//!
+//! Linux has no registry: the same keys live in `$XDG_CONFIG_HOME/<org>/prefs.json`
+//! (~/.config/Lumi/prefs.json), one JSON object of "registry path/value name" → text.
 
 pub const APP_NAME: &str = "Lumi";
 const ORG: &str = "Lumi";
@@ -175,34 +178,80 @@ mod reg {
 
 #[cfg(not(windows))]
 mod reg {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    static MEM: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    use parking_lot::Mutex;
+    use serde_json::{Map, Value};
+    use std::path::PathBuf;
+
+    /// (file, its keys) once read; the file is the test organisation's when one is set.
+    static FILE: Mutex<Option<(PathBuf, Map<String, Value>)>> = Mutex::new(None);
+
+    fn file() -> PathBuf {
+        xxt_core::paths::xdg_home("XDG_CONFIG_HOME", ".config")
+            .join(super::org())
+            .join("prefs.json")
+    }
+
+    fn with<T>(f: impl FnOnce(&mut Map<String, Value>) -> (T, bool)) -> T {
+        let mut g = FILE.lock();
+        let path = file();
+        if g.as_ref().is_none_or(|(p, _)| *p != path) {
+            let map = std::fs::read(&path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            *g = Some((path.clone(), map));
+        }
+        let (_, map) = g.as_mut().expect("loaded above");
+        let (out, changed) = f(map);
+        if changed {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let text = serde_json::to_vec_pretty(&Value::Object(map.clone())).unwrap_or_default();
+            let _ = xxt_core::config::write_atomic(&path, &text);
+        }
+        out
+    }
+
+    fn under(key: &str, path: &str) -> bool {
+        key.strip_prefix(path).is_some_and(|rest| rest.starts_with(['/', '\\']))
+    }
+
     pub fn get(path: &str, name: &str) -> Option<String> {
-        MEM.lock().unwrap().as_ref()?.get(&format!("{path}/{name}")).cloned()
+        with(|m| (m.get(&format!("{path}/{name}")).and_then(Value::as_str).map(str::to_string), false))
     }
+
     pub fn set(path: &str, name: &str, value: &str) -> bool {
-        MEM.lock()
-            .unwrap()
-            .get_or_insert_with(HashMap::new)
-            .insert(format!("{path}/{name}"), value.into());
-        true
+        with(|m| {
+            m.insert(format!("{path}/{name}"), Value::String(value.into()));
+            (true, true)
+        })
     }
-    pub fn delete_tree(_path: &str) {
-        *MEM.lock().unwrap() = None;
+
+    #[cfg_attr(not(windows), allow(dead_code))] // the uninstaller is Windows-only
+    pub fn delete_tree(path: &str) {
+        with(|m| {
+            let before = m.len();
+            m.retain(|k, _| !under(k, path));
+            ((), m.len() != before)
+        })
     }
+
     pub fn exists(path: &str) -> bool {
-        MEM.lock().unwrap().as_ref().is_some_and(|m| m.keys().any(|k| k.starts_with(path)))
+        with(|m| (m.keys().any(|k| under(k, path)), false))
     }
+
     pub fn copy_tree(from: &str, to: &str) -> bool {
-        let mut g = MEM.lock().unwrap();
-        let m = g.get_or_insert_with(HashMap::new);
-        let copies: Vec<(String, String)> = m
-            .iter()
-            .filter_map(|(k, v)| k.strip_prefix(from).map(|rest| (format!("{to}{rest}"), v.clone())))
-            .collect();
-        m.extend(copies);
-        true
+        with(|m| {
+            let copies: Vec<(String, Value)> = m
+                .iter()
+                .filter(|(k, _)| under(k, from))
+                .map(|(k, v)| (format!("{to}{}", &k[from.len()..]), v.clone()))
+                .collect();
+            m.extend(copies);
+            (true, true)
+        })
     }
 }
 
@@ -240,6 +289,7 @@ pub fn set_bool(key: &str, value: bool) {
 }
 
 /// The whole settings tree (卸载 → 删除全部数据): `Software\<org>`, and an old install's.
+#[cfg_attr(not(windows), allow(dead_code))] // the uninstaller is Windows-only
 pub fn clear_all() {
     reg::delete_tree(&format!("Software\\{}", org()));
     if test_org().is_none() {
@@ -248,8 +298,38 @@ pub fn clear_all() {
 }
 
 /// Windows apps in dark mode (Settings → Personalization → Colors)?
+#[cfg(windows)]
 pub fn system_dark() -> bool {
     reg::get(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme").is_some_and(|v| v.trim() == "0")
+}
+
+/// The desktop prefers dark (Linux).
+#[cfg(not(windows))]
+pub fn system_dark() -> bool {
+    crate::unixsys::system_dark()
+}
+
+/// Linux: the preferences file keeps keys across starts and the tree operations work on it.
+#[cfg(all(test, not(windows)))]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn preferences_are_kept_in_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        set("ui/theme", "dark");
+        set_bool("window/maximized", true);
+        assert_eq!(get("ui/theme").as_deref(), Some("dark"));
+        let file = dir.path().join(org()).join("prefs.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("dark") && text.contains("maximized"), "{text}");
+        assert!(reg::exists(&root_path()));
+        // "Software\\Lumi\\Lu" is not a parent of "Software\\Lumi\\Lumi\\ui"
+        assert!(!reg::exists(&root_path()[..root_path().len() - 2]));
+        clear_all();
+        assert_eq!(get("ui/theme"), None);
+    }
 }
 
 #[cfg(all(test, windows))]

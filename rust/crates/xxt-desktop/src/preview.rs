@@ -1,6 +1,8 @@
 //! Video preview: a WebView2 child window (wry) laid over the video area of the
 //! run panel. Pages and videos come from the local proxy (videoproxy.rs), which adds the Referer
-//! the CDN wants.
+//! the CDN wants. On Linux the web view (WebKitGTK) lives in a helper program, `lumi-preview`
+//! (crates/xxt-preview), put into this window's X11 window; `lumi` itself does not link GTK, so a
+//! system without WebKitGTK still runs everything except the picture.
 //!
 //! WebView2 fixes its visibility when it is created: a view made while hidden keeps
 //! `document.visibilityState == "hidden"` and Chromium does not load `<video>`. So the view only
@@ -18,10 +20,18 @@ pub fn register(sources: &[String]) -> Option<String> {
     crate::videoproxy::register(sources)
 }
 
+/// Logical pixels inside the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 #[derive(Default)]
 struct Preview {
-    view: Option<wry::WebView>,
-    context: Option<wry::WebContext>,
+    view: Option<view::View>,
     /// page address the view shows, without the #position part
     url: String,
     /// titles in the page: one (single) or every tile (grid)
@@ -58,7 +68,7 @@ pub fn show(a: &mut App) {
     let ctl = a.w.global::<Ctl>();
     let mode = ctl.get_preview_mode().to_string();
     let paused = ctl.get_paused();
-    let minimized = hwnd != 0 && iconic(hwnd);
+    let minimized = hwnd != 0 && view::iconic(a, hwnd);
     let on_screen = hwnd != 0 && a.w.window().is_visible() && !minimized;
     let mut failed = None;
     P.with(|cell| {
@@ -76,34 +86,36 @@ pub fn show(a: &mut App) {
             return;
         };
         let (x, y, w, h) = p.rect;
-        let bounds = wry::Rect {
-            position: wry::dpi::LogicalPosition::new(x as f64 + 1.0, y as f64 + 1.0).into(),
-            size: wry::dpi::LogicalSize::new((w as f64 - 2.0).max(1.0), (h as f64 - 2.0).max(1.0)).into(),
+        let bounds = Bounds {
+            x: x as f64 + 1.0,
+            y: y as f64 + 1.0,
+            w: (w as f64 - 2.0).max(1.0),
+            h: (h as f64 - 2.0).max(1.0),
         };
         let full = format!("{url}#{at}{}", if paused { "&p=1" } else { "" });
         match &p.view {
-            None => match create(&mut p, hwnd, &full, bounds) {
+            None => match view::create(hwnd, &full, bounds) {
                 Ok(v) => p.view = Some(v),
                 Err(e) => {
-                    // no WebView2 runtime (or it failed): keep the placeholder, say it once
+                    // no web view on this system (or it failed): keep the placeholder, say it once
                     p.broken = true;
-                    failed = Some(e.to_string());
+                    failed = Some(e);
                     return;
                 }
             },
             Some(v) => {
                 if p.url != url {
-                    let _ = v.load_url(&full);
+                    v.load(&full);
                 }
-                let _ = v.set_bounds(bounds);
+                v.place(bounds);
             }
         }
         p.url = url;
         p.titles = titles;
     });
     if let Some(e) = failed {
-        crate::gui_log(&format!("preview: WebView2 unavailable: {e}"));
-        a.toast("视频预览需要 Microsoft Edge WebView2 运行时，安装后重新打开应用即可");
+        crate::gui_log(&format!("preview: web view unavailable: {e}"));
+        a.toast(view::MISSING);
     }
 }
 
@@ -138,27 +150,6 @@ fn page_for(p: &mut Preview, a: &App, mode: &str) -> (String, String, Vec<String
     (page(&v.local), at, vec![v.title.clone()])
 }
 
-fn create(p: &mut Preview, hwnd: isize, url: &str, bounds: wry::Rect) -> wry::Result<wry::WebView> {
-    use wry::WebViewBuilderExtWindows;
-    let ctx = p
-        .context
-        .get_or_insert_with(|| wry::WebContext::new(Some(crate::app::data_dir().join("webview2"))));
-    let parent = Parent(hwnd);
-    wry::WebViewBuilder::new_with_web_context(ctx)
-        .with_url(url)
-        .with_bounds(bounds)
-        .with_focused(false)
-        .with_autoplay(true)
-        .with_devtools(false)
-        .with_default_context_menus(false)
-        .with_browser_accelerator_keys(false)
-        .with_background_color((5, 8, 15, 255))
-        // only our own proxy pages; nothing opens new windows
-        .with_navigation_handler(|u| u.starts_with("http://127.0.0.1:"))
-        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .build_as_child(&parent)
-}
-
 /// Keep the picture in step with the task.
 pub fn sync(title: &str, seconds: f64) {
     P.with(|p| {
@@ -170,7 +161,7 @@ pub fn sync(title: &str, seconds: f64) {
             } else {
                 format!("window.cxSync && cxSync({seconds:.1})")
             };
-            let _ = v.evaluate_script(&js);
+            v.eval(&js);
         }
     });
 }
@@ -179,7 +170,7 @@ pub fn sync(title: &str, seconds: f64) {
 pub fn pause(paused: bool) {
     P.with(|p| {
         if let Some(v) = &p.borrow().view {
-            let _ = v.evaluate_script(&format!("window.cxPause && cxPause({paused})"));
+            v.eval(&format!("window.cxPause && cxPause({paused})"));
         }
     });
 }
@@ -190,6 +181,7 @@ pub fn shutdown() {
         p.poll = None;
         p.view = None;
     });
+    view::shutdown();
 }
 
 /// Restoring from the taskbar does not go through our code: watch for the minimized state
@@ -204,7 +196,7 @@ fn start_poll() {
         t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(400), || {
             crate::app::with_app(|a| {
                 let h = crate::hwnd(a);
-                let now = h != 0 && iconic(h);
+                let now = h != 0 && view::iconic(a, h);
                 if P.with(|p| p.borrow().iconic) != now {
                     show(a);
                 }
@@ -214,18 +206,215 @@ fn start_poll() {
     });
 }
 
-fn iconic(hwnd: isize) -> bool {
-    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd as _) != 0 }
+/// Windows: a WebView2 child window of the main window (wry).
+#[cfg(windows)]
+mod view {
+    use super::Bounds;
+    use std::cell::RefCell;
+
+    pub const MISSING: &str = "视频预览需要 Microsoft Edge WebView2 运行时，安装后重新打开应用即可";
+
+    thread_local! {
+        static CONTEXT: RefCell<Option<wry::WebContext>> = const { RefCell::new(None) };
+    }
+
+    pub struct View(wry::WebView);
+
+    fn rect(b: Bounds) -> wry::Rect {
+        wry::Rect {
+            position: wry::dpi::LogicalPosition::new(b.x, b.y).into(),
+            size: wry::dpi::LogicalSize::new(b.w, b.h).into(),
+        }
+    }
+
+    pub fn create(hwnd: isize, url: &str, bounds: Bounds) -> Result<View, String> {
+        use wry::WebViewBuilderExtWindows;
+        CONTEXT.with(|c| {
+            let mut c = c.borrow_mut();
+            let ctx = c.get_or_insert_with(|| wry::WebContext::new(Some(crate::app::data_dir().join("webview2"))));
+            let parent = Parent(hwnd);
+            wry::WebViewBuilder::new_with_web_context(ctx)
+                .with_url(url)
+                .with_bounds(rect(bounds))
+                .with_focused(false)
+                .with_autoplay(true)
+                .with_devtools(false)
+                .with_default_context_menus(false)
+                .with_browser_accelerator_keys(false)
+                .with_background_color((5, 8, 15, 255))
+                // only our own proxy pages; nothing opens new windows
+                .with_navigation_handler(|u| u.starts_with("http://127.0.0.1:"))
+                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+                .build_as_child(&parent)
+                .map(View)
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    impl View {
+        pub fn load(&self, url: &str) {
+            let _ = self.0.load_url(url);
+        }
+        pub fn place(&self, b: Bounds) {
+            let _ = self.0.set_bounds(rect(b));
+        }
+        pub fn eval(&self, js: &str) {
+            let _ = self.0.evaluate_script(js);
+        }
+    }
+
+    pub fn shutdown() {}
+
+    pub fn iconic(_a: &crate::app::App, hwnd: isize) -> bool {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd as _) != 0 }
+    }
+
+    struct Parent(isize);
+
+    impl wry::raw_window_handle::HasWindowHandle for Parent {
+        fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+            use wry::raw_window_handle::{HandleError, RawWindowHandle, Win32WindowHandle, WindowHandle};
+            let h = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+            // SAFETY: the main window outlives the preview (dropped in shutdown / when hidden)
+            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(h))) })
+        }
+    }
 }
 
-struct Parent(isize);
+/// Linux: the web view runs in `lumi-preview` (next to this program), driven by JSON lines on
+/// its stdin (`show` / `load` / `bounds` / `eval` / `hide`); it answers `ready`, then `ok` or
+/// `error <reason>` to each `show`. Started on the first show and kept; closing its stdin ends it.
+#[cfg(not(windows))]
+mod view {
+    use super::Bounds;
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::mpsc::{channel, Receiver};
+    use std::time::Duration;
 
-impl wry::raw_window_handle::HasWindowHandle for Parent {
-    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
-        use wry::raw_window_handle::{HandleError, RawWindowHandle, Win32WindowHandle, WindowHandle};
-        let h = std::num::NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
-        // SAFETY: the main window outlives the preview (dropped in shutdown / when hidden)
-        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(h))) })
+    pub const MISSING: &str = "视频预览需要 WebKitGTK（libwebkit2gtk-4.1）和 X11 / XWayland，安装后重新打开应用即可";
+    pub const HOST_EXE: &str = "lumi-preview";
+
+    struct Host {
+        child: Child,
+        stdin: ChildStdin,
+        replies: Receiver<String>,
+    }
+
+    thread_local! {
+        static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+    }
+
+    fn start() -> Result<Host, String> {
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join(HOST_EXE)))
+            .ok_or("no program folder")?;
+        let cache = xxt_core::paths::xdg_home("XDG_CACHE_HOME", ".cache").join("Lumi").join("webkit");
+        let mut child = Command::new(&exe)
+            .arg(&cache)
+            // the window is an X11 window (main.rs prefers XWayland): GTK must be on X11 too
+            .env("GDK_BACKEND", "x11")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{}: {e}", exe.display()))?;
+        let stdin = child.stdin.take().ok_or("no stdin")?;
+        let out = child.stdout.take().ok_or("no stdout")?;
+        let (tx, replies) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let host = Host { child, stdin, replies };
+        match host.replies.recv_timeout(Duration::from_secs(10)) {
+            Ok(l) if l == "ready" => Ok(host),
+            Ok(l) => Err(l),
+            // it exited at once: libwebkit2gtk / GTK missing, or no X display
+            Err(_) => Err(format!("{HOST_EXE} did not start")),
+        }
+    }
+
+    fn send(cmd: serde_json::Value) -> bool {
+        HOST.with(|h| {
+            let mut h = h.borrow_mut();
+            let Some(host) = h.as_mut() else { return false };
+            let ok = writeln!(host.stdin, "{cmd}").and_then(|_| host.stdin.flush()).is_ok();
+            if !ok {
+                // it died: start a fresh one on the next show
+                stop(h.take());
+            }
+            ok
+        })
+    }
+
+    fn stop(host: Option<Host>) {
+        if let Some(mut host) = host {
+            drop(host.stdin);
+            // ends on EOF; never left running
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                let _ = host.child.kill();
+                let _ = host.child.wait();
+            });
+        }
+    }
+
+    fn rect(b: Bounds) -> serde_json::Value {
+        json!({"x": b.x, "y": b.y, "w": b.w, "h": b.h})
+    }
+
+    pub struct View;
+
+    pub fn create(parent: isize, url: &str, bounds: Bounds) -> Result<View, String> {
+        if HOST.with(|h| h.borrow().is_none()) {
+            let host = start()?;
+            HOST.with(|h| *h.borrow_mut() = Some(host));
+        }
+        if !send(json!({"op": "show", "parent": parent, "url": url, "bounds": rect(bounds)})) {
+            return Err(format!("{HOST_EXE} stopped"));
+        }
+        let reply = HOST.with(|h| h.borrow().as_ref().map(|host| host.replies.recv_timeout(Duration::from_secs(10))));
+        match reply {
+            Some(Ok(l)) if l == "ok" => Ok(View),
+            Some(Ok(l)) => Err(l),
+            _ => {
+                stop(HOST.with(|h| h.borrow_mut().take()));
+                Err(format!("{HOST_EXE} did not answer"))
+            }
+        }
+    }
+
+    impl View {
+        pub fn load(&self, url: &str) {
+            send(json!({"op": "load", "url": url}));
+        }
+        pub fn place(&self, b: Bounds) {
+            send(json!({"op": "bounds", "bounds": rect(b)}));
+        }
+        pub fn eval(&self, js: &str) {
+            send(json!({"op": "eval", "js": js}));
+        }
+    }
+
+    impl Drop for View {
+        fn drop(&mut self) {
+            send(json!({"op": "hide"}));
+        }
+    }
+
+    pub fn shutdown() {
+        stop(HOST.with(|h| h.borrow_mut().take()));
+    }
+
+    pub fn iconic(a: &crate::app::App, _hwnd: isize) -> bool {
+        crate::minimized(a)
     }
 }
 

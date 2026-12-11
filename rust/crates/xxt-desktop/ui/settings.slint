@@ -419,7 +419,7 @@ export component SettingsPage inherits Rectangle {
                 // ---------- 账号
                 if Ctl.section == "account": Card {
                     title: "账号";
-                    subtitle: "账号信息加密保存在本机（只有当前 Windows 用户能解密）";
+                    subtitle: Ctl.secret-note;
                     icon: Icons.people;
                     AppSwitch {
                         text: "使用本地 cookies 登录";

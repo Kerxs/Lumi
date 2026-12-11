@@ -1,5 +1,6 @@
 //! 自动检测本机模型: ask 127.0.0.1:<port>/v1/models on the usual ports, the
-//! port of the current address and every listening port (netstat + Get-NetTCPConnection).
+//! port of the current address and every listening port (Windows: netstat + Get-NetTCPConnection;
+//! Linux: /proc/net/tcp and tcp6).
 
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -9,6 +10,7 @@ use std::time::Duration;
 pub const KNOWN_PORTS: [u16; 6] = [8080, 11434, 1234, 8000, 5000, 5001];
 const MAX_PORTS: usize = 200;
 
+#[cfg(windows)]
 fn run(exe: &str, args: &[&str]) -> String {
     let mut cmd = std::process::Command::new(crate::winsys::system_exe(exe));
     cmd.args(args);
@@ -22,6 +24,39 @@ fn run(exe: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(not(windows))]
+pub fn listening_ports() -> Vec<u16> {
+    let mut ports = Vec::new();
+    for f in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        ports.extend(proc_listening_ports(&std::fs::read_to_string(f).unwrap_or_default()));
+    }
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+/// Ports listening on this computer (127.0.0.1 / ::1 / any address) in a /proc/net/tcp[6] table:
+/// `sl local_address rem_address st …`, addresses as hex `IP:PORT`, state 0A = LISTEN.
+#[cfg_attr(windows, allow(dead_code))]
+fn proc_listening_ports(table: &str) -> Vec<u16> {
+    const LOCAL: [&str; 4] = [
+        "0100007F",                         // 127.0.0.1
+        "00000000",                         // 0.0.0.0
+        "00000000000000000000000001000000", // ::1
+        "00000000000000000000000000000000", // ::
+    ];
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let (ip, port) = f.get(1)?.split_once(':')?;
+            (f.get(3) == Some(&"0A") && LOCAL.contains(&ip)).then(|| u16::from_str_radix(port, 16).ok())?
+        })
+        .collect()
+}
+
+#[cfg(windows)]
 pub fn listening_ports() -> Vec<u16> {
     let re = regex::Regex::new(r"(?m)^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)\s+(?:0\.0\.0\.0:0|\[::\]:0)\s").unwrap();
     let mut ports: Vec<u16> = Vec::new();
@@ -133,6 +168,22 @@ pub fn detect_ports(ports: &[u16]) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn listening_ports_from_proc_tables() {
+        let tcp = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:2CF2 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1
+   1: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2 1
+   2: 0100007F:2CF2 0100007F:A1B2 01 00000000:00000000 00:00000000 00000000  1000        0 3 1
+   3: 0A00020F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4 1
+";
+        // 11506 and 8080 listen locally; an open connection (01) and another interface do not count
+        assert_eq!(proc_listening_ports(tcp), vec![11506, 8080]);
+        let tcp6 = "  sl  local_address                         remote_address                        st
+   0: 00000000000000000000000001000000:04D2 00000000000000000000000000000000:0000 0A 0
+";
+        assert_eq!(proc_listening_ports(tcp6), vec![1234]);
+    }
 
     #[test]
     fn names() {

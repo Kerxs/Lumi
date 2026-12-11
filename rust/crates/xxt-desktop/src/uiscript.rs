@@ -244,7 +244,14 @@ fn snap(a: &App, file: &str) {
     }
 }
 
+/// Elsewhere: Slint's own picture (the preview is a separate X11 window there).
+#[cfg(not(windows))]
+fn winsnap(a: &App, file: &str) {
+    snap(a, file)
+}
+
 /// The real window with its child windows (the WebView2 preview), via PrintWindow.
+#[cfg(windows)]
 fn winsnap(a: &App, file: &str) {
     use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::Storage::Xps::PrintWindow;

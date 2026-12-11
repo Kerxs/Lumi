@@ -1,6 +1,8 @@
 //! 联网更新: the latest GitHub Release → its setup exe → SHA-256 from GitHub's
 //! `digest` → start it and quit. Only this project's release downloads are accepted; without a
-//! digest nothing is installed.
+//! digest nothing is installed. Linux: the `Lumi-Linux-x86_64-*.tar.xz` instead, unpacked and
+//! handed to its own `install.sh --update` (replaces the installed files once this app has quit,
+//! then starts the new one).
 
 use crate::app::{ui, App, APP_VERSION};
 use crate::Ctl;
@@ -32,8 +34,14 @@ pub fn trusted_download(url: &str) -> bool {
     url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
 }
 
+/// The release file this system installs from.
+#[cfg(windows)]
+const ASSET_RULE: &str = r"(?i)^[\w.\-]*setup[\w.\-]*\.exe$";
+#[cfg(not(windows))]
+const ASSET_RULE: &str = r"(?i)^Lumi-Linux-x86_64-[\w.\-]*\.tar\.xz$";
+
 fn asset_ok(name: &str) -> bool {
-    let re = regex::Regex::new(r"(?i)^[\w.\-]*setup[\w.\-]*\.exe$").unwrap();
+    let re = regex::Regex::new(ASSET_RULE).unwrap();
     re.is_match(name)
 }
 
@@ -234,11 +242,70 @@ fn download(url: &str, name: &str, size: u64, digest: &str, progress: impl Fn(f3
     save_verified(body.as_reader(), &dir, name, total, want, progress)
 }
 
+/// Hand the downloaded file over and quit: Windows runs the setup program; Linux unpacks the
+/// archive next to it and starts its install.sh, which waits for this process to end.
+fn launch(file: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        crate::winsys::open_path(file);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let script = unpack(file)?;
+        std::process::Command::new("sh") // Linux: PATH only
+            .arg(&script)
+            .args(["--update", "--wait-pid", &std::process::id().to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法启动更新: {e}"))
+    }
+}
+
+/// Unpack the archive into a fresh folder beside it; returns the install.sh inside.
+#[cfg(not(windows))]
+fn unpack(file: &std::path::Path) -> Result<PathBuf, String> {
+    let dir = file.with_extension("").with_extension("unpacked");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(describe)?;
+    let ok = std::process::Command::new("tar") // Linux: PATH only
+        .arg("-xJf")
+        .arg(file)
+        .arg("-C")
+        .arg(&dir)
+        .arg("--no-same-owner")
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok {
+        return Err("更新包解压失败".into());
+    }
+    find_install_script(&dir).ok_or_else(|| "更新包里没有 install.sh".into())
+}
+
+/// `install.sh` at the top of the archive or in its single top folder.
+#[cfg_attr(windows, allow(dead_code))]
+fn find_install_script(dir: &std::path::Path) -> Option<PathBuf> {
+    let direct = dir.join("install.sh");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("install.sh"))
+        .find(|p| p.is_file())
+}
+
 /// 下载并安装: download (if not yet), then start the setup program and quit.
 pub fn install(a: &mut App) {
     if let Some(file) = FILE.lock().clone().filter(|f| f.exists()) {
-        crate::winsys::open_path(&file);
-        crate::quit(a);
+        match launch(&file) {
+            Ok(()) => crate::quit(a),
+            Err(e) => set_state(a, "error", &e),
+        }
         return;
     }
     let Some(asset) = ASSET.lock().clone() else { return };
@@ -262,8 +329,10 @@ pub fn install(a: &mut App) {
             Ok(path) => {
                 *FILE.lock() = Some(path.clone());
                 set_state(a, "ready", "下载完成，正在启动安装程序…");
-                crate::winsys::open_path(&path);
-                crate::quit(a);
+                match launch(&path) {
+                    Ok(()) => crate::quit(a),
+                    Err(e) => set_state(a, "error", &e),
+                }
             }
             Err(e) => set_state(a, "error", &e),
         });
@@ -275,7 +344,36 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Linux: the archive of this architecture, never the Windows or Android files.
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_picks_its_archive() {
+        let r = json!({"assets": [
+            {"name": "Lumi-Android-1.0.1.apk"},
+            {"name": "Lumi-Setup-1.0.1.exe"},
+            {"name": "Lumi-Linux-x86_64-1.0.1.tar.xz"}
+        ]});
+        assert_eq!(pick_asset(&r).unwrap()["name"], "Lumi-Linux-x86_64-1.0.1.tar.xz");
+        assert!(pick_asset(&json!({"assets": [{"name": "Lumi-Setup-1.0.1.exe"}]})).is_none());
+        let url = "https://github.com/Kerxs/Lumi/releases/download/v1.0.1/Lumi-Linux-x86_64-1.0.1.tar.xz";
+        let sha = format!("sha256:{}", "ab".repeat(32));
+        assert!(download_allowed(url, "Lumi-Linux-x86_64-1.0.1.tar.xz", &sha).is_ok());
+        assert!(download_allowed(url, "../Lumi-Linux-x86_64-1.0.1.tar.xz", &sha).is_err());
+        assert!(download_allowed(url, "Lumi-Linux-aarch64-1.0.1.tar.xz", &sha).is_err());
+    }
+
+    #[test]
+    fn the_install_script_is_found_in_the_archive_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(find_install_script(dir.path()), None);
+        let top = dir.path().join("Lumi-Linux-x86_64-1.0.1");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(top.join("install.sh"), "#!/bin/sh").unwrap();
+        assert_eq!(find_install_script(dir.path()), Some(top.join("install.sh")));
+    }
+
     /// Refused before any download.
+    #[cfg(windows)]
     #[test]
     fn untrusted_or_unchecked_downloads_are_refused() {
         let url = "https://github.com/Kerxs/Lumi/releases/download/v1.0.0/Lumi-Setup-1.0.0.exe";
@@ -321,6 +419,7 @@ mod tests {
         assert!(!dir.path().join("Short.exe").exists() && !dir.path().join("Short.part").exists());
     }
 
+    #[cfg(windows)]
     #[test]
     fn versions_and_assets() {
         assert!(is_newer("v1.0.1", "1.0.0"));
@@ -336,6 +435,7 @@ mod tests {
     /// Old installs update themselves with the same rule (a setup exe among the assets) but only
     /// from their own repository and only to a higher tag: the release there (tag v1.3.8, above
     /// their versions) carries this app's files. This version reads `REPO`.
+    #[cfg(windows)]
     #[test]
     fn renamed_release_files_are_still_picked_by_old_versions() {
         let r = json!({"assets": [

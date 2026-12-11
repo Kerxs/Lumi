@@ -309,6 +309,8 @@ export global Ctl {
     in property <bool> guide-account-skipped;
     in property <bool> guide-can-next: true;
     in property <string> data-dir-text;
+    // who can read the saved account (differs per system, winsys::SECRET_NOTE)
+    in property <string> secret-note: "账号信息加密保存在本机（只有当前 Windows 用户能解密）";
     callback guide-later();
     in property <bool> guide-new-only;
     in property <string> disclaimer;

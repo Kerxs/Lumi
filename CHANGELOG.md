@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- Linux 版（x86_64）：`Lumi-Linux-x86_64-<版本>.tar.xz`，`sh install.sh` 按当前用户装到 `~/.local`（菜单项、`lumi` 命令），可在应用内更新（下载校验后交给新包的 `install.sh --update`）。数据在 `~/.local/share/Lumi`，界面偏好在 `~/.config/Lumi/prefs.json`；账号加密格式与安卓相同（`enc:v1:`，AES-CTR + HMAC），密钥在系统密钥环里，没有密钥环时在 `data.key`（600），Linux 上不再明文保存（`xxt-core/src/syskey.rs`）。托盘用 StatusNotifierItem，通知和防睡眠走 D-Bus，再次启动唤出已运行的窗口（Unix 套接字）。视频预览在单独的小程序 `lumi-preview`（WebKitGTK）里，嵌进主窗口的 X11 窗口；有 XWayland 时窗口走 X11，系统没有 WebKitGTK 时只是不显示画面。没有屏幕的电脑用 `lumi --cli`（`xxt-worker/src/cli.rs`：init / set / show / courses / run [--yes]），与窗口版共用设置。CI 加了 Linux 任务（clippy、测试、打包、Xvfb 截图、密钥环、命令行对着模拟服务器跑完一门课）。界面图标在 Linux 上用内置的 `lumi-icons.ttf`（Fluent UI System Icons 里同样的图标，MIT），Windows 仍用系统的 Segoe Fluent Icons。Windows 和安卓的行为不变。
 - 仓库整理：只保留当前的应用（`rust/`、`android/`）和它用到的东西。删掉了不再使用的旧实现和它的测试、旧版文档，CI 只跑 Rust、安卓和规则包工具。规则包工具改为独立的 `packaging/rules.py`（只用标准库，自带 Ed25519 签名，测试 `packaging/test_rules.py`）；`xxt-core/resource/schema.json`、`providers.json` 现在直接编辑。开发用的 Python 依赖只剩 `requirements-dev.txt`（验证码模型、图标、宣传素材）。应用本身不变。
 - 统计后台：服务器只接受“文件:函数:行号”格式的崩溃位置，而应用上报的是 `src/scheduler.rs:120`（文件:行号），带崩溃信息的整条上报都被拒收。`worker.js` 的 `FRAME` 改为两种都接受（测试 `panic locations without a function name are accepted`）。要重新部署服务器才生效。
 - 发行：不再提供 Windows 免安装 zip，Windows 只发安装程序（`xxt-pack` 不再打 zip，`xxt-setup` 去掉 zip 依赖；网站和 README 去掉下载项）。应用内更新本来就只选安装程序，不受影响。发行目录的 README.txt 改由 `packaging/README.txt` 提供（之前复制的文件在仓库整理时删掉了，打包会失败）。

@@ -20,6 +20,10 @@ promo = ["xxt-core/promo"]
 xxt-core = { workspace = true, features = ["ocr"] }
 serde_json.workspace = true
 parking_lot.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

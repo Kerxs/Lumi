@@ -268,6 +268,7 @@ pub fn needs_register(installed: Option<&Installed>, uninstall_string: Option<&s
 /// install, a copied folder) must not block installing or uninstalling this one. A process whose
 /// path cannot be read (another user's, elevated) is counted, to stay on the safe side.
 pub fn running_app_processes(dir: &Path) -> Vec<String> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut found = Vec::new();
     #[cfg(windows)]
     unsafe {
@@ -320,18 +321,21 @@ fn process_path(pid: u32) -> Option<PathBuf> {
 }
 
 /// Delete `dir` a moment after this process exits (it holds the running exe).
+/// Windows only (cmd); elsewhere nothing happens.
 pub fn schedule_folder_removal(dir: &Path) {
-    let Some(line) = folder_removal_command(dir) else { return };
-    let mut cmd = Command::new(system_exe("cmd"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        let Some(line) = folder_removal_command(dir) else { return };
+        let mut cmd = Command::new(system_exe("cmd"));
         cmd.raw_arg(&line).creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        if let Some(parent) = dir.parent() {
+            cmd.current_dir(parent);
+        }
+        let _ = cmd.spawn();
     }
-    if let Some(parent) = dir.parent() {
-        cmd.current_dir(parent);
-    }
-    let _ = cmd.spawn();
+    #[cfg(not(windows))]
+    let _ = dir;
 }
 
 /// cmd's arguments for [`schedule_folder_removal`]: wait ~2 s (ping, by its full path), then

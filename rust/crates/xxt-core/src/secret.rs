@@ -4,7 +4,9 @@
 //! * Windows: DPAPI (current user), entropy `XueXiTongPlus/config`.
 //! * Android: a 32-byte data key from the Keystore: AES-256-CTR (counter = nonce as a big-endian
 //!   integer) + HMAC-SHA256 over nonce||ciphertext.
-//! * Neither: values stay plain text.
+//! * Linux desktop: the same data-key format; the key comes from the Secret Service or `data.key`
+//!   (`syskey.rs`, loaded at the start of every process).
+//! * None of these (no key loaded): values stay plain text.
 //!
 //! A value that cannot be decrypted (copied from another computer / account) reads as empty.
 

@@ -1,3 +1,4 @@
+import "assets/lumi-icons.ttf";
 // Colors, radii and motion (the phone's Theme.kt uses the same values).
 
 export global Theme {
@@ -44,7 +45,9 @@ export global Theme {
     out property <bool> loop-motion: motion && on-screen;
 
     out property <string> ui-font: "Microsoft YaHei UI";
-    out property <string> icon-font: "Segoe Fluent Icons";
+    // Windows' own icon font; elsewhere the same icons from Fluent UI System Icons (MIT), built in
+    // (assets/lumi-icons.ttf, assets/make_linux_icons.py)
+    out property <string> icon-font: Platform.os == OperatingSystemType.windows ? "Segoe Fluent Icons" : "Lumi Icons";
     out property <string> mono-font: "Cascadia Mono";
 
     public pure function level-color(level: string) -> color {
@@ -55,7 +58,7 @@ export global Theme {
     }
 }
 
-// Segoe Fluent Icons / MDL2 glyphs used across the app
+// Segoe Fluent Icons / MDL2 glyphs used across the app (a new one: add it to assets/make_linux_icons.py)
 export global Icons {
     out property <string> play: "\u{E768}";
     out property <string> pause: "\u{E769}";

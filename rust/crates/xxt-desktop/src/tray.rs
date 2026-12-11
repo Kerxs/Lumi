@@ -1,5 +1,7 @@
 //! 系统托盘: icon with 显示主窗口 / 开始运行·停止运行 / 退出, click to show the
-//! window, balloon messages. Shell_NotifyIcon on a message-only window of the UI thread.
+//! window, balloon messages. Windows: Shell_NotifyIcon on a message-only window of the UI thread.
+//! Linux: a StatusNotifierItem (ksni; KDE, most desktops, GNOME with the AppIndicator extension)
+//! and desktop notifications; without a tray host `available()` is false and closing quits.
 
 #[cfg(windows)]
 mod imp {
@@ -206,7 +208,143 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use ksni::blocking::{Handle, TrayMethods};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    /// a tray host shows the icon (the watcher is there)
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    static HANDLE: Mutex<Option<Handle<Tray>>> = Mutex::new(None);
+
+    struct Tray {
+        icon: ksni::Icon,
+        tip: String,
+    }
+
+    impl ksni::Tray for Tray {
+        fn id(&self) -> String {
+            "lumi".into()
+        }
+        fn title(&self) -> String {
+            "Lumi 课光".into()
+        }
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            vec![self.icon.clone()]
+        }
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip {
+                title: self.tip.clone(),
+                ..Default::default()
+            }
+        }
+        fn activate(&mut self, _x: i32, _y: i32) {
+            crate::app::ui(crate::show_window);
+        }
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            use ksni::menu::StandardItem;
+            let running = RUNNING.load(Ordering::Relaxed);
+            vec![
+                StandardItem {
+                    label: "显示主窗口".into(),
+                    activate: Box::new(|_| crate::app::ui(crate::show_window)),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem {
+                    label: if running { "停止运行" } else { "开始运行" }.into(),
+                    activate: Box::new(|_| {
+                        crate::app::ui(|a| {
+                            use slint::ComponentHandle;
+                            if a.has_run() {
+                                a.w.global::<crate::Ctl>().invoke_stop();
+                            } else {
+                                crate::show_window(a);
+                                a.w.global::<crate::Ctl>().invoke_start();
+                            }
+                        })
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+                ksni::MenuItem::Separator,
+                StandardItem {
+                    label: "退出".into(),
+                    activate: Box::new(|_| crate::app::ui(crate::quit)),
+                    ..Default::default()
+                }
+                .into(),
+            ]
+        }
+        fn watcher_online(&self) {
+            SHOWN.store(true, Ordering::Relaxed);
+        }
+        fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+            SHOWN.store(false, Ordering::Relaxed);
+            // keep serving: the host may come back (desktop restarted)
+            true
+        }
+    }
+
+    /// RGBA → the ARGB (network byte order) the protocol wants.
+    fn argb(rgba: &[u8]) -> Vec<u8> {
+        rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()
+    }
+
+    pub fn install(rgba: &[u8], w: i32, h: i32) {
+        let tray = Tray {
+            icon: ksni::Icon {
+                width: w,
+                height: h,
+                data: argb(rgba),
+            },
+            tip: "Lumi 课光".into(),
+        };
+        // fails when there is no tray host at all (GNOME without the extension, no desktop)
+        if let Ok(handle) = tray.spawn() {
+            SHOWN.store(true, Ordering::Relaxed);
+            *HANDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+        }
+    }
+
+    pub fn available() -> bool {
+        SHOWN.load(Ordering::Relaxed)
+    }
+
+    pub fn set_tip(text: &str, running: bool) {
+        RUNNING.store(running, Ordering::Relaxed);
+        if let Some(h) = HANDLE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let text = text.to_string();
+            h.update(move |t| {
+                if t.tip != text {
+                    t.tip = text;
+                }
+            });
+        }
+    }
+
+    pub fn notify(title: &str, message: &str) {
+        crate::unixsys::notify(title, message);
+    }
+
+    pub fn remove() {
+        if let Some(h) = HANDLE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = h.shutdown();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn icon_pixels_become_argb() {
+            assert_eq!(super::argb(&[1, 2, 3, 4, 5, 6, 7, 8]), vec![4, 1, 2, 3, 8, 5, 6, 7]);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     pub fn install(_: &[u8], _: i32, _: i32) {}
     pub fn available() -> bool {
