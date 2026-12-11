@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 文字：网站、README 和仓库简介的介绍语改为“自动化客户端”，不再写“超星的”。
 - CI（维护）：Python 测试设 `PYTHONUTF8` / `PYTHONIOENCODING`（Windows 运行器的 cp1252 控制台打印不了中文日志，15 个测试报错）；`test_images` 的模拟响应补上 `request.headers`（新版 openai 构造错误时会读它）；安卓任务不再用 `android-actions/setup-android`（在运行器上接受预览版许可时失败），直接用运行器自带的 SDK 装 NDK。只改测试和 CI，应用不变。
 
 ## 1.0.0

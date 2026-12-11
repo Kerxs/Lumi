@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>网课，交给它。</b><br>
-  超星的 Windows 和 Android 应用：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
+  自动化客户端，Windows 和 Android：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
 </p>
 
 <p align="center">
