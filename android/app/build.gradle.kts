@@ -90,8 +90,8 @@ android {
         targetSdk = 35
         // versionCode = 100000 + major*10000 + minor*100 + patch; the 100000 keeps it above the codes
         // of old installs (below 100000), or the update would not install over them
-        versionCode = 110000
-        versionName = "1.0.0"
+        versionCode = 110001
+        versionName = "1.0.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

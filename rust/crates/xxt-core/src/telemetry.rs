@@ -841,10 +841,13 @@ mod tests {
         }
         let gradle = include_str!("../../../../android/app/build.gradle.kts");
         let v = env!("CARGO_PKG_VERSION");
-        assert!(gradle.contains(&format!("versionName = \"{v}\"")), "android versionName");
+        let line = |want: String| gradle.lines().any(|l| l.trim() == want);
+        assert!(line(format!("versionName = \"{v}\"")), "android versionName");
+        // 100000 + major*10000 + minor*100 + patch (whole line: the comment above it also starts
+        // with "versionCode = 10000", which once let a wrong code pass)
         let n: Vec<u32> = v.split('.').map(|p| p.parse().unwrap()).collect();
-        let code = n[0] * 10000 + n[1] * 100 + n[2];
-        assert!(gradle.contains(&format!("versionCode = {code}")), "android versionCode {code}");
+        let code = 100000 + n[0] * 10000 + n[1] * 100 + n[2];
+        assert!(line(format!("versionCode = {code}")), "android versionCode {code}");
     }
 
     #[test]

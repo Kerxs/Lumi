@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -7644,7 +7644,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xxt-android"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "jni 0.21.1",
@@ -7658,7 +7658,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -7695,7 +7695,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "hex",
@@ -7724,11 +7724,11 @@ dependencies = [
 
 [[package]]
 name = "xxt-onnx"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "xxt-preview"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "gtk",
  "serde_json",
@@ -7737,7 +7737,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-setup"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "i-slint-backend-testing",
  "liblzma",
@@ -7752,7 +7752,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-uninstall"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "windows-sys 0.60.2",
  "winresource",
@@ -7761,7 +7761,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-winsetup"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -7778,7 +7778,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-worker"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "parking_lot",

@@ -104,7 +104,7 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
             }
             "close" => c.set_close_open(true),
             "update" => {
-                c.set_update_version(ss("1.0.1"));
+                c.set_update_version(ss("1.0.2"));
                 c.set_update_notes(ss("解决了一些已知问题。"));
                 c.set_update_open(true);
             }

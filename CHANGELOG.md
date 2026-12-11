@@ -4,6 +4,10 @@
 
 ## 未发布
 
+## 1.0.1（2026-12-11）
+
+- 依赖（维护）：`owned_ttf_parser` 0.25.1 已被撤回（cargo deny 报错），升到 0.25.3；它与 Linux 窗口库用的 `ab_glyph` 0.2.32 不兼容（编译错误 E0616），`ab_glyph` 同时升到 0.2.33。
+- 测试（维护）：`version_is_the_workspaces_and_the_phones` 按旧公式算安卓 versionCode（少了 100000），1.0.0 只因 gradle 注释里恰好有“versionCode = 10000”才通过；改为真实公式并要求整行一致。
 - 修复（Windows）：开着会拦截 HTTPS 的程序（Watt Toolkit 等 GitHub 加速、杀毒软件的 HTTPS 扫描、公司代理）时，检查更新以及访问超星、AI 服务都报“invalid peer certificate: UnknownIssuer”。原因是应用只信任内置的 Mozilla 根证书，而这类程序把自己的根证书装在 Windows 系统里（浏览器信任它）。现在 Windows 上同时信任系统“受信任的根证书颁发机构”里的证书（`http::default_roots`，只增加、不减少；手机和 Linux 不变）。新依赖 `webpki-root-certs`（Mozilla 根证书的证书形式，CDLA-Permissive-2.0）。测试：`extra_roots_trust_an_intercepting_proxy`（本机 HTTPS 服务用测试 CA 的证书：只用内置列表时 UnknownIssuer，加上该根后 200）、`windows_roots_are_added_by_default`；在开着 Watt Toolkit 的电脑上实测 GitHub 接口从 UnknownIssuer 变为 200。
 
 ## 1.0.0
