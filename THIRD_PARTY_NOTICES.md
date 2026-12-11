@@ -14,7 +14,7 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | wry、webview2-com | 0.58 / 0.39 | MIT 或 Apache-2.0 | 电脑版视频预览（嵌入 WebView2） |
 | Microsoft Edge WebView2 运行时 | — | 微软许可，系统组件，不随发行包分发（缺少时安装程序从微软下载） | 视频预览 |
 | ddddocr 文字识别模型 `common_old.onnx` | 1.6.1 | MIT | 验证码识别（发行包 `ocr\` 目录 / APK assets，xz 压缩；由本项目的 `xxt-onnx` 运行） |
-| ureq、rustls、ring、webpki-roots | 3 / 0.23 / 0.17 / 1 | MIT 或 Apache-2.0；ring 另含 ISC；webpki-roots 的证书数据为 CDLA-Permissive-2.0 | HTTPS |
+| ureq、rustls、ring、webpki-roots、webpki-root-certs | 3 / 0.23 / 0.17 / 1 / 1 | MIT 或 Apache-2.0；ring 另含 ISC；webpki-roots、webpki-root-certs 的证书数据为 CDLA-Permissive-2.0 | HTTPS（Windows 上另外信任系统的根证书） |
 | scraper、html5ever、selectors、cssparser | 0.24 等 | ISC / MIT 或 Apache-2.0 / MPL-2.0（selectors、cssparser、dtoa-short） | 解析超星页面 |
 | ttf-parser | 0.25 | MIT 或 Apache-2.0 | 识别超星的字体反爬 |
 | ed25519-dalek、curve25519-dalek | 2 / 4 | BSD-3-Clause | 规则包签名校验 |

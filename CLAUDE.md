@@ -122,5 +122,6 @@
 ## 开发注意事项
 
 - 不要把真实账号、密码、cookies、个人 `config.ini`、运行日志或私钥加入版本控制。
+- HTTPS 根证书（`http::default_roots`）：Mozilla 列表 + Windows 系统根证书（为 Watt Toolkit 等会拦截 HTTPS 的程序，否则 UnknownIssuer）；钉扎证书的请求（统计服务器）不受影响。`tests/fixtures/tls/` 是测试用的 CA 和 localhost 证书，不是机密。
 - 启动 Windows 自带程序（powershell、tasklist、cmd、netstat 等）一律用 `system_exe()` 的完整路径（只写程序名时 Windows 先在 exe 所在文件夹里找，安装程序在“下载”文件夹里，可能运行冒名文件；测试 `source_rules.rs`）。
 - 第三方许可证清单在 `THIRD_PARTY_NOTICES.md`，换依赖时同步更新。

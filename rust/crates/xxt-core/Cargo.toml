@@ -33,6 +33,8 @@ scraper.workspace = true
 ureq.workspace = true
 rustls.workspace = true
 webpki-roots.workspace = true
+# Mozilla's roots as certificates, to add the Windows store's roots to them (http::default_roots)
+webpki-root-certs = { version = "1.0.10", default-features = false }
 url.workspace = true
 unicode-normalization.workspace = true
 ttf-parser.workspace = true

@@ -208,7 +208,7 @@ pub fn build_agent(opts: &ClientOptions) -> ureq::Agent {
             .collect();
         tls = tls.root_certs(RootCerts::new_with_certs(&certs));
     } else {
-        tls = tls.root_certs(RootCerts::WebPki);
+        tls = tls.root_certs(default_roots());
     }
     if !opts.verify && opts.pinned_pem.is_none() {
         tls = tls.disable_verification(true);
@@ -231,6 +231,63 @@ pub fn build_agent(opts: &ClientOptions) -> ureq::Agent {
         .user_agent(ureq::config::AutoHeaderValue::None)
         .build()
         .into()
+}
+
+/// Roots for ordinary HTTPS: Mozilla's list, and on Windows also the roots the system trusts.
+/// Programs that intercept HTTPS on purpose (GitHub accelerators such as Watt Toolkit, antivirus
+/// HTTPS scanning, company proxies) add their own root to the Windows store and browsers trust it;
+/// with Mozilla's list alone every request through them failed with
+/// "invalid peer certificate: UnknownIssuer" (update checks, 超星, AI services). Only adds roots:
+/// everything Mozilla's list accepts is still accepted.
+fn default_roots() -> ureq::tls::RootCerts {
+    #[cfg(windows)]
+    {
+        static ROOTS: Lazy<ureq::tls::RootCerts> = Lazy::new(|| with_extra_roots(&windows_roots()));
+        ROOTS.clone()
+    }
+    #[cfg(not(windows))]
+    ureq::tls::RootCerts::WebPki
+}
+
+/// Mozilla's roots plus `extra` (DER certificates; ones rustls cannot parse are skipped).
+#[cfg(any(windows, test))]
+fn with_extra_roots(extra: &[Vec<u8>]) -> ureq::tls::RootCerts {
+    use ureq::tls::Certificate;
+    let mut certs: Vec<Certificate<'static>> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|c| Certificate::from_der(c.as_ref()).to_owned())
+        .collect();
+    certs.extend(extra.iter().map(|d| Certificate::from_der(d).to_owned()));
+    ureq::tls::RootCerts::new_with_certs(&certs)
+}
+
+/// The certificates in the current user's "Trusted Root Certification Authorities" store (which
+/// includes the machine's). Empty when the store cannot be opened.
+#[cfg(windows)]
+fn windows_roots() -> Vec<Vec<u8>> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CertCloseStore, CertEnumCertificatesInStore, CertOpenSystemStoreW, X509_ASN_ENCODING,
+    };
+    let name: Vec<u16> = "ROOT\0".encode_utf16().collect();
+    let mut out = Vec::new();
+    // SAFETY: the store handle is checked and closed; each context is only read before the next
+    // CertEnumCertificatesInStore call frees it, and the bytes are copied out.
+    unsafe {
+        let store = CertOpenSystemStoreW(0, name.as_ptr());
+        if store.is_null() {
+            return out;
+        }
+        let mut ctx = CertEnumCertificatesInStore(store, std::ptr::null());
+        while !ctx.is_null() {
+            let c = &*ctx;
+            if c.dwCertEncodingType & X509_ASN_ENCODING != 0 && !c.pbCertEncoded.is_null() && c.cbCertEncoded > 0 {
+                out.push(std::slice::from_raw_parts(c.pbCertEncoded, c.cbCertEncoded as usize).to_vec());
+            }
+            ctx = CertEnumCertificatesInStore(store, ctx);
+        }
+        CertCloseStore(store, 0);
+    }
+    out
 }
 
 /// ring (not aws-lc-rs): builds for Android without cmake / NASM.
@@ -508,6 +565,71 @@ pub fn timestamp_ms() -> String {
 
 #[cfg(test)]
 mod tests {
+    /// An HTTPS-intercepting program (a GitHub accelerator) answers with a certificate from its own
+    /// root: refused with Mozilla's roots alone (UnknownIssuer), accepted once that root is added
+    /// (on Windows it comes from the system store), and Mozilla's roots are all still there.
+    #[test]
+    fn extra_roots_trust_an_intercepting_proxy() {
+        use std::io::{Read, Write};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls");
+        let ca = std::fs::read(dir.join("ca.der")).unwrap();
+        let leaf = rustls::pki_types::CertificateDer::from(std::fs::read(dir.join("leaf.der")).unwrap());
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(std::fs::read(dir.join("leaf.key.der")).unwrap().into());
+        let config = std::sync::Arc::new(
+            rustls::ServerConfig::builder_with_provider(super::crypto_provider())
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![leaf], key)
+                .unwrap(),
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for tcp in listener.incoming().take(2).flatten() {
+                let conn = rustls::ServerConnection::new(config.clone()).unwrap();
+                let mut tls = rustls::StreamOwned::new(conn, tcp);
+                let mut req = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf) {
+                        Ok(n) if n > 0 => req.extend_from_slice(&buf[..n]),
+                        _ => break, // the refused handshake ends here
+                    }
+                }
+                let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                let _ = tls.flush();
+            }
+        });
+        let get = |roots: ureq::tls::RootCerts| {
+            let tls = ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(super::crypto_provider())
+                .root_certs(roots)
+                .build();
+            let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).proxy(None).build().into();
+            agent.get(&format!("https://localhost:{port}/")).call().map(|r| r.status().as_u16())
+        };
+        let refused = get(ureq::tls::RootCerts::WebPki).unwrap_err().to_string();
+        assert!(refused.contains("UnknownIssuer"), "{refused}");
+        assert_eq!(get(super::with_extra_roots(std::slice::from_ref(&ca))).unwrap(), 200);
+
+        match super::with_extra_roots(&[ca]) {
+            ureq::tls::RootCerts::Specific(c) => assert_eq!(c.len(), webpki_root_certs::TLS_SERVER_ROOT_CERTS.len() + 1),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// On Windows the system's roots are read (every Windows has some) and used by default.
+    #[cfg(windows)]
+    #[test]
+    fn windows_roots_are_added_by_default() {
+        assert!(!super::windows_roots().is_empty());
+        match super::default_roots() {
+            ureq::tls::RootCerts::Specific(c) => assert!(c.len() > webpki_root_certs::TLS_SERVER_ROOT_CERTS.len()),
+            other => panic!("{other:?}"),
+        }
+    }
+
     use super::*;
 
     /// One shared session; cookies survive
