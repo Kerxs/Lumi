@@ -53,7 +53,7 @@ cd D:\Claude\xxtplus\android
 
 **原生库构建目录**：NDK 的链接器打不开含中文的路径（项目文件夹名是中文），`cargoBuild` 把 cargo 的输出放在 `%USERPROFILE%\.cache\xxtplus-cargo-android`（环境变量 `XXTPLUS_CARGO_ANDROID_DIR` 可改）。CI 用 `-Pxxtplus.ocrModel=<路径>` 指定验证码模型（从 ddddocr 1.6.1 的安装包里取，不安装）。
 
-版本号与电脑版同步：`versionName` 与 `rust/Cargo.toml` 的 workspace 版本一致，`versionCode` = 主×10000 + 次×100 + 修订（1.3.6 → 10306）。
+版本号与电脑版同步：`versionName` 与 `rust/Cargo.toml` 的 workspace 版本一致，`versionCode` = 100000 + 主×10000 + 次×100 + 修订（1.0.0 → 110000；改名前的旧版是 主×10000 + 次×100 + 修订，1.3.7 → 10307，新的必须比它大才能覆盖安装）。
 
 ## 旧代码
 

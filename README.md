@@ -32,17 +32,17 @@
   <a href="https://kerxs.github.io/Lumi/media/intro.mp4"><img src="docs/media/video-poster.png" alt="观看介绍视频（1 分钟）" width="900"></a>
 </p>
 
-### 1.3.6 新在哪里
+### 1.0.0 新在哪里
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>整个应用用 Rust 重写</b><br>电脑版界面、任务进程、安装程序和手机版任务核心都换成了 Rust。任务处理规则和 1.3.5 逐条一致。</td>
-    <td width="33%" valign="top"><b>下载体积大幅缩小</b><br>安装程序 73.0 → 12.3 MB，免安装 zip 85.5 → 13.4 MB，手机 APK 47.9 → 14.6 MB，功能一样不少。</td>
-    <td width="33%" valign="top"><b>手机版正式发布</b><br>Windows 和 Android 用同一套任务核心，验证码用同一个模型识别；手机也能用局域网里的模型。</td>
+    <td width="33%" valign="top"><b>新名字：Lumi 课光</b><br>原创的黑底白色四芒星图标，界面改为黑白配色，彩色只用来表示状态。项目搬到新仓库，版本号从 1.0.0 重新开始。</td>
+    <td width="33%" valign="top"><b>星芒点亮</b><br>新的启动动画：光点展开成四芒星，再飞到标题位置，比以前更短。</td>
+    <td width="33%" valign="top"><b>更稳</b><br>断网恢复、手机切换 Wi-Fi 和流量后不再丢失登录状态。安装程序 12.1 MB、免安装 zip 13.2 MB、手机 APK 14.2 MB。</td>
   </tr>
 </table>
 
-已经装了 1.3.5：应用内更新会直接装上 1.3.6，账号和设置都保留；手机 APK 可以直接覆盖安装。
+已经装了旧版本（1.3.7 及以前）：应用内更新会直接装上 1.0.0，安装位置和数据自动改成新名字，账号和设置都保留；手机 APK 可以直接覆盖安装。
 
 ## 功能
 
