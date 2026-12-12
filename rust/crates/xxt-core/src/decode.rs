@@ -235,6 +235,12 @@ pub fn process_attachment_cards(cards: Vec<Value>) -> Vec<Obj> {
             continue;
         }
         if card.get("job").is_none_or(Value::is_null) {
+            // some courses' homework cards have no `job` (the id is in property._jobid); dropping
+            // them left the homework undone while the chapter showed finished (upstream #657)
+            if get_str(&card, "type").eq_ignore_ascii_case("workid") {
+                out.push(process_work_task(&card));
+                continue;
+            }
             if let Some(r) = process_read_task(&card) {
                 out.push(r);
             }
@@ -551,7 +557,16 @@ fn process_work_task(card: &Obj) -> Obj {
     let mut o = Obj::new();
     o.insert("type".into(), json!("workid"));
     o.insert("name".into(), json!(card_title(card)));
-    o.insert("jobid".into(), get_or(card, "jobid", json!("")));
+    // usually card.jobid; cards without `job` keep it in property._jobid ("work-<id>") or workid
+    let p = prop(card);
+    let jobid = [card.get("jobid"), p.get("_jobid"), p.get("workid")]
+        .into_iter()
+        .flatten()
+        .filter(|v| !v.is_null())
+        .map(py_str)
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
+    o.insert("jobid".into(), json!(jobid));
     o.insert("otherinfo".into(), get_or(card, "otherInfo", json!("")));
     for k in ["mid", "enc", "aid"] {
         o.insert(k.into(), get_or(card, k, json!("")));
@@ -811,6 +826,32 @@ mod tests {
         assert_eq!(file_label(&c("讲义.PDF", "")), "PDF");
         assert_eq!(file_label(&c("教案.docx", "")), "Word 文档");
         assert_eq!(file_label(&c("听力.mp3", "")), "MP3 音频");
+    }
+
+    #[test]
+    fn homework_cards_without_job_are_kept() {
+        // upstream #657: the homework id only in property._jobid, no `job` field
+        let jobs = process_attachment_cards(vec![json!({
+            "type": "workid", "otherInfo": "nodeId_1-cpi_2&x=1", "enc": "e", "aid": 3,
+            "property": {"_jobid": "work-12345", "workid": "12345", "title": "第一章测验"}
+        })]);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            (jobs[0]["type"].as_str(), jobs[0]["jobid"].as_str()),
+            (Some("workid"), Some("work-12345"))
+        );
+        // only workid in the property
+        let jobs = process_attachment_cards(vec![json!({"type": "workid", "property": {"workid": 77}})]);
+        assert_eq!(jobs[0]["jobid"], "77");
+        // the usual card is unchanged; a passed one is still skipped
+        let jobs = process_attachment_cards(vec![
+            json!({"type": "workid", "job": true, "jobid": "work-1", "property": {"_jobid": "work-9"}}),
+            json!({"type": "workid", "isPassed": true, "property": {"_jobid": "work-2"}}),
+        ]);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0]["jobid"], "work-1");
+        // other cards without `job` are still not tasks
+        assert!(process_attachment_cards(vec![json!({"type": "insertbbs", "property": {}})]).is_empty());
     }
 
     #[test]

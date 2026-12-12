@@ -93,6 +93,18 @@ pub struct Completion {
     pub raw: Value,
 }
 
+impl Completion {
+    /// The answer text: the reply itself, or — reasoning models that leave it empty and put the
+    /// answer in reasoning_content (upstream #643) — the reasoning.
+    pub fn answer_text(&self) -> &str {
+        if self.content.trim().is_empty() {
+            &self.reasoning
+        } else {
+            &self.content
+        }
+    }
+}
+
 impl ChatClient {
     /// Like `_make_client`: a model server on this machine needs no key and is reached directly.
     pub fn new(endpoint: &str, key: &str, proxy: &str, timeout: f64) -> Result<Self, AiError> {

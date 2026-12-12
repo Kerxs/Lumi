@@ -144,7 +144,9 @@ fn login_at_start(cx: &Chaoxing, use_cookies: bool) -> Result<()> {
 }
 
 /// The courses to study. No course ids configured: list them and ask the window.
-pub fn filter_courses(all: &[Obj], wanted: &[String]) -> Vec<Obj> {
+/// Nothing chosen: every course. Courses chosen but none of them in the account: an error, never
+/// all of them instead (upstream #642: a wrong list must not widen what is studied).
+pub fn filter_courses(all: &[Obj], wanted: &[String]) -> std::result::Result<Vec<Obj>, String> {
     let mut wanted: Vec<String> = wanted.to_vec();
     if wanted.is_empty() {
         let courses: Vec<Value> = all
@@ -163,10 +165,24 @@ pub fn filter_courses(all: &[Obj], wanted: &[String]) -> Vec<Obj> {
             picked.push(c.clone());
         }
     }
-    if picked.is_empty() {
-        picked = all.to_vec();
+    if wanted.is_empty() {
+        return Ok(all.to_vec());
     }
-    picked
+    let missing: Vec<&str> = wanted
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !all.iter().any(|c| get_str(c, "courseId") == *w))
+        .collect();
+    if picked.is_empty() {
+        return Err(format!(
+            "选择的课程（课程 ID：{}）都不在当前账号的课程列表里，本次没有开始运行。请重新识别课程后再选择",
+            missing.join("、")
+        ));
+    }
+    if !missing.is_empty() {
+        warn!("这些课程不在当前账号的课程列表里，已跳过（课程 ID：{}）", missing.join("、"));
+    }
+    Ok(picked)
 }
 
 fn build_chaoxing(common: &Common, ini: &Ini) -> std::result::Result<Chaoxing, Outcome> {
@@ -247,7 +263,7 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
     login_at_start(&cx, common.use_cookies).map_err(RunEnd::from)?;
     let all = net::retry("读取课程列表", 5, || cx.get_course_list()).map_err(RunEnd::from)?;
     crate::rules::mark_healthy();
-    let courses = filter_courses(&all, &common.course_list);
+    let courses = filter_courses(&all, &common.course_list).map_err(RunEnd::Stopped)?;
     info!("课程列表过滤完毕, 当前课程任务数量: {}", courses.len());
 
     let tasks = chapter_tasks(&cx, &courses).map_err(RunEnd::from)?;
@@ -552,12 +568,23 @@ password = 123
     }
 
     #[test]
-    fn filter_keeps_classes_and_falls_back_to_all() {
+    fn filter_keeps_classes_and_never_widens_to_all() {
         let all = vec![course("1", "a"), course("1", "b"), course("2", "c"), course("1", "a")];
-        let picked = filter_courses(&all, &["1".into()]);
+        let picked = filter_courses(&all, &["1".into()]).unwrap();
         assert_eq!(picked.len(), 2);
-        let none = filter_courses(&all, &["9".into()]);
-        assert_eq!(none.len(), 4);
+        // upstream #642: nothing matched (a course name, a course no longer there) is an error
+        let none = filter_courses(&all, &["9".into(), "高等数学".into()]).unwrap_err();
+        assert!(none.contains("9、高等数学") && none.contains("没有开始运行"), "{none}");
+        // some matched: those, the rest skipped
+        let some = filter_courses(&all, &["2".into(), "9".into()]).unwrap();
+        assert_eq!(some.iter().map(|c| get_str(c, "clazzId")).collect::<Vec<_>>(), ["c"]);
+    }
+
+    #[test]
+    fn nothing_chosen_means_every_course() {
+        // no answer to the course question (nothing installed: the default, "")
+        let all = vec![course("1", "a"), course("2", "c")];
+        assert_eq!(filter_courses(&all, &[]).unwrap().len(), 2);
     }
 
     #[test]

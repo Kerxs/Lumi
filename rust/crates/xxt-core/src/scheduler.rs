@@ -276,14 +276,21 @@ pub fn process_chapter(cx: &Chaoxing, s: &RunSettings, course: &Obj, point: &mut
     pause::wait_if_paused();
     let title = get_str(point, "title");
     info!("当前章节: {}", title);
-    if get_bool(point, "has_finished") {
-        info!("章节：{} 已完成所有任务点", title);
-        return Ok(ChapterResult::Success);
-    }
     crate::chaoxing::RateLimiter::new(0.0).limit(true, 0.0, 0.2);
     let (mut jobs, info) = cx.get_job_list(course, point)?;
     if get_bool(&info, "notOpen") {
         return Ok(ChapterResult::NotOpen);
+    }
+    if get_bool(point, "has_finished") {
+        // "finished" in the chapter list does not mean its homework was handed in (upstream
+        // #657): homework still open there is done; videos and other points left in a finished
+        // chapter are optional, so they are not watched or reported
+        jobs.retain(|j| get_str(j, "type") == "workid");
+        if jobs.is_empty() {
+            info!("章节：{} 已完成所有任务点", title);
+            return Ok(ChapterResult::Success);
+        }
+        info!("章节：{} 显示已完成，但还有 {} 个作业没有提交", title, jobs.len());
     }
     if !s.parallel_media {
         jobs.sort_by_key(is_media);

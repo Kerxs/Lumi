@@ -971,7 +971,7 @@ impl Ai {
             self.wait_interval(st);
             client
                 .chat(&model, json!([{"role": "user", "content": content}]), None)
-                .map(|c| c.content)
+                .map(|c| c.answer_text().to_string())
                 .map_err(|e| e.to_string())
         };
         let (converted, done) = images::with_transcriptions(text, &mut ask);
@@ -1043,7 +1043,7 @@ impl Ai {
         if image_count > 0 {
             info!("已把 {} 张题目图片发给 {} 看图作答", image_count, p.model);
         }
-        let parsed = serde_json::from_str::<Value>(&unwrap_md_json(&completion.content))
+        let parsed = serde_json::from_str::<Value>(&unwrap_md_json(completion.answer_text()))
             .ok()
             .and_then(|v| v.get("Answer").and_then(Value::as_array).map(|a| join_answers(a)));
         match parsed {
@@ -1092,7 +1092,7 @@ impl Ai {
                 self.extra(p),
             )
             .map_err(AiFail::Api)?;
-        let data: Value = serde_json::from_str(&unwrap_md_json(&c.content)).map_err(|_| AiFail::Unreadable)?;
+        let data: Value = serde_json::from_str(&unwrap_md_json(c.answer_text())).map_err(|_| AiFail::Unreadable)?;
         let mut out = HashMap::new();
         let Some(obj) = data.as_object() else { return Ok(out) };
         for n in 1..=batch.len() {
@@ -1948,7 +1948,12 @@ mod tests {
                     l.len()
                 };
                 let reply = &replies[n.min(replies.len()) - 1];
-                let out = json!({"choices": [{"message": {"role": "assistant", "content": reply}}]}).to_string();
+                // "reasoning:<text>": an empty reply with the text in reasoning_content
+                let message = match reply.strip_prefix("reasoning:") {
+                    Some(r) => json!({"role": "assistant", "content": "", "reasoning_content": r}),
+                    None => json!({"role": "assistant", "content": reply}),
+                };
+                let out = json!({"choices": [{"message": message}]}).to_string();
                 let mut s = r.into_inner();
                 let _ = write!(
                     s,
@@ -2086,6 +2091,34 @@ mod tests {
         let sent = m.sent.lock();
         assert_eq!(sent.len(), 2); // one each: no batch of one
         assert!(sent.iter().all(|m| !user_text(m).contains("【第")));
+    }
+
+    /// Upstream #643: reasoning models may leave the reply empty and put the answer in
+    /// reasoning_content; it is read from there, one by one and in a batch.
+    #[test]
+    fn answers_only_in_reasoning_content_are_read() {
+        let m = fake_model(&[r#"reasoning:{"Answer":["甲"]}"#]);
+        let ai = cost_ai(&m, 1);
+        assert_eq!(ai.query(&q(1), &[]).as_deref(), Some("甲"));
+        assert_eq!(m.sent.lock().len(), 1, "read the first time, nothing asked again");
+
+        let m = fake_model(&["reasoning:```json\n{\"1\":[\"甲\"],\"2\":[\"乙\"]}\n```"]);
+        let ai = cost_ai(&m, 5);
+        let got = ai.query_many(&[q(1), q(2)], 0.0, &[]);
+        assert_eq!(got, [Some("甲".to_string()), Some("乙".to_string())]);
+        assert_eq!(m.sent.lock().len(), 1, "one batch request, nothing asked again");
+    }
+
+    #[test]
+    fn answer_text_prefers_the_reply() {
+        let c = |content: &str, reasoning: &str| crate::aichat::Completion {
+            content: content.into(),
+            reasoning: reasoning.into(),
+            raw: Value::Null,
+        };
+        assert_eq!(c("A", "想了想").answer_text(), "A");
+        assert_eq!(c("  \n", "B").answer_text(), "B");
+        assert_eq!(c("", "").answer_text(), "");
     }
 
     #[test]

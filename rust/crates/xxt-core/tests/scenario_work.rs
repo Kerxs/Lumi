@@ -126,6 +126,44 @@ fn answers_from_the_bank_are_submitted() {
     assert_eq!(m.to("/adapter").len(), 2, "one query per question");
 }
 
+/// Upstream #657: chapter 1.2 shows finished in the chapter list, but its homework card (no `job`
+/// field, the id only in property._jobid) was never handed in. It is done now; the video left in
+/// that finished chapter is optional and is not watched.
+#[test]
+fn homework_left_in_a_finished_chapter_is_done() {
+    let _g = SERIAL.lock();
+    let page = |m: &Mock| {
+        let done = !m.to("/work/addStudentWorkNew").is_empty();
+        (200, if done { graded("1") } else { PAGE.to_string() })
+    };
+    let work = work_chapter(page, ok_submit);
+    let hook = move |m: &Mock, r: &Req| {
+        if let Some((k, num)) = scene::cards_of(r) {
+            return match (k, num) {
+                ("11", "0") => Some((200, HTML, mock::card_page("11", json!([])))),
+                ("12", "0") => {
+                    let homework = json!({"type": "workid", "enc": "e", "otherInfo": "nodeId_12-cpi_300&x=1",
+                                          "property": {"title": "第一章作业", "_jobid": "work-555", "workid": "555"}});
+                    let video = mock::video_card("j9", "o9", "选看视频.mp4", false, 0);
+                    Some((200, HTML, mock::card_page("12", json!([homework, video]))))
+                }
+                _ => None,
+            };
+        }
+        work(m, r)
+    };
+    let (m, out) = scene::run(fast(), "", TIKU, hook);
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(out.has("章节：1.2 已学完 显示已完成，但还有 1 个作业没有提交"), "{log}");
+    assert!(out.has("提交答题成功 -> 提交成功"), "{log}");
+    let sub = m.to("/work/addStudentWorkNew");
+    assert_eq!(sub.len(), 1, "{log}");
+    assert_eq!(sub[0].form("workId"), "555");
+    assert!(m.to("/ananas/status/o9").is_empty(), "the optional video is not watched: {log}");
+    assert!(!out.has("选看视频"), "{log}");
+}
+
 /// Half found (below cover_rate): saved, not submitted; unfound answers left empty.
 #[test]
 fn low_coverage_is_only_saved() {

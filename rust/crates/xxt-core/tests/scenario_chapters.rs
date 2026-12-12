@@ -12,6 +12,22 @@ fn fast() -> serde_json::Value {
     json!({"chapter.max_tries": 2, "captcha.cooldown": 0, "video.confirm_checks": [0.0, 0.0, 0.0]})
 }
 
+/// Upstream #642: the chosen courses are not in the account (a course name typed instead of the
+/// id): the run stops (exit 2) and says so, instead of studying every course.
+#[test]
+fn chosen_courses_missing_from_the_account_stop_the_run() {
+    let _g = SERIAL.lock();
+    let (m, out) = scene::run(fast(), "course_list = 高等数学", "", |_, _| None);
+    let log = out.log_text();
+    assert_eq!(out.code, 2, "{log}");
+    assert!(
+        out.has("选择的课程（课程 ID：高等数学）都不在当前账号的课程列表里，本次没有开始运行"),
+        "{log}"
+    );
+    assert!(m.to("/mycourse/studentcourse").is_empty(), "no chapter list read: {log}");
+    assert!(m.to("/knowledge/cards").is_empty(), "{log}");
+}
+
 /// A chapter whose task list keeps failing: max_tries, relogin, max_tries again, then the whole
 /// run stops (exit 2) with which chapter and the last error.
 #[test]
