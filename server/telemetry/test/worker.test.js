@@ -107,7 +107,7 @@ test("the dashboard data needs the admin password", async () => {
   assert.equal(data.totals.find((r) => r.key === "video.ok").value, 4);
   assert.deepEqual(data.versions, [{ name: "1.0.0", installs: 1 }]);
   const csv = await (await get(e, "/api/export.csv", "a-long-admin-password")).text();
-  assert.match(csv, /^day,app,os,key,kind,value\n/);
+  assert.match(csv, /^day,product,app,os,key,kind,value\n/);
 });
 
 test("no password configured means the data stays closed", async () => {
@@ -171,4 +171,36 @@ test("key groups match the app's", async () => {
   const groups = (text) => (text.match(/\^\((runs\|[a-z|]+)\)/) || [])[1]?.split("|").sort();
   assert.ok(groups(rust)?.length > 10);
   assert.deepEqual(groups(js), groups(rust));
+});
+
+test("Lumi and the old app are counted apart, by User-Agent", async () => {
+  const e = env();
+  const lumi = { "user-agent": "Lumi" }, old = { "user-agent": "XueXiTong-Plus" };
+  // same day, version and system: still two products (the old app reports a 1.3.x, but the agent decides)
+  assert.equal((await post(e, report(), lumi)).status, 200);
+  assert.equal((await post(e, report({ id: "e".repeat(32) }), old)).status, 200);
+  assert.equal((await post(e, report({ id: "d".repeat(32), app: "1.3.5", kind: "crash", counts: { "worker.crash": 1 },
+    crash: { type: "KeyError", message: "x", frames: ["src/run.rs:9"] } }), old)).status, 200);
+  const T = "a-long-admin-password";
+  const sum = async (q) => (await get(e, "/api/summary" + q, T)).json();
+  const count = (d, key) => d.totals.filter((r) => r.key === key && r.kind === "count").reduce((a, r) => a + r.value, 0);
+
+  const l = await sum("?product=lumi"), x = await sum("?product=xxtplus"), all = await sum("");
+  assert.equal(l.active, 1); assert.equal(x.active, 2); assert.equal(all.active, 3);
+  assert.equal(count(l, "video.ok"), 4); assert.equal(count(x, "video.ok"), 4); assert.equal(count(all, "video.ok"), 8);
+  assert.equal(l.crashes.length, 0); assert.equal(x.crashes.length, 1);
+  assert.deepEqual(l.versions.map((v) => v.name), ["1.0.0"]);
+  assert.ok(all.options.some((o) => o.product === "xxtplus" && o.app === "1.3.5"));
+  // an unknown product value is ignored: both
+  assert.equal((await sum("?product=" + encodeURIComponent("evil'--"))).active, 3);
+  const csv = await (await get(e, "/api/export.csv?product=lumi", T)).text();
+  assert.ok(csv.split("\n").slice(1).every((line) => line.split(",")[1] === "lumi"));
+});
+
+test("without a User-Agent the version decides the product", async () => {
+  const e = env();
+  await post(e, report({ app: "1.0.1" }));
+  await post(e, report({ id: "e".repeat(32), app: "1.3.7" }));
+  const rows = e.DB.raw.prepare("SELECT app, product FROM installs ORDER BY app").all().map((r) => `${r.app}=${r.product}`);
+  assert.deepEqual(rows, ["1.0.1=lumi", "1.3.7=xxtplus"]);
 });

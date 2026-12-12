@@ -1,11 +1,15 @@
 -- Lumi 课光 匿名统计：Cloudflare D1 (SQLite)。
 -- 没有任何一列保存 IP、账号、课程或题目。install 是客户端随机生成的编号。
 
+-- product：lumi（Lumi 课光）或 xxtplus（改名前的旧版），由上报的 User-Agent 决定（worker.js 的 productOf）。
+-- 已有的库加这一列见 migrations/0001_product.sql（自建服务器启动时自动执行）。
+
 -- 每天每个安装一行：活跃安装数、版本和系统分布。
 CREATE TABLE IF NOT EXISTS installs (
   day     TEXT NOT NULL,
   install TEXT NOT NULL,
   app     TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT 'xxtplus',
   os      TEXT NOT NULL,
   reports INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, install)
@@ -17,12 +21,13 @@ CREATE TABLE IF NOT EXISTS installs (
 --   kind = gsum / gn / gmax   数值类（内存、启动时间）的合计、份数和最大值
 CREATE TABLE IF NOT EXISTS metrics (
   day   TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT 'xxtplus',
   app   TEXT NOT NULL,
   os    TEXT NOT NULL,
   key   TEXT NOT NULL,
   kind  TEXT NOT NULL,
   value REAL NOT NULL DEFAULT 0,
-  PRIMARY KEY (day, app, os, key, kind)
+  PRIMARY KEY (day, product, app, os, key, kind)
 );
 CREATE INDEX IF NOT EXISTS metrics_day ON metrics (day);
 
@@ -33,6 +38,7 @@ CREATE TABLE IF NOT EXISTS crashes (
   app     TEXT NOT NULL,
   os      TEXT NOT NULL,
   proc    TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT 'xxtplus',
   type    TEXT NOT NULL,
   message TEXT NOT NULL,
   frames  TEXT NOT NULL

@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 统计后台（只改服务器）：Lumi 和改名前的旧版混在一起统计，Lumi 的数字被旧版的上百个安装盖住了。现在每条上报按 User-Agent（`Lumi` / `XueXiTong-Plus`）记到 `product` 列，后台顶部可以选看哪一个，默认 Lumi；接口和 CSV 带 `product=lumi|xxtplus` 参数。已有数据由 `migrations/0001_product.sql` 按版本号归类，自建服务器启动时自动执行。应用不用改，也不用发版。测试：`Lumi and the old app are counted apart, by User-Agent`、`without a User-Agent the version decides the product`、`a database from before the product column is migrated once, without losing anything`。
+
 ## 1.0.1（2026-12-11）
 
 - 依赖（维护）：`owned_ttf_parser` 0.25.1 已被撤回（cargo deny 报错），升到 0.25.3；它与 Linux 窗口库用的 `ab_glyph` 0.2.32 不兼容（编译错误 E0616），`ab_glyph` 同时升到 0.2.33。

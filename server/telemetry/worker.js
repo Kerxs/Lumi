@@ -6,6 +6,9 @@
 //   GET  /api/export.csv   导出聚合数据。       同上
 //   每天定时：删除超过 RETENTION_DAYS（默认 90）天的数据。
 //
+// 两个产品分开统计（product 列）：Lumi 课光（User-Agent: Lumi）和改名前的旧版“学习通 PLUS”
+// （User-Agent: XueXiTong-Plus）。User-Agent 只用来判断是哪一个，不保存。
+//
 // 不读取也不保存请求的 IP 地址；报文里出现白名单以外的字段或名字，整条丢弃。
 
 const MAX_BODY = 16000;
@@ -18,6 +21,16 @@ const FRAME = /^[A-Za-z0-9_./]{1,80}(:[A-Za-z0-9_<>]{1,60})?:\d{1,6}$/;
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
+
+export const PRODUCTS = ["lumi", "xxtplus"];
+
+/** Which app sent the report: by its User-Agent, else (a client without one) by its version. */
+export function productOf(request, app) {
+  const agent = request.headers.get("user-agent") || "";
+  if (/^Lumi\b/.test(agent)) return "lumi";
+  if (/XueXiTong/i.test(agent)) return "xxtplus";
+  return /^1\.[0-2]\./.test(app) ? "lumi" : "xxtplus";   // Lumi started at 1.0.0, the old app ended at 1.3.x
+}
 
 function today(offsetDays = 0) {
   return new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
@@ -70,6 +83,7 @@ async function receive(request, env) {
   try { report = clean(JSON.parse(text)); } catch { report = null; }
   if (!report) return json({ error: "invalid report" }, 400);
 
+  const product = productOf(request, report.app);
   const day = today();                       // the server's date: a client clock cannot move a report
   const hour = new Date().toISOString().slice(0, 13);
   const rate = await env.DB.prepare(
@@ -78,13 +92,13 @@ async function receive(request, env) {
   if (rate && rate.n > REPORTS_PER_HOUR) return json({ error: "too many reports" }, 429);
 
   const add = (key, kind, value, max = false) => env.DB.prepare(
-    "INSERT INTO metrics (day, app, os, key, kind, value) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (day, app, os, key, kind) DO UPDATE SET value = "
+    "INSERT INTO metrics (day, product, app, os, key, kind, value) VALUES (?1, ?7, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (day, product, app, os, key, kind) DO UPDATE SET value = "
       + (max ? "MAX(value, excluded.value)" : "value + excluded.value"),
-  ).bind(day, report.app, report.os, key, kind, value);
+  ).bind(day, report.app, report.os, key, kind, value, product);
 
   const statements = [env.DB.prepare(
-    "INSERT INTO installs (day, install, app, os, reports) VALUES (?1, ?2, ?3, ?4, 1) ON CONFLICT (day, install) DO UPDATE SET reports = reports + 1, app = excluded.app, os = excluded.os",
-  ).bind(day, report.id, report.app, report.os)];
+    "INSERT INTO installs (day, install, app, os, product, reports) VALUES (?1, ?2, ?3, ?4, ?5, 1) ON CONFLICT (day, install) DO UPDATE SET reports = reports + 1, app = excluded.app, os = excluded.os, product = excluded.product",
+  ).bind(day, report.id, report.app, report.os, product)];
   for (const [key, value] of Object.entries(report.counts)) statements.push(add(key, "count", value));
   for (const [key, [ms, n]] of Object.entries(report.timings)) statements.push(add(key, "ms", ms), add(key, "n", n));
   for (const [key, value] of Object.entries(report.gauges)) {
@@ -92,8 +106,8 @@ async function receive(request, env) {
   }
   if (report.crash) {
     statements.push(env.DB.prepare(
-      "INSERT INTO crashes (day, app, os, proc, type, message, frames) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    ).bind(day, report.app, report.os, report.proc, report.crash.type, report.crash.message, JSON.stringify(report.crash.frames)));
+      "INSERT INTO crashes (day, app, os, proc, type, message, frames, product) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    ).bind(day, report.app, report.os, report.proc, report.crash.type, report.crash.message, JSON.stringify(report.crash.frames), product));
   }
   await env.DB.batch(statements);
   return json({ ok: true });
@@ -129,6 +143,8 @@ function filters(url) {
   const from = date(url.searchParams.get("from"), today(-29));
   const to = date(url.searchParams.get("to"), today());
   const where = ["day >= ?1", "day <= ?2"], args = [from, to];
+  const product = url.searchParams.get("product");
+  if (PRODUCTS.includes(product)) { args.push(product); where.push(`product = ?${args.length}`); }   // anything else: both
   for (const name of ["app", "os"]) {
     const value = url.searchParams.get(name);
     if (value) { args.push(value); where.push(`${name} = ?${args.length}`); }
@@ -146,7 +162,7 @@ async function summary(url, env) {
     all(`SELECT app AS name, COUNT(DISTINCT install) AS installs FROM installs WHERE ${f.where} GROUP BY app ORDER BY installs DESC`),
     all(`SELECT os AS name, COUNT(DISTINCT install) AS installs FROM installs WHERE ${f.where} GROUP BY os ORDER BY installs DESC`),
     all(`SELECT type, frames, MAX(message) AS message, COUNT(*) AS n, MAX(day) AS last, MAX(app) AS app FROM crashes WHERE ${f.where} GROUP BY type, frames ORDER BY n DESC LIMIT 30`),
-    env.DB.prepare("SELECT DISTINCT app, os FROM installs ORDER BY app DESC").all().then((r) => r.results),
+    env.DB.prepare("SELECT DISTINCT product, app, os FROM installs ORDER BY app DESC").all().then((r) => r.results),
   ]);
   const active = await env.DB.prepare(`SELECT COUNT(DISTINCT install) AS n FROM installs WHERE ${f.where}`).bind(...f.args).first();
   return json({ from: f.from, to: f.to, active: active?.n ?? 0, totals, daily, installs, versions, systems, crashes, options });
@@ -155,9 +171,9 @@ async function summary(url, env) {
 async function exportCsv(url, env) {
   const f = filters(url);
   const rows = (await env.DB.prepare(
-    `SELECT day, app, os, key, kind, value FROM metrics WHERE ${f.where} ORDER BY day, app, os, key, kind`,
+    `SELECT day, product, app, os, key, kind, value FROM metrics WHERE ${f.where} ORDER BY day, product, app, os, key, kind`,
   ).bind(...f.args).all()).results;
-  const csv = ["day,app,os,key,kind,value", ...rows.map((r) => [r.day, r.app, r.os, r.key, r.kind, r.value].join(","))].join("\n");
+  const csv = ["day,product,app,os,key,kind,value", ...rows.map((r) => [r.day, r.product, r.app, r.os, r.key, r.kind, r.value].join(","))].join("\n");
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=xxtplus-telemetry.csv" } });
 }
 
@@ -220,7 +236,7 @@ svg{width:100%;height:120px;display:block}@media (max-width:720px){main{padding:
 <h1>Lumi 课光 · 匿名统计</h1><div class="sub">只有次数、耗时和大小；没有账号、课程、题目和 IP。数据保留 90 天。</div>
 <div class="bar" id="login"><label>管理密码<input id="token" type="password" autocomplete="off"></label><button id="enter">进入</button><span class="err" id="loginErr"></span></div>
 <div id="app" class="hide">
-<div class="bar"><label>开始<input id="from" type="date"></label><label>结束<input id="to" type="date"></label>
+<div class="bar"><label>产品<select id="prodSel"><option value="lumi">Lumi 课光</option><option value="xxtplus">学习通 PLUS（旧版）</option><option value="">全部</option></select></label><label>开始<input id="from" type="date"></label><label>结束<input id="to" type="date"></label>
 <label>版本<select id="appSel"><option value="">全部</option></select></label><label>平台<select id="osSel"><option value="">全部</option></select></label>
 <button id="load">查询</button><button class="ghost" id="csv">导出 CSV</button><button class="ghost" id="out">退出</button><span class="err" id="err"></span></div>
 <div class="grid" id="tiles"></div>
@@ -232,7 +248,7 @@ svg{width:100%;height:120px;display:block}@media (max-width:720px){main{padding:
 </div></main><script>
 const $=(id)=>document.getElementById(id);const esc=(s)=>String(s??"").replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let token=sessionStorage.getItem("t")||"";const fmt=(n)=>Number(n||0).toLocaleString("zh-CN",{maximumFractionDigits:1});
-function query(){const p=new URLSearchParams();for(const [k,id] of [["from","from"],["to","to"],["app","appSel"],["os","osSel"]]){if($(id).value)p.set(k,$(id).value)}return p.toString()}
+function query(){const p=new URLSearchParams();for(const [k,id] of [["product","prodSel"],["from","from"],["to","to"],["app","appSel"],["os","osSel"]]){if($(id).value)p.set(k,$(id).value)}return p.toString()}
 const WRONG="密码不对。管理密码要和部署时设置的完全一样（至少 12 位）；忘了可以在 server/telemetry 里运行 npx wrangler secret put ADMIN_TOKEN 重新设置";
 async function api(path){const r=await fetch(path,{headers:{authorization:"Bearer u:"+encodeURIComponent(token)}});if(r.status===401)throw new Error(WRONG);if(!r.ok)throw new Error("读取失败（"+r.status+"）");return r}
 function row(cells){return "<tr>"+cells.map((c,i)=>i?'<td class="n">'+c+"</td>":"<td>"+c+"</td>").join("")+"</tr>"}
@@ -241,7 +257,7 @@ async function load(){$("err").textContent="";try{const d=await(await api("/api/
 function render(d){const t={};for(const r of d.totals){(t[r.key]??={})[r.kind]=r.value;if(r.kind==="gmax")t[r.key].top=r.top}
 const c=(k)=>t[k]?.count||0,avgMs=(k)=>t[k]?.n?t[k].ms/t[k].n:0,avgG=(k)=>t[k]?.gn?t[k].gsum/t[k].gn:0;
 if(!$("from").value){$("from").value=d.from;$("to").value=d.to}
-for(const [id,name] of [["appSel","app"],["osSel","os"]]){const cur=$(id).value;const vals=[...new Set(d.options.map((o)=>o[name]))];$(id).innerHTML='<option value="">全部</option>'+vals.map((v)=>"<option>"+esc(v)+"</option>").join("");$(id).value=cur}
+for(const [id,name] of [["appSel","app"],["osSel","os"]]){const cur=$(id).value;const p=$("prodSel").value;const vals=[...new Set(d.options.filter((o)=>!p||o.product===p).map((o)=>o[name]))];$(id).innerHTML='<option value="">全部</option>'+vals.map((v)=>"<option>"+esc(v)+"</option>").join("");$(id).value=cur}
 const pct=(a,b)=>b?Math.round(a*100/b)+"%":"—";
 $("tiles").innerHTML=[["活跃安装",fmt(d.active)],["运行次数",fmt(c("runs"))],["章节完成率",pct(c("chapters.done"),c("chapters.total"))],["遇到验证码",fmt(c("captcha.seen"))],["崩溃",fmt(c("app.crash")+c("worker.crash"))],["应用启动",fmt(c("app.start"))]].map(([k,v])=>'<div class="card tile"><span class="sub">'+k+"</span><b>"+v+"</b></div>").join("");
 const feats=[["视频","video.ok","video.fail","video.unconfirmed"],["章节检测","workid.ok","workid.fail"],["课件","document.ok","document.fail"],["直播","live.ok","live.fail"],["作业","homework.submitted","homework.failed","homework.saved"]];
@@ -257,6 +273,8 @@ $("chart").innerHTML=line(d.installs.map((x)=>x.installs),"var(--accent)")+line(
 $("chartNote").innerHTML=days.length<2?"不足两天的数据，暂时画不出趋势":'<span style="color:var(--accent)">■</span> 活跃安装　<span style="color:var(--ok)">■</span> 运行次数　'+esc(days[0])+" 至 "+esc(days[days.length-1])+"，最高 "+fmt(max)}
 function logout(){token="";sessionStorage.removeItem("t");$("app").classList.add("hide");$("login").classList.remove("hide")}
 async function enter(){token=$("token").value.trim();$("loginErr").textContent="";try{await api("/api/summary");sessionStorage.setItem("t",token);$("token").value="";$("login").classList.add("hide");$("app").classList.remove("hide");load()}catch(e){$("loginErr").textContent=e.message}}
+{const p=sessionStorage.getItem("p");if(p!==null&&[...$("prodSel").options].some((o)=>o.value===p))$("prodSel").value=p}
+$("prodSel").onchange=()=>{sessionStorage.setItem("p",$("prodSel").value);$("appSel").value="";load()};
 $("enter").onclick=enter;$("token").onkeydown=(e)=>{if(e.key==="Enter")enter()};$("load").onclick=load;$("out").onclick=logout;
 $("csv").onclick=async()=>{try{const b=await(await api("/api/export.csv?"+query())).blob();const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="xxtplus-telemetry.csv";a.click()}catch(e){$("err").textContent=e.message}};
 if(token){$("login").classList.add("hide");$("app").classList.remove("hide");load()}

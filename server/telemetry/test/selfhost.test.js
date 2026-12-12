@@ -52,3 +52,39 @@ test("an oversized request is refused before it fills memory", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a database from before the product column is migrated once, without losing anything", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { openD1 } = await import("../selfhost/d1.js");
+  const dir = mkdtempSync(join(tmpdir(), "xxtplus-selfhost-"));
+  const path = join(dir, "old.db");
+  try {
+    const old = new DatabaseSync(path);                     // the schema as it was before
+    old.exec(`CREATE TABLE installs (day TEXT NOT NULL, install TEXT NOT NULL, app TEXT NOT NULL, os TEXT NOT NULL, reports INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, install));
+      CREATE TABLE metrics (day TEXT NOT NULL, app TEXT NOT NULL, os TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, value REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, app, os, key, kind));
+      CREATE INDEX metrics_day ON metrics (day);
+      CREATE TABLE crashes (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, app TEXT NOT NULL, os TEXT NOT NULL, proc TEXT NOT NULL, type TEXT NOT NULL, message TEXT NOT NULL, frames TEXT NOT NULL);
+      CREATE TABLE rate (install TEXT NOT NULL, hour TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (install, hour));
+      INSERT INTO installs VALUES ('2026-12-01','a','1.0.1','Windows 11',2), ('2026-12-01','b','1.3.5','Windows 10',1), ('2026-12-01','c','unknown','Windows 10',1);
+      INSERT INTO metrics VALUES ('2026-12-01','1.0.1','Windows 11','runs','count',2), ('2026-12-01','1.3.5','Windows 10','runs','count',5), ('2026-12-01','1.3.5','Windows 10','task.video','ms',900);
+      INSERT INTO crashes (day, app, os, proc, type, message, frames) VALUES ('2026-12-01','1.3.5','Windows 10','worker','KeyError','x','[]');`);
+    old.close();
+
+    let db = openD1(path);
+    const q = (sql) => db.raw.prepare(sql).all();
+    assert.deepEqual(q("SELECT install, product FROM installs ORDER BY install").map((r) => r.install + r.product), ["alumi", "bxxtplus", "cxxtplus"]);
+    assert.deepEqual(q("SELECT app, key, kind, value, product FROM metrics ORDER BY app, key").map((r) => Object.values(r).join("|")),
+      ["1.0.1|runs|count|2|lumi", "1.3.5|runs|count|5|xxtplus", "1.3.5|task.video|ms|900|xxtplus"]);
+    assert.equal(q("SELECT product FROM crashes")[0].product, "xxtplus");
+    assert.ok(q("PRAGMA index_list(metrics)").some((i) => i.name === "metrics_day"));
+    db.raw.exec("INSERT INTO metrics (day, product, app, os, key, kind, value) VALUES ('2026-12-01','lumi','1.0.1','Windows 11','runs','count',1) ON CONFLICT (day, product, app, os, key, kind) DO UPDATE SET value = value + excluded.value");
+    db.close();
+
+    db = openD1(path);                                      // opened again: nothing is migrated twice
+    assert.equal(db.raw.prepare("SELECT value FROM metrics WHERE app = '1.0.1'").get().value, 3);
+    assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM metrics").get().n, 3);
+    db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

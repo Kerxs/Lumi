@@ -101,13 +101,26 @@ node test/dev-server.js 8787 --sample
 |---|---|
 | `POST /v1/report` | 上报。不需要密钥。只接受白名单里的数字，其余整条拒绝；每个安装每小时最多 30 条；单条不超过 16 KB |
 | `GET /` | 管理页面（页面本身不含数据） |
-| `GET /api/summary?from=&to=&app=&os=` | 汇总数据，需要 `Authorization: Bearer <管理密码>` |
+| `GET /api/summary?product=&from=&to=&app=&os=` | 汇总数据，需要 `Authorization: Bearer <管理密码>` |
 | `GET /api/export.csv?…` | 导出聚合数据，同上 |
+
+## 两个产品分开统计
+
+后台顶部的“产品”可以选 Lumi 课光、学习通 PLUS（改名前的旧版，1.3.x）或全部，默认 Lumi。
+
+- 每条上报按 User-Agent 归类，存在 `product` 列（`lumi` / `xxtplus`）：
+  - `Lumi` 归 Lumi，`XueXiTong-Plus` 归旧版；
+  - 没有 User-Agent 时按版本号判断，1.0–1.2 归 Lumi。
+  - User-Agent 本身不保存。
+- `/api/summary`、`/api/export.csv` 带 `product=lumi` 或 `product=xxtplus` 时只算这个产品，不带时两个都算。
+- 2026-12-12 之前建的库，要用 `migrations/0001_product.sql` 加上 `product` 列，原有数据按版本号归类：
+  - 自建服务器启动时自动执行，只执行一次，在一个事务里完成，失败不改数据。
+  - Cloudflare D1 要手动执行一次：`npx wrangler d1 execute <库名> --remote --file migrations/0001_product.sql`。
 
 ## 保存什么
 
 - `installs`：每天每个随机安装编号一行，带版本和系统。
-- `metrics`：按 天 / 版本 / 系统 / 项目 聚合的次数、耗时、大小。
+- `metrics`：按 天 / 产品 / 版本 / 系统 / 项目 聚合的次数、耗时、大小。
 - `crashes`：异常类型、脱敏后的消息、程序内的代码位置。
 - `rate`：限速用，只留两天。
 

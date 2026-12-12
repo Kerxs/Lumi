@@ -5,6 +5,27 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const SCHEMA = new URL("../schema.sql", import.meta.url);
+const MIGRATIONS = [
+  // [the column that shows it was applied, the file]
+  ["product", new URL("../migrations/0001_product.sql", import.meta.url)],
+];
+
+/** Bring a database made by an older schema.sql up to date: each step at most once, all or nothing. */
+function migrate(db) {
+  const columns = db.prepare("PRAGMA table_info(metrics)").all().map((c) => c.name);
+  if (!columns.length) return;                             // a new database: schema.sql makes it current
+  for (const [column, file] of MIGRATIONS) {
+    if (columns.includes(column)) continue;
+    db.exec("BEGIN");
+    try {
+      db.exec(readFileSync(file, "utf8"));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
 
 /** Open (and create when new) the database at `path` (":memory:" for tests). */
 export function openD1(path = ":memory:") {
@@ -13,6 +34,7 @@ export function openD1(path = ":memory:") {
     db.exec("PRAGMA journal_mode = WAL");     // readers do not wait for the writer
     db.exec("PRAGMA busy_timeout = 5000");
   }
+  migrate(db);
   db.exec(readFileSync(SCHEMA, "utf8"));       // every statement is CREATE … IF NOT EXISTS
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),

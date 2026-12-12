@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install / update the statistics server on a Linux server (run as root, from the folder that holds
-# worker.js, schema.sql, package.json and selfhost/):
+# worker.js, schema.sql, package.json, migrations/ and selfhost/):
 #
 #   bash selfhost/install.sh <public IP or domain> [port]
 #
@@ -42,9 +42,10 @@ echo "node: $(/opt/node/bin/node -v)"
 
 # ---- user and folders
 id xxtplus >/dev/null 2>&1 || useradd --system --no-create-home --shell /sbin/nologin xxtplus
-mkdir -p "$APP/selfhost" "$DATA" "$CONF"
+mkdir -p "$APP/selfhost" "$APP/migrations" "$DATA" "$CONF"
 install -m 644 "$SRC/worker.js" "$SRC/schema.sql" "$SRC/package.json" "$APP/"
 install -m 644 "$SRC/selfhost/server.js" "$SRC/selfhost/d1.js" "$APP/selfhost/"
+install -m 644 "$SRC"/migrations/*.sql "$APP/migrations/"
 chown -R xxtplus:xxtplus "$DATA"
 chmod 750 "$DATA"
 
