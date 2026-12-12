@@ -56,7 +56,8 @@ impl Common {
         let course_list = g("course_list", "")
             .split(',')
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            // "xxx" is config_template.ini's placeholder: not a course chosen
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("xxx"))
             .map(String::from)
             .collect();
         let notopen = {
@@ -578,6 +579,15 @@ password = 123
         // some matched: those, the rest skipped
         let some = filter_courses(&all, &["2".into(), "9".into()]).unwrap();
         assert_eq!(some.iter().map(|c| get_str(c, "clazzId")).collect::<Vec<_>>(), ["c"]);
+    }
+
+    #[test]
+    fn template_placeholder_is_no_course_chosen() {
+        let mut ini = Ini::default();
+        ini.set("common", "course_list", "xxx,xxx,xxx");
+        assert!(Common::from_ini(&ini).course_list.is_empty());
+        ini.set("common", "course_list", " 100 , ,xxx");
+        assert_eq!(Common::from_ini(&ini).course_list, ["100"]);
     }
 
     #[test]

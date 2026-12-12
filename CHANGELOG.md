@@ -6,7 +6,7 @@
 
 - 统计后台（只改服务器）：Lumi 和改名前的旧版混在一起统计，Lumi 的数字被旧版的上百个安装盖住了。现在每条上报按 User-Agent（`Lumi` / `XueXiTong-Plus`）记到 `product` 列，后台顶部可以选看哪一个，默认 Lumi；接口和 CSV 带 `product=lumi|xxtplus` 参数。已有数据由 `migrations/0001_product.sql` 按版本号归类，自建服务器启动时自动执行。应用不用改，也不用发版。测试：`Lumi and the old app are counted apart, by User-Agent`、`without a User-Agent the version decides the product`、`a database from before the product column is migrated once, without losing anything`。
 - 修复（任务，参考上游 #657）：有的课程的作业卡片没有 `job` 字段（作业 ID 只在 `property._jobid`），解析时被丢掉；章节列表又只看“已完成”就跳过章节，于是作业一直没交、章节却显示完成。现在这类卡片按作业处理（`decode.rs`），显示已完成的章节也会读一遍任务点，只补做还没通过的作业；已完成章节里剩下的视频、讨论等是选做的，不看也不提醒（`scheduler.rs`，测试 `homework_cards_without_job_are_kept`、`homework_left_in_a_finished_chapter_is_done`）。代价：每个已完成的章节多一次读取任务点的请求。
-- 修复（任务，参考上游 #642）：设置里选的课程一门都不在当前账号里时（比如填了课程名、课程已结课），以前会改成学全部课程；现在停止运行并说明（退出码 2），部分不在时跳过那几门、照常学其余的。没选课程仍是学全部（`run.rs` 的 `filter_courses`，测试 `filter_keeps_classes_and_never_widens_to_all`、`chosen_courses_missing_from_the_account_stop_the_run`）。
+- 修复（任务，参考上游 #642）：设置里选的课程一门都不在当前账号里时（比如填了课程名、课程已结课），以前会改成学全部课程；现在停止运行并说明（退出码 2），部分不在时跳过那几门、照常学其余的。没选课程（包括模板里的占位符 `xxx`）仍是学全部（`run.rs` 的 `filter_courses`，测试 `filter_keeps_classes_and_never_widens_to_all`、`chosen_courses_missing_from_the_account_stop_the_run`）。
 - 修复（AI 答题，参考上游 #643）：推理模型把回复正文留空、答案只放在 `reasoning_content` 时，每次都判成“读不懂”，换服务商或逐题重问。现在正文为空就从推理内容里读答案（`aichat.rs` 的 `Completion::answer_text`，逐题、批量和识图转文字都用它；测试 `answers_only_in_reasoning_content_are_read`）。
 
 ## 1.0.1（2026-12-11）
