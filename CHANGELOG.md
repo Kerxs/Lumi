@@ -4,6 +4,8 @@
 
 ## 未发布
 
+## 1.0.2（2026-12-14）
+
 - 新增（热更新）：任务核心可以热更新，不用重装：电脑和 Linux 换任务程序（`chaoxing-worker`），手机换 `libxxtplus.so`；只给完全相同的应用版本，签名、哈希、撤回、失败 3 次退回自带核心，规则同规则包（`xxt-core/src/hotpatch.rs`、`HotLoader.kt`）。第一次用到时弹公告“热更新 / Version 1.0.2-Hotfix 0.0.1 / 更新内容”，关于页和运行日志显示同样的版本；没有热更新时只显示 `Version 1.0.2`、不弹公告。设置开关“自动更新任务规则”改名“自动热更新”（还是 `common.hot_update`，默认开）。发布工具 `.github/workflows/hotfix.yml` + `packaging/hotfix.py`。测试：`hotpatch` 模块测试、`xxt-worker/tests/hotfix.rs`、`packaging/test_hotfix.py`。兼容：旧版本不受影响，规则包渠道照旧；新的清单 `patch-manifest.json` 只有 1.0.2 起认识。
 
 - 修复（Android，Kerxs/Lumi#1）：开始运行时，课程选择框上面还多弹出一个“需要确认：请输入想要学习的课程列表…”框，点“继续”（或等它 60 秒自动继续）会把“y”当成课程编号发回去，跳过选课。原因是手机桥接（`bridge.rs` 的 `Answers`）把每个提问都当成是/否问题发给界面。现在课程提问只由课程选择框回答；Kotlin 端也忽略这条提问作为保险。测试：`the_course_question_is_not_a_yes_no_prompt`，`run_mock` 要求整次运行没有 prompt 事件（修复前失败）。
