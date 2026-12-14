@@ -241,6 +241,7 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
     }
     common.speed = 1.0;
     telemetry::gauge("cfg.jobs", common.settings.jobs as f64);
+    info!("{}", crate::hotpatch::describe(None));
     if let Some(line) = crate::rules::describe() {
         info!("{}", line);
     }
@@ -264,6 +265,7 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
     login_at_start(&cx, common.use_cookies).map_err(RunEnd::from)?;
     let all = net::retry("读取课程列表", 5, || cx.get_course_list()).map_err(RunEnd::from)?;
     crate::rules::mark_healthy();
+    crate::hotpatch::healthy();
     if all.is_empty() {
         // no empty course picker and no "done" with nothing done (Kerxs/Lumi#1)
         return Err(RunEnd::Stopped(crate::chaoxing::no_courses_reason(cx.closed_courses())));

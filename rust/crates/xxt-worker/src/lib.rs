@@ -98,9 +98,11 @@ fn worker(config: PathBuf, data_dir: PathBuf) -> i32 {
     xxt_core::telemetry::install_panic_hook("worker.crash");
     let ini = xxt_core::run::load_config(&config);
     xxt_core::rules::activate(&data_dir, Some(&ini), xxt_core::rules::should_fetch(), true);
+    xxt_core::hotpatch::enter_from_env(&data_dir);
     let code = xxt_core::run::run(&config);
     if code == xxt_core::run::EXIT_STOPPED {
         xxt_core::rules::not_its_fault();
+        xxt_core::hotpatch::not_its_fault();
     }
     code
 }
@@ -109,6 +111,7 @@ fn list_courses(config: PathBuf, data_dir: PathBuf) -> i32 {
     setup(&data_dir);
     let ini = xxt_core::run::load_config(&config);
     xxt_core::rules::activate(&data_dir, Some(&ini), xxt_core::rules::should_fetch(), false);
+    xxt_core::hotpatch::enter_from_env(&data_dir);
     let mut payload = xxt_core::courses::list_courses(&config);
     let ok = payload["ok"].as_bool().unwrap_or(false);
     let code = if ok {

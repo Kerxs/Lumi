@@ -286,6 +286,14 @@ export global Ctl {
     in property <bool> update-open;
     callback update-close();
 
+    // a hot fix used for the first time (xxt_core::hotpatch): "Version 1.0.2-Hotfix 0.0.1" and its notes
+    in property <bool> hotfix-open;
+    in property <string> hotfix-label;
+    in property <string> hotfix-notes;
+    callback hotfix-close();
+    // the about line: "Version 1.0.2", with a hot fix ready "Version 1.0.2-Hotfix 0.0.1"
+    in property <string> core-version;
+
     in property <bool> confirm-open;
     in property <string> confirm-title;
     in property <string> confirm-text;

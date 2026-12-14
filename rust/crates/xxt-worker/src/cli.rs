@@ -209,9 +209,26 @@ fn start(data_dir: &Path, input: Option<Arc<dyn Input>>) {
 }
 
 fn courses(config: &Path, data_dir: &Path) -> i32 {
-    start(data_dir, None);
     let ini = xxt_core::run::load_config(config);
+    let mut n = xxt_core::hotpatch::env_n();
+    if n == 0 {
+        if let Some(active) = xxt_core::hotpatch::resolve(data_dir, Some(&ini), xxt_core::rules::should_fetch()) {
+            n = active.hotfix.n;
+            if let Some(program) = &active.program {
+                match run_hotfix(program, n, data_dir, &["courses"]) {
+                    Ok(code) => return code,
+                    Err(e) => {
+                        // the installed program, as if there were no hot fix
+                        eprintln!("热更新的任务程序启动失败，改用自带版本：{e}");
+                        n = 0;
+                    }
+                }
+            }
+        }
+    }
+    start(data_dir, None);
     xxt_core::rules::activate(data_dir, Some(&ini), xxt_core::rules::should_fetch(), false);
+    xxt_core::hotpatch::enter(data_dir, n);
     let payload = xxt_core::courses::list_courses(config);
     if !payload["ok"].as_bool().unwrap_or(false) {
         eprintln!("{}", payload["error"].as_str().unwrap_or("读取课程失败"));
@@ -243,15 +260,47 @@ fn course_table(list: &[serde_json::Value]) -> String {
 }
 
 fn run(config: &Path, data_dir: &Path, defaults: bool) -> i32 {
+    let ini = xxt_core::run::load_config(config);
+    let mut n = xxt_core::hotpatch::env_n();
+    if n == 0 {
+        // the installed program: a hot fix for this version runs instead (downloaded now)
+        if let Some(active) = xxt_core::hotpatch::resolve(data_dir, Some(&ini), xxt_core::rules::should_fetch()) {
+            if let Some((title, text)) = xxt_core::hotpatch::take_notice(data_dir, &active) {
+                println!("{title}\n{text}\n");
+            }
+            n = active.hotfix.n;
+            xxt_core::hotpatch::begin(data_dir, n);
+            if let Some(program) = &active.program {
+                let args: &[&str] = if defaults { &["run", "--yes"] } else { &["run"] };
+                match run_hotfix(program, n, data_dir, args) {
+                    Ok(code) => return code,
+                    Err(e) => {
+                        // the installed program, as if there were no hot fix
+                        eprintln!("热更新的任务程序启动失败，改用自带版本：{e}");
+                        n = 0;
+                    }
+                }
+            }
+        }
+    }
     let input: Option<Arc<dyn Input>> = if defaults { None } else { Some(Arc::new(Terminal)) };
     start(data_dir, input);
-    let ini = xxt_core::run::load_config(config);
     xxt_core::rules::activate(data_dir, Some(&ini), xxt_core::rules::should_fetch(), true);
+    xxt_core::hotpatch::enter(data_dir, n);
     let code = xxt_core::run::run(config);
     if code == xxt_core::run::EXIT_STOPPED {
         xxt_core::rules::not_its_fault();
+        xxt_core::hotpatch::not_its_fault();
     }
     code
+}
+
+/// The same command in the hot fix's program, in this terminal; its exit code.
+fn run_hotfix(program: &Path, n: i64, data_dir: &Path, command: &[&str]) -> std::io::Result<i32> {
+    let mut cmd = std::process::Command::new(program);
+    cmd.arg("--cli").arg("--data").arg(data_dir).args(command);
+    cmd.envs(xxt_core::hotpatch::child_env(n));
+    Ok(cmd.status()?.code().unwrap_or(1))
 }
 
 /// Questions of a run, answered in the terminal.

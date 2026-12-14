@@ -166,6 +166,17 @@ fun AppRoot(splash: Boolean) {
             Updater.check(ctx, quiet = true)
         }
     }
+    // 热更新: the notice of a hot fix this start uses (once), then check / download for the next start
+    LaunchedEffect(phase, SettingsModel.loaded) {
+        if (phase == SplashPhase.Done && SettingsModel.loaded && HotLoader.label.isEmpty()) {
+            HotLoader.notice = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { TaskBridge.hotfixNotice(ctx) }.getOrNull()
+            }
+            HotLoader.label = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { TaskBridge.hotfixRefresh(ctx) }.getOrDefault("")
+            }
+        }
+    }
     // A task process the system killed must not stay "正在运行" (P1 / P3).
     LaunchedEffect(RunState.running) {
         while (RunState.running) {
@@ -204,6 +215,7 @@ fun AppRoot(splash: Boolean) {
             onPhase = { phase = it },
         )
         if (Updater.showDialog) UpdateDialog()
+        HotLoader.notice?.let { (label, notes) -> HotfixDialog(label, notes) { HotLoader.notice = null } }
         if (Courses.showPicker) CoursePickerDialog { ids ->
             Courses.showPicker = false
             if (ids != null) Courses.choose(ctx, ids)
@@ -277,6 +289,24 @@ private fun UpdateDialog() {
                 XButton("稍后", { Updater.showDialog = false }, kind = Kind.Ghost)
             }
         },
+    )
+}
+
+/** 热更新 notice (desktop HotfixDialog): "Version 1.0.2-Hotfix 0.0.1" and what changed. */
+@Composable
+private fun HotfixDialog(label: String, notes: String, close: () -> Unit) {
+    val c = X.colors
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        containerColor = c.surface,
+        title = { Text("热更新", color = c.text) },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Text(label, color = c.muted)
+                Text(notes, color = c.text, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { XButton("知道了", close, kind = Kind.Primary) },
     )
 }
 

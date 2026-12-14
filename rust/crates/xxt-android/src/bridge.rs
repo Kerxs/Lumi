@@ -9,7 +9,7 @@ use std::sync::Arc;
 use xxt_core::config::Ini;
 use xxt_core::event::{self, Event, Input, Sink};
 use xxt_core::schema::{self, Values};
-use xxt_core::{account, cloudmodels, secret, settings, telemetry};
+use xxt_core::{account, cloudmodels, hotpatch, secret, settings, telemetry};
 
 static DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -346,6 +346,55 @@ pub fn detect_lan_models(host: &str) -> String {
     json!({"ok": true, "found": found}).to_string()
 }
 
+// ---------------------------------------------------------------- hot fixes (xxt_core::hotpatch)
+
+/// Check the channel and download a hot fix for this version (network: off the main thread).
+/// What to load at the next start goes to `hotpatch/next.json` (HotLoader.kt checks the file's
+/// SHA-256 again before loading it). Returns the label of what is ready ("Version 1.0.2" …).
+pub fn hotfix_refresh(config: &str) -> String {
+    let dir = data_dir();
+    let ini = xxt_core::run::load_config(Path::new(config));
+    let active = hotpatch::resolve(&dir, Some(&ini), xxt_core::rules::should_fetch());
+    let next = hotpatch::root(&dir).join("next.json");
+    let n = match &active {
+        Some(a) => {
+            let (program, sha256) = match (&a.program, &a.hotfix.file) {
+                (Some(p), Some(f)) => (p.to_string_lossy().into_owned(), f.sha256.clone()),
+                _ => (String::new(), String::new()),
+            };
+            let body = json!({"app": a.hotfix.app, "n": a.hotfix.n, "program": program, "sha256": sha256});
+            let _ = xxt_core::config::write_atomic(&next, body.to_string().as_bytes());
+            a.hotfix.n
+        }
+        None => {
+            let _ = std::fs::remove_file(&next);
+            0
+        }
+    };
+    hotpatch::label(&xxt_core::telemetry::app_version(), n)
+}
+
+/// This process runs hot fix `n` (0: the built-in core), said by HotLoader.kt after `setup`.
+pub fn hotfix_loaded(n: &str) {
+    hotpatch::enter(&data_dir(), n.trim().parse().unwrap_or(0));
+}
+
+/// Hot fix `n` did not load (or the app died loading it): not used again.
+pub fn hotfix_crashed(n: &str) {
+    hotpatch::give_up(&data_dir(), n.trim().parse().unwrap_or(0));
+}
+
+/// {"label", "notes"} the first time the hot fix this process runs is used, else "".
+pub fn hotfix_notice() -> String {
+    match hotpatch::running_notice(&data_dir()) {
+        Some((_, text)) => {
+            let (label, notes) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+            json!({"label": label, "notes": notes}).to_string()
+        }
+        None => String::new(),
+    }
+}
+
 // ---------------------------------------------------------------- 识别课程, running
 
 pub fn list_courses(config: &str) -> String {
@@ -353,6 +402,7 @@ pub fn list_courses(config: &str) -> String {
     let _ = std::env::set_current_dir(&dir);
     let ini = xxt_core::run::load_config(Path::new(config));
     xxt_core::rules::activate(&dir, Some(&ini), xxt_core::rules::should_fetch(), false);
+    hotpatch::enter(&dir, hotpatch::running());
     let mut payload = xxt_core::courses::list_courses(Path::new(config));
     if let Some(o) = payload.as_object_mut() {
         o.remove("code");
@@ -437,6 +487,8 @@ pub fn run(config: &str, data_dir: &str, pause_file: &str, sink: Arc<dyn JsonSin
     let config = PathBuf::from(config);
     let ini = xxt_core::run::load_config(&config);
     xxt_core::rules::activate(&dir, Some(&ini), xxt_core::rules::should_fetch(), true);
+    hotpatch::enter(&dir, hotpatch::running());
+    hotpatch::begin(&dir, hotpatch::running());
     let code = std::panic::catch_unwind(|| xxt_core::run::run(&config)).unwrap_or_else(|p| {
         let msg = p
             .downcast_ref::<String>()
@@ -448,6 +500,7 @@ pub fn run(config: &str, data_dir: &str, pause_file: &str, sink: Arc<dyn JsonSin
     });
     if code == xxt_core::run::EXIT_STOPPED {
         xxt_core::rules::not_its_fault();
+        hotpatch::not_its_fault();
     }
     xxt_core::notification::set_local_handler(None);
     event::uninstall();

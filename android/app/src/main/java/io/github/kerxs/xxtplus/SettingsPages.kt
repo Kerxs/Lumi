@@ -117,7 +117,7 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
         Section("update", "检查更新", Icons.Filled.SystemUpdate) {
             "当前 ${Updater.currentVersion(ctx)}" + if (Updater.state == "available") " · 有新版本" else ""
         },
-        Section("about", "关于", Icons.Filled.Info) { "Lumi 课光 ${Updater.currentVersion(ctx)}" },
+        Section("about", "关于", Icons.Filled.Info) { "Lumi 课光 ${HotLoader.label(ctx)}" },
     )
 
     fun leave() {
@@ -477,7 +477,7 @@ private fun AboutPage(reopenGuide: () -> Unit) {
     fun open(url: String) = runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${Updater.currentVersion(ctx)}", subtitle = "手机版") {
+    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${HotLoader.label(ctx)}", subtitle = "手机版") {
         Text("基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，禁止用于盈利；与课程平台官方无任何关联。",
             color = c.text, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

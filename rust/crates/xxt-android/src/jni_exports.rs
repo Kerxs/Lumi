@@ -96,6 +96,17 @@ export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_listCourses, |env, config|
     bridge::list_courses(&config)
 });
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_dataStats, |env| bridge::data_stats());
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixRefresh, |env, config| {
+    bridge::hotfix_refresh(&config)
+});
+export_void!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixLoaded, |env, n| {
+    bridge::hotfix_loaded(&n)
+});
+export_void!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixCrashed, |env, n| {
+    bridge::hotfix_crashed(&n)
+});
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixNotice, |env| bridge::hotfix_notice(
+));
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_exportLogs, |env, out_dir| {
     bridge::export_logs(&out_dir)
 });

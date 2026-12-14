@@ -209,6 +209,22 @@ export component UpdateDialog inherits DialogFrame {
     }
 }
 
+export component HotfixDialog inherits DialogFrame {
+    title: "热更新";
+    subtitle: Ctl.hotfix-label;
+    dialog-width: 460px;
+    // a notice: one way out, 知道了 (no ✕ next to it)
+    closable: false;
+    Label {
+        text: Ctl.hotfix-notes;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        AppButton { text: "知道了"; kind: "primary"; clicked => { Ctl.hotfix-close(); } }
+    }
+}
+
 export component ConfirmDialog inherits DialogFrame {
     title: Ctl.confirm-title;
     close => { Ctl.confirm(false); }
