@@ -36,7 +36,9 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "patch-manifest.json";
-pub const MAX_FILE: usize = 32 << 20;
+/// Released task programs are about 10 MB. Debug builds on Linux keep their debug info inside the
+/// program (well over 32 MiB), and `xxt-worker/tests/hotfix.rs` offers that very program.
+pub const MAX_FILE: usize = if cfg!(debug_assertions) { 512 << 20 } else { 32 << 20 };
 pub const MAX_TRIES: i64 = 3;
 /// The hot fix a task process runs (set by the program that starts it).
 pub const ENV_N: &str = "XXTPLUS_HOTFIX_N";
