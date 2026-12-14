@@ -28,6 +28,26 @@ fn chosen_courses_missing_from_the_account_stop_the_run() {
     assert!(m.to("/knowledge/cards").is_empty(), "{log}");
 }
 
+/// Kerxs/Lumi#1: no course to study (here the only one has ended): the run stops and says why,
+/// instead of an empty course picker and a "done" run with nothing done.
+#[test]
+fn no_open_course_stops_the_run_with_the_reason() {
+    let _g = SERIAL.lock();
+    let closed = r#"<div class="course" id="c1" info="i" roleid="3"><a class="not-open-tip">已结课</a>
+<input class="clazzId" value="200"/><input class="courseId" value="100"/>
+<a href="https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=100&clazzid=200&cpi=300&ismooc2=1">x</a>
+<span class="course-name" title="测试课程">测试课程</span></div>"#;
+    let (m, out) = scene::run(fast(), "", "", move |_, r| {
+        r.path.ends_with("/visit/courselistdata").then(|| (200, HTML, closed.to_string()))
+    });
+    let log = out.log_text();
+    assert_eq!(out.code, 2, "{log}");
+    assert!(out.has("课程列表读取完毕：0 门课程（另有 1 门未开放或已结课，不会列出）"), "{log}");
+    assert!(out.has("账号里没有可以学习的课程：1 门课程未开放或已结课"), "{log}");
+    assert!(!out.has("课程列表过滤完毕"), "no course question: {log}");
+    assert!(m.to("/mycourse/studentcourse").is_empty(), "{log}");
+}
+
 /// A chapter whose task list keeps failing: max_tries, relogin, max_tries again, then the whole
 /// run stops (exit 2) with which chapter and the last error.
 #[test]

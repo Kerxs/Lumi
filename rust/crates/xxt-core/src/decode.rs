@@ -90,6 +90,12 @@ pub fn decode_course_list(html: &str) -> Vec<Obj> {
     out
 }
 
+/// How many courses in the list are not open (未开放 / 已结课): decode_course_list leaves them out.
+pub fn count_closed_courses(html: &str) -> usize {
+    let doc = Html::parse_document(html);
+    doc.select(&S_COURSE).filter(|c| c.select(&S_NOT_OPEN).next().is_some()).count()
+}
+
 pub fn decode_course_folder(html: &str) -> Vec<(String, String)> {
     trace!("开始解码二级课程列表...");
     let doc = Html::parse_document(html);
@@ -755,6 +761,16 @@ mod tests {
     //! Media and file kinds (kind_from_card_fields), unknown cards and their labels.
     use super::*;
     use crate::manual::kind_label;
+
+    #[test]
+    fn closed_courses_are_counted() {
+        let html = r#"<div class="course"><input class="clazzId" value="1"><input class="courseId" value="2"><a href="?cpi=3&">x</a></div>
+<div class="course"><a class="not-open-tip">未开放</a><input class="clazzId" value="4"><input class="courseId" value="5"><a href="?cpi=6&">x</a></div>
+<div class="course"><div class="not-open-tip">已结课</div><input class="clazzId" value="7"><input class="courseId" value="8"><a href="?cpi=9&">x</a></div>"#;
+        assert_eq!(decode_course_list(html).len(), 1);
+        assert_eq!(count_closed_courses(html), 2);
+        assert_eq!(count_closed_courses(""), 0);
+    }
 
     fn o(v: Value) -> Obj {
         match v {

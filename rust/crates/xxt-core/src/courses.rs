@@ -33,6 +33,9 @@ pub fn list_courses(config: &Path) -> Value {
         Err(e) => return json!({"ok": false, "error": format!("{}: {}", e.kind(), e), "code": 1}),
     }
     match cx.get_course_list() {
+        Ok(list) if list.is_empty() => {
+            json!({"ok": false, "error": crate::chaoxing::no_courses_reason(cx.closed_courses()), "code": 1})
+        }
         Ok(list) => {
             let courses: Vec<Value> = list
                 .iter()

@@ -383,7 +383,11 @@ struct Answers {
 
 impl Input for Answers {
     fn read_line(&self, prompt: &str) -> String {
-        self.sink.emit(&json!({"type": "prompt", "text": prompt}).to_string());
+        // The course question is answered in the course picker (the courselist event comes just
+        // before it): as a Y/n prompt too, its "继续" sent "y" as the course list (Kerxs/Lumi#1).
+        if prompt != xxt_core::run::COURSE_PROMPT {
+            self.sink.emit(&json!({"type": "prompt", "text": prompt}).to_string());
+        }
         self.rx.lock().recv().unwrap_or_default()
     }
 }
@@ -698,5 +702,30 @@ mod tests {
             names,
             ["chaoxing_2026-12-03.log", "chaoxing_2026-12-04.log", "chaoxing_2026-12-05.log"]
         );
+    }
+
+    /// The course question waits for the picker's answer without a Y/n prompt; other questions
+    /// still show one (Kerxs/Lumi#1).
+    #[test]
+    fn the_course_question_is_not_a_yes_no_prompt() {
+        struct Seen(Mutex<Vec<String>>);
+        impl JsonSink for Seen {
+            fn emit(&self, json: &str) {
+                self.0.lock().push(json.to_string());
+            }
+        }
+        let seen = Arc::new(Seen(Mutex::new(Vec::new())));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let answers = Answers {
+            sink: seen.clone(),
+            rx: Mutex::new(rx),
+        };
+        tx.send("2151141".to_string()).unwrap();
+        assert_eq!(answers.read_line(xxt_core::run::COURSE_PROMPT), "2151141");
+        assert!(seen.0.lock().is_empty(), "{:?}", seen.0.lock());
+        tx.send("y".to_string()).unwrap();
+        assert_eq!(answers.read_line("继续吗？[Y/n]"), "y");
+        assert_eq!(seen.0.lock().len(), 1);
+        assert!(seen.0.lock()[0].contains("\"prompt\""));
     }
 }

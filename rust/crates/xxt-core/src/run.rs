@@ -264,6 +264,10 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
     login_at_start(&cx, common.use_cookies).map_err(RunEnd::from)?;
     let all = net::retry("读取课程列表", 5, || cx.get_course_list()).map_err(RunEnd::from)?;
     crate::rules::mark_healthy();
+    if all.is_empty() {
+        // no empty course picker and no "done" with nothing done (Kerxs/Lumi#1)
+        return Err(RunEnd::Stopped(crate::chaoxing::no_courses_reason(cx.closed_courses())));
+    }
     let courses = filter_courses(&all, &common.course_list).map_err(RunEnd::Stopped)?;
     info!("课程列表过滤完毕, 当前课程任务数量: {}", courses.len());
 

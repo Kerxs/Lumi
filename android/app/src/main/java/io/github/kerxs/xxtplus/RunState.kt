@@ -240,7 +240,8 @@ object RunState {
                 if (videoTitle == item.title || videos.none { it.title == videoTitle }) showVideo(videos.firstOrNull { it.title == item.title } ?: videos.firstOrNull())
             }
             "workpreview" -> if (e.optBoolean("valid", true)) applyWork(e.optJSONObject("data") ?: JSONObject())
-            "prompt" -> prompt = e.optString("text")
+            // the course question is answered in the course picker, never as a Y/n prompt (Kerxs/Lumi#1)
+            "prompt" -> if (!isCoursePrompt(e.optString("text"))) prompt = e.optString("text")
             "manualtask" -> {
                 val task = ManualTask(e.optString("course"), e.optString("chapter"), e.optString("kind"), e.optString("name"))
                 if (e.optBoolean("resolved", false)) {
@@ -269,6 +270,9 @@ object RunState {
             }
         }
     }
+
+    /** The core's course question (run::COURSE_PROMPT): the course picker answers it. */
+    fun isCoursePrompt(text: String) = text.startsWith("请输入想要学习的课程列表")
 
     private fun applyWork(data: JSONObject) {
         val phase = data.optString("phase")

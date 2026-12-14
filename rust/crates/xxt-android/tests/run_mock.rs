@@ -58,6 +58,8 @@ fn a_phone_run_events_course_choice_and_exit_code() {
     assert_eq!(code, 0, "{}", logs.join("\n"));
     let list = events.iter().find(|e| e["type"] == "courselist").expect("course list event");
     assert_eq!(list["courses"][0]["courseId"], "100");
+    // the course picker answers the course question: no Y/n prompt on top of it (Kerxs/Lumi#1)
+    assert!(!events.iter().any(|e| e["type"] == "prompt"), "{events:?}");
     assert!(
         events.iter().any(|e| e["type"] == "activity" && e["kind"] == "course"),
         "activity events"

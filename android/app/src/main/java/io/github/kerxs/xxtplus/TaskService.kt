@@ -282,7 +282,7 @@ class TaskService : Service() {
                 "chapter" -> chapter = event.optString("value")
             }
             "progress" -> progress = "${event.optString("name")}  ${event.optInt("percent")}%"
-            "prompt" -> { waitingInput = true; alert("需要你确认", event.optString("text")) }
+            "prompt" -> if (!RunState.isCoursePrompt(event.optString("text"))) { waitingInput = true; alert("需要你确认", event.optString("text")) }
             "courselist" -> { waitingInput = true; alert("请选择要学习的课程", "打开Lumi 课光 选择课程后继续") }
             "notify" -> pushNotification(event.optString("text"))
         }

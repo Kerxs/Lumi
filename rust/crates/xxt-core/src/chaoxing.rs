@@ -161,6 +161,26 @@ fn wait_paused(secs: f64) -> Result<()> {
     stopped()
 }
 
+static LAST_CLOSED: Lazy<Mutex<usize>> = Lazy::new(|| Mutex::new(0));
+
+/// "读取到 N 门课程…" for the log.
+pub fn course_count_line(open: usize, closed: usize) -> String {
+    if closed > 0 {
+        format!("课程列表读取完毕：{open} 门课程（另有 {closed} 门未开放或已结课，不会列出）")
+    } else {
+        format!("课程列表读取完毕：{open} 门课程")
+    }
+}
+
+/// Why there is nothing to study: shown instead of an empty course picker (Kerxs/Lumi#1).
+pub fn no_courses_reason(closed: usize) -> String {
+    if closed > 0 {
+        format!("账号里没有可以学习的课程：{closed} 门课程未开放或已结课。请在超星确认课程已开课、所用账号正确")
+    } else {
+        "账号里没有找到课程。请在超星网页版或手机 App 确认这个账号已加入课程".to_string()
+    }
+}
+
 static PREVIEW_REFRESH_FILE: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
 
 /// Where the window asks for a fresh preview address (the phone sets it; the desktop passes
@@ -529,6 +549,11 @@ impl Chaoxing {
 
     // ------------------------------------------------------------- courses and chapters
 
+    /// Courses left out of the last get_course_list as not open (未开放 / 已结课).
+    pub fn closed_courses(&self) -> usize {
+        *LAST_CLOSED.lock()
+    }
+
     pub fn get_course_list(&self) -> Result<Vec<Obj>> {
         let s = self.session();
         trace!("正在读取所有的课程列表...");
@@ -548,13 +573,18 @@ impl Chaoxing {
                 )
                 .form(form("0")),
         )?;
-        info!("课程列表读取完毕...");
-        let mut list = decode::decode_course_list(&resp.text());
+        let first = resp.text();
+        let mut list = decode::decode_course_list(&first);
+        let mut closed = decode::count_closed_courses(&first);
         let inter = s.send(Request::get("https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction"))?;
         for (id, _) in decode::decode_course_folder(&inter.text()) {
             let r = s.send(Request::post(COURSE_LIST_URL).form(form(&id)))?;
-            list.extend(decode::decode_course_list(&r.text()));
+            let text = r.text();
+            list.extend(decode::decode_course_list(&text));
+            closed += decode::count_closed_courses(&text);
         }
+        info!("{}", course_count_line(list.len(), closed));
+        *LAST_CLOSED.lock() = closed;
         Ok(list)
     }
 
