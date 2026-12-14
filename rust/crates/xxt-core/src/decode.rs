@@ -244,7 +244,10 @@ pub fn process_attachment_cards(cards: Vec<Value>) -> Vec<Obj> {
             // some courses' homework cards have no `job` (the id is in property._jobid); dropping
             // them left the homework undone while the chapter showed finished (upstream #657)
             if get_str(&card, "type").eq_ignore_ascii_case("workid") {
-                out.push(process_work_task(&card));
+                let mut work = process_work_task(&card);
+                // not a task point: it does not count towards the chapter's completion
+                work.insert("_no_job".into(), json!(true));
+                out.push(work);
                 continue;
             }
             if let Some(r) = process_read_task(&card) {

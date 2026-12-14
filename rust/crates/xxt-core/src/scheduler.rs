@@ -283,9 +283,12 @@ pub fn process_chapter(cx: &Chaoxing, s: &RunSettings, course: &Obj, point: &mut
     }
     if get_bool(point, "has_finished") {
         // "finished" in the chapter list does not mean its homework was handed in (upstream
-        // #657): homework still open there is done; videos and other points left in a finished
-        // chapter are optional, so they are not watched or reported
-        jobs.retain(|j| get_str(j, "type") == "workid");
+        // #657): homework that is a task point and not passed yet is done. Homework cards without
+        // `job` say nothing about being handed in (most were long submitted and graded): opening
+        // every one in every finished chapter took minutes, drew 403s from 超星 and reminded users
+        // of work already done (Kerxs/Lumi#1 log), so they are left alone here. Videos and other
+        // points left in a finished chapter are optional, so they are not watched or reported.
+        jobs.retain(|j| get_str(j, "type") == "workid" && !get_bool(j, "_no_job"));
         if jobs.is_empty() {
             info!("章节：{} 已完成所有任务点", title);
             return Ok(ChapterResult::Success);
