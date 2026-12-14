@@ -121,7 +121,9 @@ fn cli_runs_the_hot_fix_with_a_notice_once() {
     assert_eq!(code, 2, "{text}");
     assert!(
         text.contains(&format!("热更新\nVersion {VERSION}-Hotfix 0.0.1\n修复测试")),
-        "{text}"
+        "program {} bytes (hot fixes up to {}): {text}",
+        program.len(),
+        xxt_core::hotpatch::MAX_FILE
     );
     assert!(text.contains(&format!("任务核心：Version {VERSION}-Hotfix 0.0.1")), "{text}");
     let saved = dir

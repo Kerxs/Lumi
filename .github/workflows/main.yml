@@ -39,6 +39,10 @@ jobs:
     name: Linux (clippy, test, package, screenshot)
     # the oldest supported base: a program built here runs on glibc 2.35 and newer
     runs-on: ubuntu-22.04
+    env:
+      # debug builds here would carry their debug info inside the programs (hundreds of MB); the hot
+      # fix test (xxt-worker/tests/hotfix.rs) offers chaoxing-worker itself as a hot fix
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
