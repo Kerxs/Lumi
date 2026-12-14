@@ -187,9 +187,18 @@ pub fn read_manifest(raw: &[u8], key: Option<&[u8; 32]>) -> Option<Map<String, V
     Some(m)
 }
 
-/// The key `activate` checks with: PUBLIC_KEY, or a test key (test builds only).
+/// The key `activate` checks with: PUBLIC_KEY, or a test key (test builds only; debug builds also
+/// `XXTPLUS_HOTFIX_TEST_KEY`, for the end-to-end tests of the apps).
 #[cfg(not(test))]
-fn channel_key() -> Option<[u8; 32]> {
+pub(crate) fn channel_key() -> Option<[u8; 32]> {
+    #[cfg(debug_assertions)]
+    if let Some(k) = std::env::var("XXTPLUS_HOTFIX_TEST_KEY")
+        .ok()
+        .and_then(|h| hex::decode(h.trim()).ok())
+        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+    {
+        return Some(k);
+    }
     None
 }
 
@@ -197,7 +206,12 @@ fn channel_key() -> Option<[u8; 32]> {
 static TEST_KEY: RwLock<Option<[u8; 32]>> = RwLock::new(None);
 
 #[cfg(test)]
-fn channel_key() -> Option<[u8; 32]> {
+pub(crate) fn set_test_key(key: Option<[u8; 32]>) {
+    *TEST_KEY.write() = key;
+}
+
+#[cfg(test)]
+pub(crate) fn channel_key() -> Option<[u8; 32]> {
     *TEST_KEY.read()
 }
 
@@ -270,7 +284,7 @@ fn save_state(root: &Path, state: &Map<String, Value>) {
     );
 }
 
-fn get(client: &Client, url: &str, timeout: f64, limit: usize) -> Option<Vec<u8>> {
+pub(crate) fn get(client: &Client, url: &str, timeout: f64, limit: usize) -> Option<Vec<u8>> {
     let r = client
         .send(
             Request::get(url)
@@ -282,7 +296,7 @@ fn get(client: &Client, url: &str, timeout: f64, limit: usize) -> Option<Vec<u8>
     (r.status == 200 && r.body.len() <= limit).then_some(r.body)
 }
 
-/// The 自动更新任务规则 switch (common.hot_update, default on) and `XXTPLUS_HOTFIX=off`.
+/// The 自动热更新 switch (common.hot_update, default on) and `XXTPLUS_HOTFIX=off`.
 pub fn enabled_in(ini: Option<&Ini>) -> bool {
     if std::env::var("XXTPLUS_HOTFIX")
         .unwrap_or_default()
@@ -405,6 +419,19 @@ fn set_pending(f: impl Fn(i64) -> i64) {
     save_state(&root, &state);
 }
 
+/// A hot fix's values (`hotpatch.rs`) on top of what is in use: known keys of the same type only.
+pub fn apply_hotfix(values: &Map<String, Value>) {
+    if values.is_empty() {
+        return;
+    }
+    let mut st = STATE.write();
+    for (k, v) in values {
+        if DEFAULTS.get(k).is_some_and(|d| same_type(d, v)) {
+            st.values.insert(k.clone(), v.clone());
+        }
+    }
+}
+
 /// The run reached the course list with this pack: it works.
 pub fn mark_healthy() {
     set_pending(|_| 0);
@@ -432,10 +459,14 @@ pub fn last_fallback() -> String {
     STATE.read().last_fallback.clone()
 }
 
-/// One line for the run log (None before `activate`).
+/// One line for the run log when a rules pack is in use or was given up (None otherwise: the
+/// version is in `hotpatch::describe`'s line).
 pub fn describe() -> Option<String> {
     let st = STATE.read();
     st.root.as_ref()?;
+    if st.id == 0 && st.last_fallback.is_empty() {
+        return None;
+    }
     let v = crate::telemetry::app_version();
     let mut text = if st.id > 0 {
         format!("任务规则：更新 #{}（{v}）", st.id)

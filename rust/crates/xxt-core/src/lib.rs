@@ -18,6 +18,7 @@ pub mod error;
 pub mod event;
 pub mod font;
 pub mod homework;
+pub mod hotpatch;
 pub mod http;
 pub mod images;
 pub mod live;

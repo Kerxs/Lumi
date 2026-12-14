@@ -84,7 +84,7 @@ pub fn data_dir() -> PathBuf {
     xxt_core::paths::default_desktop_data_dir()
 }
 
-fn config_path() -> PathBuf {
+pub fn config_path() -> PathBuf {
     data_dir().join("config.ini")
 }
 
@@ -401,7 +401,7 @@ pub struct App {
 }
 
 impl App {
-    fn ctl(&self) -> Ctl<'_> {
+    pub(crate) fn ctl(&self) -> Ctl<'_> {
         self.w.global::<Ctl>()
     }
 
@@ -428,6 +428,7 @@ impl App {
             c.set_guide_fields(ModelRc::from(guide_rows.clone()));
             c.set_menu(ModelRc::new(VecModel::from(fields::menu())));
             c.set_version(ss(APP_VERSION));
+            c.set_core_version(ss(xxt_core::hotpatch::label(APP_VERSION, 0)));
             c.set_disclaimer(ss(DISCLAIMER));
             c.set_target_count_chars(normalize_ws(DISCLAIMER).len() as i32);
             c.set_data_dir_text(ss(winsys::DATA_DIR_TEXT));
@@ -1289,13 +1290,14 @@ impl App {
         if !self.save_config(false) {
             return;
         }
-        let Some(program) = worker::worker_program() else {
+        let Some((program, hot_env, hotfix)) = worker::task_program(true) else {
             self.toast("找不到任务运行组件");
             return;
         };
         let _ = std::fs::remove_file(pause_file());
         let _ = std::fs::remove_file(refresh_file());
         let mut env = Self::base_env();
+        env.extend(hot_env);
         env.push(("CHAOXING_DESKTOP_PREVIEW".into(), "1".into()));
         env.push(("CHAOXING_PAUSE_FILE".into(), pause_file().to_string_lossy().into_owned()));
         env.push((
@@ -1304,14 +1306,30 @@ impl App {
         ));
         self.generation += 1;
         let gen = self.generation;
-        let started = Worker::start(
-            &program,
-            &Self::worker_args("--worker"),
-            &env,
-            &data_dir(),
-            move |text| ui(move |a| a.on_output(gen, &text, false)),
-            move |code| ui(move |a| a.on_finished(gen, code)),
-        );
+        let start = |program: &std::path::Path, env: &[(String, String)]| {
+            Worker::start(
+                program,
+                &Self::worker_args("--worker"),
+                env,
+                &data_dir(),
+                move |text| ui(move |a| a.on_output(gen, &text, false)),
+                move |code| ui(move |a| a.on_finished(gen, code)),
+            )
+        };
+        let mut started = start(&program, &env);
+        if started.is_err() && hotfix.as_ref().is_some_and(|h| h.program.is_some()) {
+            // the hot fix's program does not start: this exe, as if there were no hot fix
+            env.retain(|(k, _)| k != xxt_core::hotpatch::ENV_N && k != "XXTPLUS_OCR_MODEL");
+            if let Some(own) = worker::worker_program() {
+                started = start(&own, &env);
+            }
+        } else if let Some((_, text)) = hotfix.as_ref().and_then(|h| xxt_core::hotpatch::take_notice(&data_dir(), h)) {
+            let (label, notes) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+            let c = self.ctl();
+            c.set_hotfix_label(ss(label));
+            c.set_hotfix_notes(ss(notes));
+            c.set_hotfix_open(true);
+        }
         let w = match started {
             Ok(w) => w,
             Err(e) => {
@@ -2091,10 +2109,12 @@ impl App {
         if !self.save_config(false) {
             return;
         }
-        let Some(program) = worker::worker_program() else {
+        let Some((program, hot_env, _)) = worker::task_program(false) else {
             self.toast("找不到任务运行组件");
             return;
         };
+        let mut env = Self::base_env();
+        env.extend(hot_env);
         self.detect_gen += 1;
         let gen = self.detect_gen;
         let buffer = std::sync::Arc::new(parking_lot::Mutex::new(String::new()));
@@ -2102,7 +2122,7 @@ impl App {
         let started = Worker::start(
             &program,
             &Self::worker_args("--list-courses"),
-            &Self::base_env(),
+            &env,
             &data_dir(),
             move |t| b2.lock().push_str(&t),
             move |code| {
@@ -2508,6 +2528,7 @@ fn connect() {
         on!(on_show_update, || |a: &mut App| a.ctl().set_update_open(true));
         on!(on_install_update, || |a: &mut App| crate::updater::install(a));
         on!(on_update_close, || |a: &mut App| a.ctl().set_update_open(false));
+        on!(on_hotfix_close, || |a: &mut App| a.ctl().set_hotfix_open(false));
         on!(on_set_update_auto, |v: bool| move |a: &mut App| {
             prefs::set_bool("update/autoCheck", v);
             a.ctl().set_update_auto(v);

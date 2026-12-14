@@ -9,7 +9,7 @@ import { UninstallWindow } from "uninstall.slint";
 import { SettingsPage } from "settings.slint";
 import { Onboarding } from "onboarding.slint";
 import { Splash } from "splash.slint";
-import { CourseDialog, PromptDialog, ManualDialog, CloseDialog, UpdateDialog, ConfirmDialog, FeedbackDialog, ProviderPicker, BackupEditor } from "dialogs.slint";
+import { CourseDialog, PromptDialog, ManualDialog, CloseDialog, UpdateDialog, HotfixDialog, ConfirmDialog, FeedbackDialog, ProviderPicker, BackupEditor } from "dialogs.slint";
 
 export { UninstallWindow }
 export { Theme, Icons, Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
@@ -118,7 +118,7 @@ export component AppWindow inherits Window {
     property <float> page-e: 1 - Math.pow(1 - root.page-t, 3);
 
     property <bool> overlay: Ctl.courses-open || Ctl.prompt-open || Ctl.manual-open || Ctl.close-open
-        || Ctl.update-open || Ctl.confirm-open || Ctl.feedback-open || Ctl.picker-open || Ctl.backup-open || Ctl.guide-open;
+        || Ctl.update-open || Ctl.hotfix-open || Ctl.confirm-open || Ctl.feedback-open || Ctl.picker-open || Ctl.backup-open || Ctl.guide-open;
 
     // everything but the dialogs: fades and shrinks a little before the window goes away
     content := Rectangle {
@@ -238,6 +238,7 @@ export component AppWindow inherits Window {
     if Ctl.manual-open: ManualDialog { }
     if Ctl.close-open: CloseDialog { }
     if Ctl.update-open: UpdateDialog { }
+    if Ctl.hotfix-open: HotfixDialog { }
     if Ctl.feedback-open: FeedbackDialog { }
     if Ctl.backup-open: BackupEditor { }
     if Ctl.picker-open: ProviderPicker { }

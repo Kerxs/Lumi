@@ -396,6 +396,7 @@ fn main() {
             }
             sync_maximized(a);
             updater::check_on_startup(a);
+            worker::refresh_hotfix(|label| app::ui(move |a| a.ctl().set_core_version(label.into())));
             uiscript::start();
             #[cfg(feature = "promo")]
             promo::start(

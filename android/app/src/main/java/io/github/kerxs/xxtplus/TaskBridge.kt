@@ -6,7 +6,8 @@ import java.io.File
 
 /** libxxtplus.so (rust/crates/xxt-android): the task core shared with the desktop app. */
 object NativeBridge {
-    init { System.loadLibrary("xxtplus") }
+    // normally HotLoader.load picked the library (a hot fix or the built-in one) already
+    init { HotLoader.ensureLoaded() }
 
     @JvmStatic external fun setup(dataDir: String, dataKey: String, ocrModel: String, version: String, os: String)
     @JvmStatic external fun settingsSchema(): String
@@ -26,6 +27,11 @@ object NativeBridge {
     @JvmStatic external fun detectLanModels(host: String): String
     @JvmStatic external fun listCourses(config: String): String
     @JvmStatic external fun dataStats(): String
+    /** Hot fixes (HotLoader.kt): check / download, what this process runs, what failed, the notice. */
+    @JvmStatic external fun hotfixRefresh(config: String): String
+    @JvmStatic external fun hotfixLoaded(n: String)
+    @JvmStatic external fun hotfixCrashed(n: String)
+    @JvmStatic external fun hotfixNotice(): String
     @JvmStatic external fun clearLogs(): Int
     @JvmStatic external fun exportLogs(outDir: String): String
     @JvmStatic external fun clearAccountData(config: String)
@@ -61,10 +67,12 @@ object TaskBridge {
         if (!prepared) {
             val app = ctx.applicationContext
             copyAssets(app)
+            HotLoader.load(app)
             val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: ""
             // The account and keys in config.ini are stored encrypted with this key (DataKey.kt).
             NativeBridge.setup(dataDir(app).absolutePath, DataKey.hex(app), File(app.filesDir, OCR_MODEL).absolutePath,
                 version, "Android ${Build.VERSION.RELEASE}")
+            HotLoader.started()
             prepared = true
         }
         return NativeBridge
@@ -126,6 +134,16 @@ object TaskBridge {
     fun listCourses(ctx: Context): String = ready(ctx).listCourses(configFile(ctx).absolutePath)
 
     fun dataStats(ctx: Context): String = ready(ctx).dataStats()
+
+    /** 自动热更新: check and download (network, off the main thread); used from the next start. "Version …" of what is ready. */
+    fun hotfixRefresh(ctx: Context): String = ready(ctx).hotfixRefresh(configFile(ctx).absolutePath)
+
+    /** label to notes the first time this process runs a hot fix, else null. */
+    fun hotfixNotice(ctx: Context): Pair<String, String>? =
+        ready(ctx).hotfixNotice().takeIf { it.isNotEmpty() }?.let {
+            val j = org.json.JSONObject(it)
+            j.optString("label") to j.optString("notes")
+        }
     fun clearLogs(ctx: Context): Int = ready(ctx).clearLogs()
 
     /** 分享日志: the newest logs zipped into cache/share/ (file_paths.xml); null when there are none. */

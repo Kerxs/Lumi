@@ -20,6 +20,38 @@ pub fn worker_program() -> Option<PathBuf> {
     std::env::current_exe().ok().filter(|p| p.exists())
 }
 
+/// The program for a task process, the environment it needs, and the hot fix it runs: the hot
+/// fix's program when one is ready for this version (`xxt_core::hotpatch`, checked again here),
+/// else this exe. `run`: a task run, counted until it reaches the course list.
+pub fn task_program(run: bool) -> Option<(PathBuf, Vec<(String, String)>, Option<xxt_core::hotpatch::Active>)> {
+    let own = worker_program()?;
+    if cfg!(debug_assertions) && std::env::var_os("CHAOXING_DESKTOP_FAKE_WORKER").is_some() {
+        return Some((own, Vec::new(), None));
+    }
+    let dir = crate::app::data_dir();
+    let ini = xxt_core::run::load_config(&crate::app::config_path());
+    let Some(active) = xxt_core::hotpatch::resolve(&dir, Some(&ini), false) else {
+        return Some((own, Vec::new(), None));
+    };
+    if run {
+        xxt_core::hotpatch::begin(&dir, active.hotfix.n);
+    }
+    let env = xxt_core::hotpatch::child_env(active.hotfix.n);
+    Some((active.program.clone().unwrap_or(own), env, Some(active)))
+}
+
+/// Download a hot fix for this version in the background (released builds; the 自动热更新
+/// switch). Used from the next task start; `done` gets the label of what is ready.
+pub fn refresh_hotfix(done: impl FnOnce(String) + Send + 'static) {
+    std::thread::spawn(move || {
+        let dir = crate::app::data_dir();
+        let ini = xxt_core::run::load_config(&crate::app::config_path());
+        let active = xxt_core::hotpatch::resolve(&dir, Some(&ini), xxt_core::rules::should_fetch());
+        let n = active.map(|a| a.hotfix.n).unwrap_or(0);
+        done(xxt_core::hotpatch::label(&xxt_core::telemetry::app_version(), n));
+    });
+}
+
 pub struct Worker {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,

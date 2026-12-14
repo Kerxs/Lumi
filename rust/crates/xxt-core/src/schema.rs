@@ -274,7 +274,7 @@ mod tests {
     fn schema_loads_and_round_trips() {
         assert!(fields().len() > 40);
         let hot = fields().into_iter().find(|f| f.id == "common.hot_update").unwrap();
-        assert_eq!(hot.label, "自动更新任务规则");
+        assert_eq!(hot.label, "自动热更新");
         let ini = Ini::parse("[tiku]\ntokens = xxx\ndelay = 3\n");
         let v = read_values(&ini);
         assert_eq!(v["tiku.tokens"], "");

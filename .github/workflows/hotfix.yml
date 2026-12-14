@@ -1,0 +1,109 @@
+name: Hotfix build
+
+# Builds the task programs of a hot fix (rust/crates/xxt-core/src/hotpatch.rs) for every platform,
+# from a branch made from the app version's tag (e.g. hotfix/1.0.2). Nothing here signs or uploads:
+# download the artifact "hotfix-<version>", then on the developer's computer
+#   .venv\Scripts\python packaging\hotfix.py build --app <version> --artifacts <folder> --note "…"
+# signs it with the private key (never in the repository) and prints the upload commands.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or commit with the fix, made from the version tag (e.g. hotfix/1.0.2)'
+        required: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: chaoxing-worker.exe (release, like build_windows.ps1)
+        shell: pwsh
+        run: |
+          $rust = (Resolve-Path rust).Path
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo --remap-path-prefix=$rust=xxtplus"
+          cargo build --release --manifest-path rust/Cargo.toml -p xxt-worker --bin chaoxing-worker
+          New-Item -ItemType Directory -Force out/windows-x86_64 | Out-Null
+          Copy-Item rust/target/release/chaoxing-worker.exe out/windows-x86_64/
+          rust/target/release/chaoxing-worker.exe --version | Out-File -Encoding ascii out/windows-x86_64/version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-windows
+          path: out/
+
+  linux:
+    # the same base as the Linux release (glibc 2.35)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: chaoxing-worker (release, like build_linux.sh)
+        run: |
+          RUST="$(pwd)/rust"
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=cargo --remap-path-prefix=$RUST=xxtplus"
+          cargo build --release --manifest-path rust/Cargo.toml -p xxt-worker --bin chaoxing-worker
+          mkdir -p out/linux-x86_64
+          cp rust/target/release/chaoxing-worker out/linux-x86_64/
+          rust/target/release/chaoxing-worker --version > out/linux-x86_64/version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-linux
+          path: out/
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Install the NDK
+        run: |
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: libxxtplus.so (release, like the APK's cargoBuild)
+        run: |
+          RUST="$(pwd)/rust"
+          export CARGO_ENCODED_RUSTFLAGS="$(printf '%s\x1f%s' "--remap-path-prefix=$HOME/.cargo=cargo" "--remap-path-prefix=$RUST=xxtplus")"
+          cd rust
+          cargo ndk -t arm64-v8a -t x86_64 -P 24 -o "$RUNNER_TEMP/jni" build --release -p xxt-android
+          cd ..
+          for abi in arm64-v8a x86_64; do
+            mkdir -p "out/android-$abi"
+            cp "$RUNNER_TEMP/jni/$abi/libxxtplus.so" "out/android-$abi/"
+            grep '^version' rust/Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/' > "out/android-$abi/version.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-android
+          path: out/
+
+  collect:
+    needs: [windows, linux, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          merge-multiple: true
+          path: hotfix
+      - name: Version
+        id: v
+        run: echo "version=$(tr -d '\r\n' < hotfix/linux-x86_64/version.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotfix-${{ steps.v.outputs.version }}
+          path: hotfix/
+          retention-days: 30
