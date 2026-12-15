@@ -1336,47 +1336,19 @@ impl Chaoxing {
             origins.push(origin.unwrap_or_default());
             debug!("当前题目信息 -> {}", q.to_json());
             let res = res.filter(|r| !r.is_empty());
-            let mut answer = String::new();
+            let mut answer: String;
             let mut source = "random";
             match res {
                 None => answer = matching::random_answer(&q.options, &q.qtype),
                 Some(res) => {
                     match q.qtype.as_str() {
-                        "multiple" => {
-                            if let (Some(options), Some(res_list)) = (matching::multi_cut(&q.options), matching::multi_cut(&res)) {
-                                for a in matching::clean_res(&res_list) {
-                                    if let Some(o) = options.iter().find(|o| matching::is_subsequence(&a, o)) {
-                                        answer.push_str(&o.chars().take(1).collect::<String>());
-                                    } else {
-                                        answer.push_str(&matching::best_option_by_similarity(
-                                            &a,
-                                            &options,
-                                            crate::rules::f64_or("match.similarity", 0.8),
-                                        ));
-                                    }
-                                }
-                                let mut letters: Vec<char> = answer.chars().collect();
-                                letters.sort();
-                                letters.dedup();
-                                answer = letters.into_iter().collect();
-                            }
-                        }
-                        "single" => {
-                            if let Some(options) = matching::multi_cut(&q.options) {
-                                let t = matching::clean_res(std::slice::from_ref(&res));
-                                if let Some(first) = t.first() {
-                                    if let Some(o) = options.iter().find(|o| matching::is_subsequence(first, o)) {
-                                        answer = o.chars().take(1).collect();
-                                    }
-                                    if answer.is_empty() {
-                                        answer = matching::best_option_by_similarity(
-                                            first,
-                                            &options,
-                                            crate::rules::f64_or("match.similarity", 0.8),
-                                        );
-                                    }
-                                }
-                            }
+                        "multiple" | "single" => {
+                            answer = matching::choice_letters(
+                                &q.options,
+                                &res,
+                                q.qtype == "multiple",
+                                crate::rules::f64_or("match.similarity", 0.8),
+                            )
                         }
                         "judgement" => {
                             answer = match self.tiku.judgement_select(&res) {

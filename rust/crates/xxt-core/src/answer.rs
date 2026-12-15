@@ -774,6 +774,29 @@ fn refuses_images(e: &AiError) -> bool {
         .any(|w| t.contains(w))
 }
 
+/// 多 AI 审题 compares these types; 简答 and the rest have no answer two services could match.
+fn reviewable(q: &Question) -> bool {
+    matches!(q.qtype.as_str(), "single" | "multiple" | "judgement" | "completion")
+}
+
+/// What two answers must share to count as the same: the option letters they pick, true / false,
+/// or the text without spaces and punctuation (case ignored). None: no usable answer.
+fn vote_key(q: &Question, answer: Option<&str>) -> Option<String> {
+    let a = answer.map(str::trim).filter(|a| !a.is_empty())?;
+    let key = match q.qtype.as_str() {
+        "single" | "multiple" => {
+            matching::choice_letters(&q.options, a, q.qtype == "multiple", crate::rules::f64_or("match.similarity", 0.8))
+        }
+        "judgement" => match matching::check_judgement(a, &[], &[]) {
+            1 => "true".into(),
+            0 => "false".into(),
+            _ => String::new(),
+        },
+        _ => a.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect(),
+    };
+    (!key.is_empty()).then_some(key)
+}
+
 pub fn label(p: &Profile) -> String {
     let host = url::Url::parse(&p.endpoint)
         .ok()
@@ -791,6 +814,8 @@ pub struct Ai {
     http_proxy: String,
     min_interval: f64,
     pub batch: usize,
+    /// 多 AI 审题 (`ai_review`): two services answer, a third decides when they differ.
+    review: bool,
     lock: Mutex<AiState>,
 }
 
@@ -819,6 +844,7 @@ impl Ai {
             http_proxy: String::new(),
             min_interval: 0.0,
             batch: 5,
+            review: false,
             lock: Mutex::new(AiState {
                 current: 0,
                 last_request: None,
@@ -885,6 +911,193 @@ impl Ai {
             _ => return e.message.clone(),
         };
         format!("{reason}。原始信息：{}", e.message)
+    }
+
+    /// `call` on one given service (`pin`, for 多 AI 审题), else with failover.
+    fn call<T>(
+        &self,
+        st: &mut AiState,
+        pin: Option<usize>,
+        mut call: impl FnMut(&Self, &mut AiState, &Profile) -> Result<T, AiFail>,
+    ) -> Result<T, AiFail> {
+        match pin {
+            Some(i) => {
+                st.current = i;
+                let p = self.profiles[i].clone();
+                call(self, st, &p)
+            }
+            None => self.failover(st, call),
+        }
+    }
+
+    /// One question, on the given service or with failover.
+    fn query_on(&self, q: &Question, fb: &[String], pin: Option<usize>) -> Option<String> {
+        let mut st = self.lock.lock();
+        match self.call(&mut st, pin, |s, st, p| s.query_locked(st, p, q, fb)) {
+            Ok(a) => Some(a),
+            Err(AiFail::Api(e)) => {
+                let p = self.profile(&st);
+                error!("AI大模型答题 查询单个题目发生异常: {}", self.explain_error(&p, &e));
+                None
+            }
+            Err(AiFail::Unreadable) => None,
+        }
+    }
+
+    /// Every question (batched where it can be), on the given service or with failover.
+    fn answer_all(&self, qs: &[Question], delay: f64, fb: &[String], pin: Option<usize>) -> Vec<Option<String>> {
+        let mut results: Vec<Option<String>> = vec![None; qs.len()];
+        let before = self.lock.lock().requests_made;
+        let plain: Vec<usize> = if self.batch > 1 {
+            (0..qs.len())
+                .filter(|&i| images::image_urls(&qs[i].title, &qs[i].options).is_empty())
+                .collect()
+        } else {
+            vec![]
+        };
+        let mut alone: Vec<usize> = (0..qs.len()).filter(|i| !plain.contains(i)).collect();
+        for group in plain.chunks(self.batch) {
+            if group.len() == 1 {
+                alone.push(group[0]);
+                continue;
+            }
+            let batch: Vec<&Question> = group.iter().map(|&i| &qs[i]).collect();
+            let answers = {
+                let mut st = self.lock.lock();
+                match self.call(&mut st, pin, |s, st, p| s.query_batch(st, p, &batch, fb)) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        let why = match &e {
+                            AiFail::Api(e) => format!("{}: {}", e.type_name(), e),
+                            AiFail::Unreadable => "JSONDecodeError: 无法读懂回复".into(),
+                        };
+                        warn!("AI大模型答题 合并提问失败，改为逐题询问: {}", why);
+                        HashMap::new()
+                    }
+                }
+            };
+            for (pos, &i) in group.iter().enumerate() {
+                match answers.get(&pos) {
+                    Some(a) => results[i] = Some(a.clone()),
+                    None => alone.push(i),
+                }
+            }
+        }
+        alone.sort_unstable();
+        for i in alone {
+            if delay > 0.0 {
+                crate::stop::sleep(delay);
+            }
+            results[i] = self.query_on(&qs[i], fb, pin);
+        }
+        let answered = results.iter().filter(|r| r.as_deref().is_some_and(|s| !s.is_empty())).count();
+        if !qs.is_empty() {
+            let made = self.lock.lock().requests_made - before;
+            telemetry::count_n("ai.requests", made as i64);
+            telemetry::count_n("ai.questions", qs.len() as i64);
+            let who = pin.map(|i| format!("（{}）", label(&self.profiles[i]))).unwrap_or_default();
+            info!("本次 AI 请求{} {} 次，{} 题中回答了 {} 题", who, made, qs.len(), answered);
+        }
+        results
+    }
+
+    /// 多 AI 审题: the first two working services answer every question that can be compared
+    /// (choice, judgement, completion); the same answer is taken, a third service decides when
+    /// they differ; no majority (or no third service) leaves the question unanswered, so the
+    /// cover rate keeps a guess from being handed in. Other question types: the first answer.
+    fn query_reviewed(&self, qs: &[Question], delay: f64, fb: &[String]) -> Vec<Option<String>> {
+        let now = now_secs();
+        let down = AI_DOWN.lock().clone();
+        let order: Vec<usize> = (0..self.profiles.len())
+            .filter(|&i| down.get(&self.profiles[i].mark()).copied().unwrap_or(0.0) <= now)
+            .collect();
+        if order.len() < 2 {
+            warn!("多 AI 审题：能用的 AI 服务商不到两个，这次只用一个作答");
+            return self.answer_all(qs, delay, fb, None);
+        }
+        let (a, b, judge) = (order[0], order[1], order.get(2).copied());
+        let name = |i: usize| label(&self.profiles[i]);
+        info!(
+            "多 AI 审题：{} 和 {} 分别作答，{}",
+            name(a),
+            name(b),
+            judge.map_or(
+                "答案不同的题算没查到（再加一个备用服务商就能裁决）".to_string(),
+                |j| format!("答案不同时由 {} 裁决", name(j))
+            )
+        );
+        let first = self.answer_all(qs, delay, fb, Some(a));
+        let comparable: Vec<usize> = (0..qs.len()).filter(|&i| reviewable(&qs[i])).collect();
+        let sub: Vec<Question> = comparable.iter().map(|&i| qs[i].clone()).collect();
+        let second = if sub.is_empty() {
+            vec![]
+        } else {
+            self.answer_all(&sub, delay, fb, Some(b))
+        };
+
+        let mut out = first.clone();
+        let mut disputed: Vec<(usize, Option<String>)> = Vec::new();
+        let mut agree = 0;
+        for (pos, &i) in comparable.iter().enumerate() {
+            let other = second.get(pos).cloned().flatten();
+            let (ka, kb) = (vote_key(&qs[i], first[i].as_deref()), vote_key(&qs[i], other.as_deref()));
+            if ka.is_some() && ka == kb {
+                agree += 1;
+            } else {
+                out[i] = None;
+                disputed.push((i, other));
+            }
+        }
+        let (mut judged, mut split) = (0, 0);
+        let third = match judge {
+            Some(j) if !disputed.is_empty() => {
+                let sub: Vec<Question> = disputed.iter().map(|(i, _)| qs[*i].clone()).collect();
+                self.answer_all(&sub, delay, fb, Some(j))
+            }
+            _ => vec![None; disputed.len()],
+        };
+        for ((i, other), decider) in disputed.into_iter().zip(third) {
+            let q = &qs[i];
+            let candidates = [first[i].clone(), other, decider];
+            let keys: Vec<Option<String>> = candidates.iter().map(|c| vote_key(q, c.as_deref())).collect();
+            let winner = (0..3).find(|&x| keys[x].is_some() && keys.iter().filter(|k| **k == keys[x]).count() >= 2);
+            let title: String = q.title.chars().take(30).collect();
+            let shown = |c: &Option<String>| c.clone().unwrap_or_else(|| "（没答）".into());
+            match winner {
+                Some(w) => {
+                    judged += 1;
+                    info!(
+                        "多 AI 审题：「{}」两个答案不同（{} / {}），裁决后采用 {}",
+                        title,
+                        shown(&candidates[0]),
+                        shown(&candidates[1]),
+                        shown(&candidates[w])
+                    );
+                    out[i] = candidates[w].clone();
+                }
+                None => {
+                    split += 1;
+                    warn!(
+                        "多 AI 审题：「{}」答案没有多数（{} / {}{}），这题算没查到",
+                        title,
+                        shown(&candidates[0]),
+                        shown(&candidates[1]),
+                        if judge.is_some() {
+                            format!(" / {}", shown(&candidates[2]))
+                        } else {
+                            String::new()
+                        }
+                    );
+                }
+            }
+        }
+        telemetry::count_n("ai.review_agree", agree);
+        telemetry::count_n("ai.review_judged", judged);
+        telemetry::count_n("ai.review_split", split);
+        if !comparable.is_empty() {
+            info!("多 AI 审题：{} 题答案一致，{} 题经裁决，{} 题没有多数", agree, judged, split);
+        }
+        out
     }
 
     /// Run `call` with the first service that works (primary, then backups; recently failed last).
@@ -1187,72 +1400,23 @@ impl Source for Ai {
             .parse::<usize>()
             .map(|b| b.clamp(1, 10))
             .unwrap_or(5);
+        self.review = conf.get("ai_review").trim().eq_ignore_ascii_case("true");
+        if self.review {
+            if self.profiles.len() > 1 {
+                info!("多 AI 审题已开启：每道题由两个 AI 服务商分别作答，不一致时由第三个裁决（AI 费用约为 2～3 倍）");
+            } else {
+                warn!("多 AI 审题需要至少两个 AI 服务商（设置 → 答题 → 备用服务商），这次只用一个作答");
+            }
+        }
     }
     fn query(&self, q: &Question, fb: &[String]) -> Option<String> {
-        let mut st = self.lock.lock();
-        match self.failover(&mut st, |s, st, p| s.query_locked(st, p, q, fb)) {
-            Ok(a) => Some(a),
-            Err(AiFail::Api(e)) => {
-                let p = self.profile(&st);
-                error!("AI大模型答题 查询单个题目发生异常: {}", self.explain_error(&p, &e));
-                None
-            }
-            Err(AiFail::Unreadable) => None,
-        }
+        self.query_on(q, fb, None)
     }
     fn query_many(&self, qs: &[Question], delay: f64, fb: &[String]) -> Vec<Option<String>> {
-        let mut results: Vec<Option<String>> = vec![None; qs.len()];
-        let before = self.lock.lock().requests_made;
-        let plain: Vec<usize> = if self.batch > 1 {
-            (0..qs.len())
-                .filter(|&i| images::image_urls(&qs[i].title, &qs[i].options).is_empty())
-                .collect()
-        } else {
-            vec![]
-        };
-        let mut alone: Vec<usize> = (0..qs.len()).filter(|i| !plain.contains(i)).collect();
-        for group in plain.chunks(self.batch) {
-            if group.len() == 1 {
-                alone.push(group[0]);
-                continue;
-            }
-            let batch: Vec<&Question> = group.iter().map(|&i| &qs[i]).collect();
-            let answers = {
-                let mut st = self.lock.lock();
-                match self.failover(&mut st, |s, st, p| s.query_batch(st, p, &batch, fb)) {
-                    Ok(a) => a,
-                    Err(e) => {
-                        let why = match &e {
-                            AiFail::Api(e) => format!("{}: {}", e.type_name(), e),
-                            AiFail::Unreadable => "JSONDecodeError: 无法读懂回复".into(),
-                        };
-                        warn!("AI大模型答题 合并提问失败，改为逐题询问: {}", why);
-                        HashMap::new()
-                    }
-                }
-            };
-            for (pos, &i) in group.iter().enumerate() {
-                match answers.get(&pos) {
-                    Some(a) => results[i] = Some(a.clone()),
-                    None => alone.push(i),
-                }
-            }
+        if self.review && self.profiles.len() > 1 {
+            return self.query_reviewed(qs, delay, fb);
         }
-        alone.sort_unstable();
-        for i in alone {
-            if delay > 0.0 {
-                crate::stop::sleep(delay);
-            }
-            results[i] = self.query(&qs[i], fb);
-        }
-        let answered = results.iter().filter(|r| r.as_deref().is_some_and(|s| !s.is_empty())).count();
-        if !qs.is_empty() {
-            let made = self.lock.lock().requests_made - before;
-            telemetry::count_n("ai.requests", made as i64);
-            telemetry::count_n("ai.questions", qs.len() as i64);
-            info!("本次 AI 请求 {} 次，{} 题中回答了 {} 题", made, qs.len(), answered);
-        }
-        results
+        self.answer_all(qs, delay, fb, None)
     }
     fn check_connection(&self) -> bool {
         let mut st = self.lock.lock();
@@ -2288,6 +2452,135 @@ mod tests {
         t.query_all(&mut [q(1), q(2)], 0.0, &[]);
         t.query_all(&mut [q(1), q(2)], 0.0, &["上次有 1 题答错".to_string()]);
         assert_eq!(m.sent.lock().len(), 2);
+    }
+
+    // ---- 多 AI 审题
+
+    /// Three services (models m0 / m1 / m2) on one local server; `table` says what each model
+    /// answers to a question (found by a word of its title). Returns the server.
+    fn review_service(table: &'static [(&'static str, [&'static str; 3])]) -> crate::testsrv::Server {
+        use crate::testsrv::{Reply, Server};
+        Server::start(move |h| {
+            let body: Value = serde_json::from_slice(&h.body).unwrap_or_default();
+            let model = body["model"].as_str().unwrap_or("");
+            let i = model.trim_start_matches('m').parse::<usize>().unwrap_or(0);
+            let user = body["messages"]
+                .as_array()
+                .and_then(|a| a.last())
+                .map(|m| m["content"].to_string())
+                .unwrap_or_default();
+            let answer = table.iter().find(|(word, _)| user.contains(word)).map_or("", |(_, by)| by[i]);
+            Reply::json(&json!({"choices": [{"message": {"role": "assistant", "content": json!({"Answer": [answer]}).to_string()}}]}))
+        })
+    }
+
+    fn review_ai(srv: &crate::testsrv::Server, n: usize, review: bool) -> Ai {
+        let mut ai = Ai::new();
+        ai.profiles = (0..n)
+            .map(|i| Profile {
+                endpoint: format!("{}/v1", srv.origin),
+                key: format!("k{i}"),
+                model: format!("m{i}"),
+            })
+            .collect();
+        ai.batch = 1;
+        ai.review = review;
+        ai
+    }
+
+    fn rq(qtype: &str, title: &str, options: &str) -> Question {
+        Question {
+            id: title.into(),
+            qtype: qtype.into(),
+            title: title.into(),
+            options: options.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Who was asked which question: (model, title word).
+    fn asked(srv: &crate::testsrv::Server, words: &[&str]) -> Vec<(String, String)> {
+        sent_users(srv)
+            .into_iter()
+            .map(|(m, c)| {
+                let c = c.to_string();
+                (m, words.iter().find(|w| c.contains(*w)).map_or("?", |w| w).to_string())
+            })
+            .collect()
+    }
+
+    const REVIEW: &[(&str, [&str; 3])] = &[
+        ("加法", ["2", "B. 2", "3"]),         // same option, written differently: agreed, no third
+        ("减法", ["2", "3", "3"]),            // differ: the third sides with m1
+        ("地球是圆的", ["对", "错", "不对"]), // judgement: m1 and m2 both say false
+        ("首都", ["北京", "上海", "广州"]),   // completion: no majority, not answered
+        ("论述", ["一段话", "另一段", "x"]),  // 简答: not compared, the first answer
+    ];
+
+    fn review_questions() -> Vec<Question> {
+        vec![
+            rq("single", "加法：1+1=?", "A 3\nB 2"),
+            rq("single", "减法：5-2=?", "A 2\nB 3"),
+            rq("judgement", "地球是圆的", ""),
+            rq("completion", "中国的首都是____", ""),
+            rq("short", "论述学习的意义", ""),
+        ]
+    }
+
+    /// Two answer, the same answer is taken, a third decides when they differ, no majority leaves
+    /// the question open; 简答 is not compared (asked once).
+    #[test]
+    fn review_two_answer_a_third_decides() {
+        let srv = review_service(REVIEW);
+        let ai = review_ai(&srv, 3, true);
+        let got = ai.query_many(&review_questions(), 0.0, &[]);
+        assert_eq!(got[0].as_deref(), Some("2"));
+        assert_eq!(got[1].as_deref(), Some("3"));
+        assert_eq!(got[2].as_deref(), Some("错"));
+        assert_eq!(got[3], None, "no majority: not answered, so it is never handed in as a guess");
+        assert_eq!(got[4].as_deref(), Some("一段话"));
+        let words = ["加法", "减法", "地球是圆的", "首都", "论述"];
+        let by = |m: &str| -> Vec<String> { asked(&srv, &words).into_iter().filter(|(x, _)| x == m).map(|(_, w)| w).collect() };
+        assert_eq!(by("m0"), words);
+        assert_eq!(by("m1"), ["加法", "减法", "地球是圆的", "首都"], "简答 is not asked twice");
+        assert_eq!(by("m2"), ["减法", "地球是圆的", "首都"], "the third only sees the disputed ones");
+    }
+
+    /// Only two services: what they disagree on stays unanswered (nobody to decide).
+    #[test]
+    fn review_with_two_services_leaves_disputes_open() {
+        let srv = review_service(REVIEW);
+        let got = review_ai(&srv, 2, true).query_many(&review_questions(), 0.0, &[]);
+        assert_eq!(got[0].as_deref(), Some("2"));
+        assert_eq!((got[1].as_ref(), got[2].as_ref(), got[3].as_ref()), (None, None, None));
+        assert_eq!(got[4].as_deref(), Some("一段话"));
+    }
+
+    /// Switched off (or a single service): one answer per question, as before.
+    #[test]
+    fn review_off_asks_once() {
+        let srv = review_service(REVIEW);
+        let got = review_ai(&srv, 3, false).query_many(&review_questions(), 0.0, &[]);
+        assert_eq!(got[1].as_deref(), Some("2"));
+        assert!(sent_users(&srv).iter().all(|(m, _)| m == "m0"));
+        let srv = review_service(REVIEW);
+        let got = review_ai(&srv, 1, true).query_many(&review_questions(), 0.0, &[]);
+        assert_eq!(got[3].as_deref(), Some("北京"));
+        assert_eq!(sent_users(&srv).len(), 5);
+    }
+
+    #[test]
+    fn vote_keys() {
+        let q = rq("single", "t", "A 3\nB 2");
+        assert_eq!(vote_key(&q, Some("B. 2")), vote_key(&q, Some("2")));
+        assert_ne!(vote_key(&q, Some("3")), vote_key(&q, Some("2")));
+        assert_eq!(vote_key(&q, Some("  ")), None);
+        let m = rq("multiple", "t", "A 甲\nB 乙\nC 丙");
+        assert_eq!(vote_key(&m, Some("丙#甲")).as_deref(), Some("AC"));
+        let j = rq("judgement", "t", "");
+        assert_eq!(vote_key(&j, Some("√")), vote_key(&j, Some("正确")));
+        let c = rq("completion", "t", "");
+        assert_eq!(vote_key(&c, Some(" 北京。")), vote_key(&c, Some("北京")));
     }
 
     /// An answer model that may refuse pictures, and a vision model that describes them.

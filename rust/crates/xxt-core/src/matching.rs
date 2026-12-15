@@ -213,6 +213,30 @@ pub fn clean_res(items: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The option letters an answer picks (single: one letter, multiple: sorted, no repeats): the text
+/// is matched to an option by containment, else by similarity. Empty when nothing matches.
+pub fn choice_letters(options: &str, res: &str, multiple: bool, similarity: f64) -> String {
+    let Some(options) = multi_cut(options) else { return String::new() };
+    let pick = |a: &str| -> String {
+        match options.iter().find(|o| is_subsequence(a, o)) {
+            Some(o) => o.chars().take(1).collect(),
+            None => best_option_by_similarity(a, &options, similarity),
+        }
+    };
+    if multiple {
+        let Some(list) = multi_cut(res) else { return String::new() };
+        let mut letters: Vec<char> = clean_res(&list).iter().flat_map(|a| pick(a).chars().collect::<Vec<_>>()).collect();
+        letters.sort();
+        letters.dedup();
+        letters.into_iter().collect()
+    } else {
+        clean_res(std::slice::from_ref(&res.to_string()))
+            .first()
+            .map(|first| pick(first))
+            .unwrap_or_default()
+    }
+}
+
 // ------------------------------------------------------------------ answer checks
 
 pub const TRUE_WORDS: [&str; 9] = ["true", "t", "1", "对", "正确", "√", "是", "yes", "y"];

@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 新增（答题，1.1.0）：多 AI 审题（设置 → 答题 → 更多 AI 选项，`tiku.ai_review`，默认关）。用户反馈答题正确率低（Kerxs/Lumi#3）。打开后每道选择 / 判断 / 填空题由两个 AI 服务商（首选和第一个能用的备用）分别作答，答案一致（选择题按选中的选项字母、判断题按对错、填空按去掉空格和标点的文字比较）才采用；不一致时请下一个备用服务商裁决、取多数；没有多数或没有第三个服务商时这题算没查到，最低覆盖率就会挡住提交，不会靠猜交上去。简答题没法比较，只问一个。日志写明每道有分歧的题和裁决结果，统计 `ai.review_agree` / `ai.review_judged` / `ai.review_split`。答案对到选项的逻辑抽成 `matching::choice_letters`，`fill_answers` 和审题共用。AI 费用约为 2～3 倍；只有一个服务商时提示去加备用服务商。测试：`review_two_answer_a_third_decides`、`review_with_two_services_leaves_disputes_open`、`review_off_asks_once`、`vote_keys`。兼容：新设置项，旧配置没有时为关。
+
 - 修复（统计，热更新 Version 1.0.2-Hotfix 0.0.1）：1.0.0 起任务进程的统计一条都没进后台（运行次数、视频、章节、答题全是 0，只有界面的启动 / 退出 / 内存）。原因是 `run.rs` 结束时以 kind `"worker"` 保存报告，统计后台只收 `run` / `app` / `crash`，整条以 400 拒收；被拒的报告又一直留在队列最前面，后面的报告也发不出去。本机“匿名统计”里的运行次数也一直是 0。现在以 `"run"` 保存；后台明确拒收（400 / 413）的报告直接丢弃，不再挡住后面的；队列里旧版本留下的 `"worker"` 报告改成 `"run"`（补上 `runs: 1`）发出，已积压的统计不会丢。测试：`a_run_reports_as_kind_run_and_the_queue_empties`（`xxt-worker/tests/telemetry.rs`，修复前失败）、`refused_reports_do_not_block_the_queue`。兼容：服务器不用改。
 - 修复（答题，热更新 Version 1.0.2-Hotfix 0.0.2，Kerxs/Lumi#3）：作业不再随机作答后提交。作业以前没有覆盖率门槛，查不到答案的题随机选、整份照样提交，正确率低。现在和章节检测一样：查到答案的题达到“最低题库覆盖率”（`tiku.cover_rate`）才提交；不够时只保存查到的答案（其余留空）、不提交，并提醒用户自己补完；一题都没查到就不动这份作业（保留用户自己存的草稿）。只保存时（含关了“作业自动提交”）查不到的题也留空。判断题的答案既不像“对”也不像“错”时不再抛硬币，算没查到（`judgement_select` 返回 `Option<bool>`）。没有可用的答题来源时，开始运行就在日志里提示去设置。测试：`homework_below_cover_rate_saves_only_found_answers`、`homework_with_no_answer_found_is_left_alone`（`scenario_homework_live.rs`，修复前失败）、`judgement_answer_that_says_neither_is_none`。兼容：设置项不变。
 

@@ -539,7 +539,7 @@
      "key": "",
      "type": "more",
      "label": "更多 AI 选项",
-     "hint": "本机模型、题目图片、代理、合并提问、请求间隔",
+     "hint": "本机模型、题目图片、代理、合并提问、多 AI 审题、请求间隔",
      "default": "",
      "show": {
       "key": "tiku.provider",
@@ -797,6 +797,22 @@
      "more": true
     },
     {
+     "id": "tiku.ai_review",
+     "section": "tiku",
+     "key": "ai_review",
+     "type": "switch",
+     "label": "多 AI 审题",
+     "hint": "每道题由两个 AI 服务商分别作答，答案一致才采用，不一致时由第三个裁决；没有多数的题算没查到，不会靠猜提交。需要至少两个服务商（三个才能裁决），AI 费用约为 2～3 倍",
+     "default": "false",
+     "show": {
+      "key": "tiku.provider",
+      "has": [
+       "AI"
+      ]
+     },
+     "more": true
+    },
+    {
      "id": "tiku.check_llm_connection",
      "section": "tiku",
      "key": "check_llm_connection",
@@ -1003,6 +1019,7 @@
  ],
  "more_ai": [
   "tiku.ai_batch",
+  "tiku.ai_review",
   "tiku.check_llm_connection",
   "tiku.http_proxy",
   "tiku.image_mode",
