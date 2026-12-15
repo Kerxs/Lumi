@@ -1583,27 +1583,25 @@ impl Tiku {
         }
     }
 
-    pub fn judgement_select(&self, answer: &str) -> bool {
+    /// A 判断题 answer as true / false; None when it says neither (not counted as found).
+    pub fn judgement_select(&self, answer: &str) -> Option<bool> {
         if self.disabled {
-            return false;
+            return None;
         }
         let a = answer.trim().to_lowercase();
         if matching::TRUE_WORDS.contains(&a.as_str()) {
-            return true;
+            return Some(true);
         }
         if matching::FALSE_WORDS.contains(&a.as_str()) {
-            return false;
+            return Some(false);
         }
         if self.true_list.iter().any(|x| x.to_lowercase() == a || *x == a) {
-            true
+            Some(true)
         } else if self.false_list.iter().any(|x| x.to_lowercase() == a || *x == a) {
-            false
+            Some(false)
         } else {
-            error!(
-                "无法判断答案 -> {} 对应的是正确还是错误, 请自行判断并加入配置文件重启脚本, 本次将会随机选择选项",
-                a
-            );
-            rand::random::<bool>()
+            error!("无法判断答案 -> {} 对应的是正确还是错误，这道题不算查到答案", a);
+            None
         }
     }
 
@@ -2196,6 +2194,16 @@ mod tests {
         t.fallback = sources.len() > 1;
         t.sources = sources;
         t
+    }
+
+    /// A 判断题 answer that says neither true nor false is not an answer (it used to be a coin flip).
+    #[test]
+    fn judgement_answer_that_says_neither_is_none() {
+        let t = tiku(vec![]);
+        assert_eq!(t.judgement_select("正确"), Some(true));
+        assert_eq!(t.judgement_select("错误"), Some(false));
+        assert_eq!(t.judgement_select("也许"), None);
+        assert_eq!(Tiku::dummy().judgement_select("正确"), None, "no answer source");
     }
 
     /// cache.json lives in the data directory: a fresh one per test, under the global lock.

@@ -188,6 +188,9 @@ pub fn filter_courses(all: &[Obj], wanted: &[String]) -> std::result::Result<Vec
 
 fn build_chaoxing(common: &Common, ini: &Ini) -> std::result::Result<Chaoxing, Outcome> {
     let tiku = Tiku::from_config(ini);
+    if tiku.disabled {
+        warn!("没有可用的答题来源：章节检测和作业不会自动作答。请到 设置 → 答题来源 选择 AI 大模型或题库");
+    }
     let provider = ini.get_or("tiku", "provider", "");
     let uses_llm = provider.split(',').map(str::trim).any(|n| n == "AI" || n == "SiliconFlow");
     if uses_llm && ini.get_or("tiku", "check_llm_connection", "true").to_lowercase() == "true" {

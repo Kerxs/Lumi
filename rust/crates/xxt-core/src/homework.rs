@@ -309,8 +309,9 @@ pub fn parse_work_page(html: &str) -> WorkPage {
     page
 }
 
-/// The POST body after `fill_answers` filled the questions.
-pub fn build_form(page: &WorkPage, submit: bool) -> Vec<(String, String)> {
+/// The POST body after `fill_answers` filled the questions. `sources`: `fill_answers`' sources;
+/// when given, only answers that were found (`cover`) are filled in, the rest are left empty.
+pub fn build_form(page: &WorkPage, submit: bool, sources: Option<&[String]>) -> Vec<(String, String)> {
     static SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"[;；,，\n|]+|\s{2,}").unwrap());
     let mut form = page.form.clone();
     let set = |form: &mut Vec<(String, String)>, k: String, v: String| match form.iter_mut().find(|(n, _)| *n == k) {
@@ -320,11 +321,13 @@ pub fn build_form(page: &WorkPage, submit: bool) -> Vec<(String, String)> {
     let mut ids = Vec::new();
     for (i, q) in page.questions.iter().enumerate() {
         ids.push(q.id.clone());
-        set(&mut form, format!("answer{}", q.id), q.answer.clone());
+        let keep = sources.is_none_or(|s| s.get(i).is_some_and(|x| x == "cover"));
+        let answer = if keep { q.answer.clone() } else { String::new() };
+        set(&mut form, format!("answer{}", q.id), answer.clone());
         set(&mut form, format!("answertype{}", q.id), q.type_code.clone());
         let blanks = page.blanks.get(i).copied().unwrap_or(0);
         if blanks > 1 && q.qtype == "completion" {
-            let parts: Vec<&str> = SPLIT.split(&q.answer).filter(|p| !p.trim().is_empty()).collect();
+            let parts: Vec<&str> = SPLIT.split(&answer).filter(|p| !p.trim().is_empty()).collect();
             for b in 0..blanks {
                 set(
                     &mut form,
@@ -384,7 +387,8 @@ fn preview_questions(qs: &[Question], sources: &[String], origins: &[String]) ->
         .collect()
 }
 
-/// Answer one 作业: "submitted", "saved" or "skipped".
+/// Answer one 作业: "submitted", "saved", "skipped", or "partial" (too few answers found: only the
+/// found ones saved, not submitted; nothing at all found: not touched) for the user to finish.
 pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'static str> {
     let r = http::session().send(Request::get(&hw.url))?;
     if r.status != 200 {
@@ -418,10 +422,20 @@ pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'stati
         0
     };
     info!("作业「{}」：{} 题，查到答案 {} 题（{}%）", hw.title, total, found, cover);
+    // never random answers in a 作业: below the coverage (设置 → 答题 → 最低题库覆盖率) only the
+    // found answers are saved, and with none found the 作业 is left as it is (a draft kept)
+    let enough = total > 0 && found as f64 >= cx.tiku.cover_rate * total as f64 - 1e-9;
+    if found == 0 {
+        event::work_preview(json!({"phase": "failed", "title": title, "msg": "没有查到答案，留给你自己完成"}));
+        info!("作业「{}」没有查到任何答案，未作答，请自己完成", hw.title);
+        return Ok("partial");
+    }
+    let submit = submit && enough;
     event::work_preview(
         json!({"phase": "filled", "title": title, "cover_rate": cover, "submit": submit, "questions": preview_questions(&page.questions, &sources, &origins)}),
     );
-    let form = build_form(&page, submit);
+    // only saved (not submitted): like 章节检测, answers not found are left empty
+    let form = build_form(&page, submit, (!submit).then_some(sources.as_slice()));
     let res = cx.post_work_form(&form)?;
     let data = res
         .json()
@@ -437,6 +451,14 @@ pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'stati
     }
     event::work_preview(json!({"phase": if submit { "submitted" } else { "saved" }, "title": title, "msg": msg}));
     info!("{}作业「{}」", if submit { "已提交" } else { "已保存（未提交）" }, hw.title);
+    if !enough {
+        info!(
+            "作业「{}」查到答案的题目不到 {:.0}%，只保存了查到的答案、没有提交，请自己补完",
+            hw.title,
+            cx.tiku.cover_rate * 100.0
+        );
+        return Ok("partial");
+    }
     Ok(if submit { "submitted" } else { "saved" })
 }
 
@@ -476,6 +498,13 @@ pub fn run_homework(cx: &Chaoxing, course: &Obj, submit: bool) -> Counts {
         match do_homework(cx, hw, submit) {
             Ok("submitted") => counts.submitted += 1,
             Ok("saved") => counts.saved += 1,
+            Ok("partial") => {
+                counts.saved += 1;
+                let job = manual::obj(
+                    json!({"type": "other", "card_type": "homework", "jobid": hw.param("workId").unwrap_or(&hw.title), "name": hw.title}),
+                );
+                manual::report(course, &manual::obj(json!({"id": "homework", "title": "作业"})), &job, true);
+            }
             Ok(_) => counts.skipped += 1,
             Err(e) => {
                 counts.failed += 1;

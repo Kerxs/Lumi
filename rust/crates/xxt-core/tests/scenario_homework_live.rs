@@ -89,6 +89,85 @@ fn homework_only_saved_when_submit_is_off() {
     assert_eq!(m.to("/work/addStudentWorkNew")[0].form("pyFlag"), "1");
 }
 
+/// Four questions, only the first found (a 判断题 answered "也许" is not found either): below
+/// cover_rate nothing random goes in. Only the found answer is saved (pyFlag 1), the others are
+/// left empty, and the 作业 goes to the user. Before: all four filled (three at random) and submitted.
+const HW_FOUR: &str = r#"<form id="submitForm"><input type="hidden" name="workId" value="71"/><input type="hidden" name="courseId" value="100"/>
+<div class="questionLi" data="9"><h3 class="mark_name">1. 一加一等于几（单选题）</h3>
+<div class="answerBg"><span class="num_option" data="A">A</span><div class="answer_p">2</div></div>
+<div class="answerBg"><span class="num_option" data="B">B</span><div class="answer_p">3</div></div>
+<input type="hidden" name="answertype9" value="0"/></div>
+<div class="questionLi" data="10"><h3 class="mark_name">2. 二加二等于几（单选题）</h3>
+<div class="answerBg"><span class="num_option" data="A">A</span><div class="answer_p">4</div></div>
+<div class="answerBg"><span class="num_option" data="B">B</span><div class="answer_p">5</div></div>
+<input type="hidden" name="answertype10" value="0"/></div>
+<div class="questionLi" data="11"><h3 class="mark_name">3. 三加三等于几（单选题）</h3>
+<div class="answerBg"><span class="num_option" data="A">A</span><div class="answer_p">6</div></div>
+<div class="answerBg"><span class="num_option" data="B">B</span><div class="answer_p">7</div></div>
+<input type="hidden" name="answertype11" value="0"/></div>
+<div class="questionLi" data="12"><h3 class="mark_name">4. 地球是圆的（判断题）</h3>
+<div class="answerBg"><span class="num_option" data="true">A</span><div class="answer_p">对</div></div>
+<div class="answerBg"><span class="num_option" data="false">B</span><div class="answer_p">错</div></div>
+<input type="hidden" name="answertype12" value="3"/></div></form>"#;
+
+fn homework_four(m: &Mock, r: &Req) -> Option<(u16, &'static str, String)> {
+    if r.path.ends_with("/mooc2/work/dowork") && r.q("workId") == "71" {
+        return Some((200, HTML, HW_FOUR.into()));
+    }
+    if r.path == "/adapter" {
+        let q = serde_json::from_str::<serde_json::Value>(&r.body).unwrap_or_default()["question"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let best: Vec<&str> = if q.contains("一加一") {
+            vec!["2"]
+        } else if q.contains("地球") {
+            vec!["也许"]
+        } else {
+            vec![]
+        };
+        return Some((200, JSON, json!({"answer": {"bestAnswer": best}}).to_string()));
+    }
+    homework(m, r)
+}
+
+#[test]
+fn homework_below_cover_rate_saves_only_found_answers() {
+    let _g = SERIAL.lock();
+    let (m, out) = scene::run(json!({}), HW_ON, TIKU, homework_four);
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(out.has("作业「第一次作业」：4 题，查到答案 1 题（25%）"), "{log}");
+    assert!(out.has("只保存了查到的答案、没有提交"), "{log}");
+    let sub = m.to("/work/addStudentWorkNew");
+    assert_eq!(sub.len(), 1);
+    assert_eq!(sub[0].form("pyFlag"), "1", "not submitted");
+    assert_eq!(sub[0].form("answer9"), "A");
+    for id in ["10", "11", "12"] {
+        assert_eq!(sub[0].form(&format!("answer{id}")), "", "question {id}: nothing random");
+    }
+    let manual = out.manual();
+    assert!(manual.iter().any(|(n, r, c)| n == "第一次作业" && !r && !c), "{manual:?}");
+}
+
+/// Nothing found at all: the 作业 is not touched (a draft of the user's is kept) and goes to the user.
+#[test]
+fn homework_with_no_answer_found_is_left_alone() {
+    let _g = SERIAL.lock();
+    let none = |m: &Mock, r: &Req| {
+        if r.path == "/adapter" {
+            return Some((200, JSON, json!({"answer": {"bestAnswer": []}}).to_string()));
+        }
+        homework(m, r)
+    };
+    let (m, out) = scene::run(json!({}), HW_ON, TIKU, none);
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(out.has("作业「第一次作业」没有查到任何答案，未作答"), "{log}");
+    assert!(m.to("/work/addStudentWorkNew").is_empty(), "{log}");
+    assert!(out.manual().iter().any(|(n, _, _)| n == "第一次作业"));
+}
+
 /// An open in-class quiz is announced at once; a finished one or another kind is not.
 #[test]
 fn open_class_activities_are_announced() {

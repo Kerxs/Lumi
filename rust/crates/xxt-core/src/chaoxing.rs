@@ -1379,10 +1379,10 @@ impl Chaoxing {
                             }
                         }
                         "judgement" => {
-                            answer = if self.tiku.judgement_select(&res) {
-                                "true".into()
-                            } else {
-                                "false".into()
+                            answer = match self.tiku.judgement_select(&res) {
+                                Some(true) => "true".into(),
+                                Some(false) => "false".into(),
+                                None => String::new(),
                             }
                         }
                         _ => answer = res.clone(),
