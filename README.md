@@ -13,7 +13,7 @@
   <a href="https://github.com/Kerxs/Lumi/releases/latest"><img src="https://img.shields.io/github/v/release/Kerxs/Lumi?label=release&color=f97316" alt="最新版本"></a>
   <a href="https://github.com/Kerxs/Lumi/releases"><img src="https://img.shields.io/github/downloads/Kerxs/Lumi/total?label=downloads&color=22c55e&logo=github" alt="下载量"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-f97316" alt="GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%20%C2%B7%20Android%207%2B-2563eb" alt="Windows 10/11 · Linux · Android 7+">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%20%C2%B7%20Android%207%2B-2563eb" alt="Windows · Linux · Android">
 </p>
 
 <p align="center">
