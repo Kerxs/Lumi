@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 修复（统计，热更新 Version 1.0.2-Hotfix 0.0.1）：1.0.0 起任务进程的统计一条都没进后台（运行次数、视频、章节、答题全是 0，只有界面的启动 / 退出 / 内存）。原因是 `run.rs` 结束时以 kind `"worker"` 保存报告，统计后台只收 `run` / `app` / `crash`，整条以 400 拒收；被拒的报告又一直留在队列最前面，后面的报告也发不出去。本机“匿名统计”里的运行次数也一直是 0。现在以 `"run"` 保存；后台明确拒收（400 / 413）的报告直接丢弃，不再挡住后面的；队列里旧版本留下的 `"worker"` 报告改成 `"run"`（补上 `runs: 1`）发出，已积压的统计不会丢。测试：`a_run_reports_as_kind_run_and_the_queue_empties`（`xxt-worker/tests/telemetry.rs`，修复前失败）、`refused_reports_do_not_block_the_queue`。兼容：服务器不用改。
+
 ## 1.0.2（2026-12-14）
 
 - 新增（热更新）：任务核心可以热更新，不用重装：电脑和 Linux 换任务程序（`chaoxing-worker`），手机换 `libxxtplus.so`；只给完全相同的应用版本，签名、哈希、撤回、失败 3 次退回自带核心，规则同规则包（`xxt-core/src/hotpatch.rs`、`HotLoader.kt`）。第一次用到时弹公告“热更新 / Version 1.0.2-Hotfix 0.0.1 / 更新内容”，关于页和运行日志显示同样的版本；没有热更新时只显示 `Version 1.0.2`、不弹公告。设置开关“自动更新任务规则”改名“自动热更新”（还是 `common.hot_update`，默认开）。发布工具 `.github/workflows/hotfix.yml` + `packaging/hotfix.py`。测试：`hotpatch` 模块测试、`xxt-worker/tests/hotfix.rs`、`packaging/test_hotfix.py`。兼容：旧版本不受影响，规则包渠道照旧；新的清单 `patch-manifest.json` 只有 1.0.2 起认识。

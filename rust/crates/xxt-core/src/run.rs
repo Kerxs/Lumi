@@ -435,7 +435,7 @@ pub fn run(config: &Path) -> i32 {
             EXIT_CRASH
         }
     };
-    telemetry::save("worker");
+    telemetry::save("run");
     telemetry::flush(6.0);
     code
 }

@@ -680,13 +680,11 @@ fn post_pinned(url: &url::Url, body: &[u8]) -> Result<u16, String> {
         .ok_or_else(|| "no response".into())
 }
 
-fn post(url: &str, report: &Value) -> bool {
+/// The collector's answer (None: not reached).
+fn post(url: &str, report: &Value) -> Option<u16> {
     let body = serde_json::to_vec(report).unwrap_or_default();
     if url == TELEMETRY_URL {
-        return url::Url::parse(url)
-            .ok()
-            .and_then(|u| post_pinned(&u, &body).ok())
-            .is_some_and(|s| (200..300).contains(&s));
+        return url::Url::parse(url).ok().and_then(|u| post_pinned(&u, &body).ok());
     }
     let client = crate::http::Client::plain(Some(String::new()), true);
     let req = crate::http::Request::post(url)
@@ -695,7 +693,18 @@ fn post(url: &str, report: &Value) -> bool {
         .timeout_all(UPLOAD_TIMEOUT as f64);
     let mut req = req;
     req.body = Some(("application/json".into(), body));
-    client.send(req).is_ok_and(|r| (200..300).contains(&r.status))
+    client.send(req).ok().map(|r| r.status)
+}
+
+/// Reports queued by 1.0.0–1.0.2 task processes said kind "worker", which the collector never
+/// accepted (it knows run / app / crash): send them as the run reports they are.
+fn upgrade_queued(report: &mut Value) {
+    if report["kind"] == "worker" {
+        report["kind"] = json!("run");
+        if let Some(counts) = report["counts"].as_object_mut() {
+            counts.entry("runs").or_insert(json!(1));
+        }
+    }
 }
 
 fn send_queue() {
@@ -711,8 +720,13 @@ fn send_queue() {
         return;
     };
     while !left.is_empty() && enabled() {
-        if !post(&url, &left[0]) {
-            break;
+        upgrade_queued(&mut left[0]);
+        match post(&url, &left[0]) {
+            Some(200..=299) => {}
+            // refused for what it is (invalid, too large): sending it again never helps, and
+            // keeping it would hold back every report behind it
+            Some(400 | 413) => debug!("统计报告被服务器拒收，已丢弃"),
+            _ => break,
         }
         left.remove(0);
     }
@@ -968,6 +982,47 @@ mod tests {
         assert_eq!(last["counts"]["video.ok"], 1);
         assert_eq!(last["id"].as_str().unwrap().len(), 32);
         assert!(srv.hits().iter().all(|h| h.method == "POST" && h.path == "/v1/report"));
+
+        configure(false, d, "worker");
+        std::env::remove_var("XXTPLUS_TELEMETRY_URL");
+    }
+
+    /// What the collector refuses (400 / 413) leaves the queue instead of holding back the rest;
+    /// reports that older task processes queued as kind "worker" go out as run reports.
+    #[test]
+    fn refused_reports_do_not_block_the_queue() {
+        use crate::testsrv::{Reply, Server};
+        let _g = crate::testsrv::lock();
+        // like the collector (server/telemetry/worker.js clean): only these kinds
+        let srv = Server::start(|h| {
+            let r: Value = serde_json::from_slice(&h.body).unwrap_or_default();
+            if ["run", "app", "crash"].contains(&r["kind"].as_str().unwrap_or("")) {
+                Reply::ok("{}")
+            } else {
+                Reply::new(400, "invalid report")
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let d = Some(dir.path());
+        std::env::set_var("XXTPLUS_TELEMETRY_URL", format!("{}/v1/report", srv.origin));
+        configure(true, d, "worker");
+        let old = |kind: &str| {
+            json!({"v": SCHEMA, "kind": kind, "id": install_id(d, true), "app": "1.0.1", "os": "Windows 11",
+                   "proc": "worker", "counts": {"video.ok": 3}})
+        };
+        write(&queue_path(d, Some("worker")), &json!([old("worker"), old("bogus")]));
+        count("video.ok");
+        save("run");
+        flush(5.0);
+        assert_eq!(pending(d), 0, "nothing stays stuck");
+        let sent: Vec<Value> = srv.hits().iter().map(|h| serde_json::from_slice(&h.body).unwrap()).collect();
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert_eq!(sent[0]["kind"], "run");
+        assert_eq!(sent[0]["counts"]["runs"], 1);
+        assert_eq!(sent[0]["counts"]["video.ok"], 3);
+        assert_eq!(sent[1]["kind"], "bogus");
+        assert_eq!(sent[2]["kind"], "run");
+        assert_eq!(sent[2]["counts"]["video.ok"], 1);
 
         configure(false, d, "worker");
         std::env::remove_var("XXTPLUS_TELEMETRY_URL");
