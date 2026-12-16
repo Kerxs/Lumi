@@ -59,6 +59,19 @@
 
         <!-- Starts a run again after the system ended the task process (alarm, see Watchdog). In the
              task's process, so it can tell whether the task is still running. -->
+        <!-- 屏幕读题: only after the user turns it on in the system's accessibility settings -->
+        <service
+            android:name=".ScreenReadService"
+            android:exported="false"
+            android:label="@string/screen_read_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/screen_read_service" />
+        </service>
         <receiver
             android:name=".Watchdog"
             android:exported="false"

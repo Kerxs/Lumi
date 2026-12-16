@@ -48,6 +48,8 @@ object NativeBridge {
     @JvmStatic external fun stop()
     /** 验证码识别 (tests): "" when it cannot be read. */
     @JvmStatic external fun readCaptcha(png: ByteArray): String
+    /** 屏幕读题: blocks until done; calls back `screen` (ScreenReadService.Screen) on this thread. */
+    @JvmStatic external fun screenRun(config: String, screen: Any): String
 }
 
 /**
@@ -105,6 +107,8 @@ object TaskBridge {
     }
 
     fun settingsSchema(ctx: Context): String = ready(ctx).settingsSchema()
+    /** 屏幕读题 once (ScreenReadService): the summary JSON or {"error"}. Off the main thread. */
+    fun screenRun(ctx: Context, screen: Any): String = ready(ctx).screenRun(configFile(ctx).absolutePath, screen)
     fun loadSettings(ctx: Context): String =
         ready(ctx).loadSettings(configFile(ctx).absolutePath, templateFile(ctx).absolutePath)
 

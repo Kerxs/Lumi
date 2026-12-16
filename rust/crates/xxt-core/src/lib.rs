@@ -38,6 +38,7 @@ pub mod rules;
 pub mod run;
 pub mod scheduler;
 pub mod schema;
+pub mod screenread;
 pub mod secret;
 pub mod settings;
 pub mod stop;

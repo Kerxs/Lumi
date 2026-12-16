@@ -247,6 +247,24 @@ component UpgradePage inherits VerticalLayout {
     Feature { glyph: Icons.download; text: "热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。"; }
 }
 
+component UpgradeScreenPage inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    Heading {
+        title: "Lumi 1.2.0 新功能";
+        text: "屏幕读题：随堂练习、课堂活动和考试，也能帮你读题、作答、填写。";
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        ReviewStep { n: "1"; text: "打开题目页面"; }
+        ReviewStep { n: "2"; text: "按 Ctrl+Alt+Q，或托盘菜单“屏幕读题”"; }
+        ReviewStep { n: "3"; text: "读题、查答案、填写；查到的题够多才自动交卷"; }
+    }
+    Feature { glyph: Icons.quiz; text: "答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。"; }
+    Feature { glyph: Icons.check; text: "只在你按快捷键时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。"; }
+    Muted { text: "默认关闭，在“设置 → 屏幕读题”里打开。考试中使用可能违反学校规定，后果由你自行承担。"; }
+}
+
 component UpgradeSettingsPage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
@@ -412,7 +430,7 @@ export component Onboarding inherits Rectangle {
             alignment: center;
             vertical-stretch: 1;
             // the 1.1.0 pages are short: their card fits them (centred) instead of filling the window
-            if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings": VerticalLayout {
+            if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings" || Ctl.guide-step == "upgrade_screen": VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: min(640px, root.width - 48px);
@@ -424,10 +442,11 @@ export component Onboarding inherits Rectangle {
                         padding: 28px;
                         if Ctl.guide-step == "upgrade": UpgradePage { }
                         if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                        if Ctl.guide-step == "upgrade_screen": UpgradeScreenPage { }
                     }
                 }
             }
-            if Ctl.guide-step != "upgrade" && Ctl.guide-step != "upgrade_settings": Rectangle {
+            if Ctl.guide-step != "upgrade" && Ctl.guide-step != "upgrade_settings" && Ctl.guide-step != "upgrade_screen": Rectangle {
                 width: min(640px, root.width - 48px);
                 background: Theme.surface;
                 border-radius: Theme.radius-large;

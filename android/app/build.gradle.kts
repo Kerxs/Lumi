@@ -99,8 +99,8 @@ android {
         // of old installs (below 100000), or the update would not install over them
         // a test build "1.1.0-Beta<n>" (shown "1.1.0 Beta<n>"): the release's code - 10 + n, so the
         // release of the same number installs over it
-        versionCode = 110100
-        versionName = "1.1.0"
+        versionCode = 110191
+        versionName = "1.2.0-Beta1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -140,6 +140,8 @@ android {
 
     sourceSets["main"].assets.srcDir(sharedAssets.get().asFile)
     sourceSets["main"].jniLibs.srcDir(rustLibs.get().asFile)
+    // the made-up exam page of the 屏幕读题 tests (ScreenReadTest), shared with the desktop's
+    sourceSets["androidTest"].assets.srcDir("../../rust/crates/xxt-core/tests/fixtures/screen")
 
     // The native library is compressed inside the APK (a much smaller download); the system unpacks it
     // when installing.

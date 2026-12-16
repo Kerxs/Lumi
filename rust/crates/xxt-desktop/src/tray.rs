@@ -16,6 +16,7 @@ mod imp {
     const ID_SHOW: usize = 1;
     const ID_RUN: usize = 2;
     const ID_QUIT: usize = 3;
+    const ID_SCREEN: usize = 4;
 
     thread_local! {
         static HWND_: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
@@ -102,6 +103,7 @@ mod imp {
             AppendMenuW(m, MF_STRING, ID_SHOW, wide("显示主窗口").as_ptr());
             let run = if RUNNING.with(Cell::get) { "停止运行" } else { "开始运行" };
             AppendMenuW(m, MF_STRING, ID_RUN, wide(run).as_ptr());
+            AppendMenuW(m, MF_STRING, ID_SCREEN, wide("屏幕读题").as_ptr());
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(m, MF_STRING, ID_QUIT, wide("退出 Lumi 课光").as_ptr());
             let mut pt = POINT { x: 0, y: 0 };
@@ -128,6 +130,8 @@ mod imp {
                     }
                 }),
                 ID_QUIT => crate::app::with_app(crate::quit),
+                // after the menu closes the page under it is in front again
+                ID_SCREEN => crate::app::ui(crate::screenread::start),
                 _ => {}
             }
         }
@@ -266,6 +270,12 @@ mod imp {
                             }
                         })
                     }),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem {
+                    label: "屏幕读题".into(),
+                    activate: Box::new(|_| crate::app::ui(crate::screenread::start)),
                     ..Default::default()
                 }
                 .into(),

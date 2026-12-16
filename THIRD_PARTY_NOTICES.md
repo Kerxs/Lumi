@@ -25,6 +25,7 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | parley、parley_engine | 0.12 | MIT 或 Apache-2.0；parley_engine 有本项目的修改（`rust/patches/README.md`） | 界面文字排版 |
 | tiny-skia、femtovg | 0.12 / 0.28 | BSD-3-Clause / MIT 或 Apache-2.0 | 界面绘制 |
 | jni | 0.21 | MIT 或 Apache-2.0 | 手机版 Kotlin 与 Rust 的接口 |
+| windows（微软） | 0.62 | MIT 或 Apache-2.0 | 电脑版屏幕读题（UI Automation 读取和填写页面） |
 
 其余依赖（约 500 个，含构建时才用的）都是 MIT、Apache-2.0、BSD、ISC、Zlib、BSL-1.0、Unicode-3.0、MPL-2.0、CC0 等宽松许可证。MPL-2.0 的 selectors / cssparser / dtoa-short 未经修改，源码见 crates.io。
 
@@ -34,7 +35,8 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 |---|---|---|
 | ksni | Unlicense | 托盘图标（StatusNotifierItem） |
 | Fluent UI System Icons（微软） | MIT | 界面图标（`lumi-icons.ttf`，只取用到的 46 个，编译进程序；Windows 用系统的 Segoe Fluent Icons） |
-| zbus、secret-service | MIT / MIT 或 Apache-2.0 | D-Bus：通知、防止睡眠、系统密钥环 |
+| zbus、secret-service | MIT / MIT 或 Apache-2.0 | D-Bus：通知、防止睡眠、系统密钥环、屏幕读题（AT-SPI） |
+| x11rb | MIT 或 Apache-2.0 | 屏幕读题的快捷键、截图和点击（X11） |
 | gtk-rs（gtk、glib、gdk 等）、webkit2gtk-rs | MIT | `lumi-preview` 调用系统的 WebKitGTK |
 | WebKitGTK、GTK、GStreamer | LGPL-2.1 及以上，系统组件，不随发行包分发（`lumi-preview` 动态链接系统里的库） | 视频预览 |
 

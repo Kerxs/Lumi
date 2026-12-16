@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lumi 课光</string>
+    <string name="screen_read_label">Lumi 课光 屏幕读题</string>
+    <string name="screen_read_description">打开后，Lumi 课光在屏幕边上显示一个“读题”按钮。只有点它时才读取当前屏幕上的题目，交给你在 Lumi 里设置的题库或 AI 作答并填写；不会在后台读取屏幕。设置了防截屏的页面不会读取。</string>
     <string name="channel_task">任务运行</string>
     <string name="channel_task_desc">任务运行时常驻通知，保证息屏后继续运行</string>
     <string name="channel_alert">运行提醒</string>

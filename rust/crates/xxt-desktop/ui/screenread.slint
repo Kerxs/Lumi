@@ -1,0 +1,119 @@
+// 屏幕读题 panel: a small window on top of the page being read. Lists every question with its
+// answer, where the answer came from, and whether it was filled in.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Label, Muted, AppButton, StatusPill } from "widgets.slint";
+
+export struct ScreenItem {
+    no: int,
+    title: string,
+    answer: string,
+    source: string,
+    // read / unsure / filled / unconfirmed / failed
+    state: string,
+}
+
+export component ScreenPanel inherits Window {
+    title: "Lumi 课光 · 屏幕读题";
+    icon: @image-url("assets/icon32.png");
+    always-on-top: true;
+    preferred-width: 380px;
+    preferred-height: 520px;
+    min-width: 320px;
+    min-height: 260px;
+    background: Theme.bg;
+    default-font-family: Theme.ui-font;
+
+    // reading / answering / filled / submitted / not_submitted / error
+    in property <string> phase: "reading";
+    in property <string> message;
+    in property <[ScreenItem]> items;
+    in property <bool> busy: true;
+    callback reread();
+    callback close-panel();
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label {
+                text: "屏幕读题";
+                font-size: 16px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+            }
+            StatusPill {
+                text: phase == "submitted" ? "已交卷" : phase == "error" ? "出错" : phase == "not_submitted" ? "未交卷"
+                    : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在作答" : "正在读取";
+                kind: phase == "submitted" ? "done" : phase == "error" ? "error" : phase == "not_submitted" ? "waiting"
+                    : busy ? "running" : "";
+            }
+        }
+        if message != "": Rectangle {
+            background: phase == "error" ? Theme.danger-soft : phase == "not_submitted" ? Theme.warning-soft : Theme.surface-alt;
+            border-radius: Theme.radius;
+            HorizontalLayout {
+                padding: 10px;
+                Muted {
+                    text: message;
+                    color: phase == "error" ? Theme.danger : phase == "not_submitted" ? Theme.warning : Theme.text;
+                    font-size: 13px;
+                }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 8px;
+                for it in items: Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: it.state == "failed" ? Theme.danger : it.state == "unsure" ? Theme.warning : Theme.border;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        Muted {
+                            text: it.no + ". " + it.title;
+                            color: Theme.text;
+                            font-size: 13px;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Label {
+                                text: it.answer == "" ? "没查到答案" : "答案：" + it.answer;
+                                font-weight: it.answer == "" ? 400 : 700;
+                                color: it.answer == "" ? Theme.warning : Theme.text;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                            }
+                            Muted {
+                                text: (it.source == "ai" ? "AI" : it.source == "tiku" ? "题库" : it.source == "review" ? "多 AI" : "")
+                                    + (it.state == "filled" ? " · 已填" : it.state == "failed" ? " · 没填上" : it.state == "unconfirmed" ? " · 已点（未确认）" : it.state == "unsure" ? " · 请自己作答" : "");
+                                color: it.state == "failed" ? Theme.danger : it.state == "filled" ? Theme.success : Theme.muted;
+                                vertical-alignment: center;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            AppButton {
+                text: "重新读取";
+                enabled: !busy;
+                clicked => { root.reread(); }
+            }
+            AppButton {
+                text: "关闭";
+                kind: "primary";
+                clicked => { root.close-panel(); }
+            }
+        }
+    }
+}

@@ -49,7 +49,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1-dev \
-            xvfb imagemagick fonts-noto-cjk gstreamer1.0-libav dbus-x11 gnome-keyring libsecret-tools
+            xvfb imagemagick fonts-noto-cjk gstreamer1.0-libav dbus-x11 gnome-keyring libsecret-tools \
+            at-spi2-core xdotool
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -84,6 +85,9 @@ jobs:
           cargo build -p xxt-desktop
           cargo build -p xxt-core --example mock_server
           sh ../packaging/linux/ci_cli_mock.sh target/debug/xxt-desktop target/debug/examples/mock_server "$RUNNER_TEMP/cli"
+      - name: Screen reading in a browser (debug build)
+        working-directory: rust
+        run: sh ../packaging/linux/ci_screen.sh target/debug/xxt-desktop "$RUNNER_TEMP/screen"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,6 +97,7 @@ jobs:
             ${{ runner.temp }}/smoke/*.png
             ${{ runner.temp }}/smoke/*.log
             ${{ runner.temp }}/cli/*.txt
+            ${{ runner.temp }}/screen/*
           retention-days: 7
 
   android:

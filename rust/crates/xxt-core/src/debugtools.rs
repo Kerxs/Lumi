@@ -44,6 +44,55 @@ pub fn offline() -> bool {
     available() && is_on(&crate::paths::data_dir(), OFFLINE)
 }
 
+/// 假练习页: the made-up exam page of the 屏幕读题 tests, served on 127.0.0.1 (one server per
+/// process), to try 屏幕读题 by hand. Its address, with `?page=1` for one question per page;
+/// None in a release build.
+pub fn fake_exam_page(paged: bool) -> Option<String> {
+    #[cfg(debug_assertions)]
+    {
+        static PORT: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+        let port = (*PORT.get_or_init(exam::start))?;
+        Some(format!("http://127.0.0.1:{port}/exam.html{}", if paged { "?page=1" } else { "" }))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = paged;
+        None
+    }
+}
+
+#[cfg(debug_assertions)]
+mod exam {
+    use std::io::{Read, Write};
+
+    const PAGE: &str = include_str!("../tests/fixtures/screen/exam.html");
+
+    /// GET: the page; POST (交卷): accepted and forgotten.
+    pub fn start() -> Option<u16> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+        let port = listener.local_addr().ok()?.port();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let (ctype, body) = if head.starts_with("POST") {
+                    ("application/json", "{}")
+                } else {
+                    ("text/html; charset=utf-8", PAGE)
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Some(port)
+    }
+}
+
 static FAKE_CLASS_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// This process talks to the made-up 超星 (cookies are not saved).
@@ -198,6 +247,27 @@ mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fake_exam_page_is_served() {
+        let Some(url) = fake_exam_page(true) else {
+            assert!(!available());
+            return;
+        };
+        assert!(url.ends_with("/exam.html?page=1"));
+        let addr = url.trim_start_matches("http://").split('/').next().unwrap().to_string();
+        let mut s = std::net::TcpStream::connect(&addr).unwrap();
+        use std::io::{Read, Write};
+        s.write_all(b"GET /exam.html HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200") && out.contains("交卷"), "{out}");
+        assert_eq!(
+            fake_exam_page(false).unwrap().replace("?page=1", ""),
+            url.replace("?page=1", ""),
+            "one server"
+        );
+    }
 
     #[test]
     fn switches_are_files_in_the_data_folder() {

@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,6 +154,23 @@ fun KeepAliveContent() {
             }
             Consequence(KeepAlive.CONSEQUENCE_AUTOSTART, visible = !autostart)
         }
+        // 屏幕读题: only once it is on in the settings
+        val screenOn by produceState(false, tick) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { org.json.JSONObject(TaskBridge.loadSettings(ctx)).opt("screen.enabled")?.toString() == "true" }.getOrDefault(false)
+            }
+        }
+        val serviceOn = remember(tick) { ScreenReadService.isOn(ctx) }
+        if (screenOn) StepCard(
+            title = "4. 屏幕读题",
+            body = "在系统的无障碍设置里找到“Lumi 课光 屏幕读题”并打开（有的手机在“已下载的应用”或“更多服务”里）。打开后屏幕边上出现“读题”按钮，点一下读取当前屏幕上的题目。",
+            consequence = "不打开这个无障碍服务：读不到屏幕上的题目，也没有读题按钮。",
+            done = serviceOn, action = "打开无障碍设置", appearDelay = 180,
+            onAction = {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+        )
         Text("即使都设置好，也不能保证所有机型都不会被系统停止。被停止后重新点“开始运行”即可，超星会保留已看的进度。",
             color = c.muted, fontSize = 12.sp)
     }
@@ -240,7 +258,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "Lumi 1.1.0 新功能", "现在就设置", "权限设置")
+    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "Lumi 1.1.0 新功能", "现在就设置", "Lumi 1.2.0 新功能", "权限设置")
     // Old installs may have "false" stored for the statistics that the user never chose (it was
     // the old default): the first time the guide is shown the switch is on; after that it is theirs.
     LaunchedEffect(Unit) {
@@ -408,6 +426,17 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                                 else -> "现在只配置了 1 个 AI 服务商：打开后会提示去“设置 → 答题来源 → 备用服务商”再加一个。"
                             }, color = c.muted, fontSize = 13.sp)
                         } else Text("你目前没有使用 AI 答题，可以在“设置 → 答题来源”里开启。", color = c.muted, fontSize = 13.sp)
+                    }
+                    Guide.UPGRADE_SCREEN_PAGE -> {
+                        // Same content as the desktop UpgradeScreenPage (the phone has a 读题 button instead of a hotkey).
+                        Text("屏幕读题：随堂练习、课堂活动和考试，也能帮你读题、作答、填写。", color = c.muted, fontSize = 13.sp)
+                        ReviewStep("1", "打开题目页面")
+                        ReviewStep("2", "点屏幕边上的“读题”按钮")
+                        ReviewStep("3", "读题、查答案、填写；查到的题够多才自动交卷")
+                        Text("· 答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。\n· 只在你点按钮时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。",
+                            color = c.text, fontSize = 13.sp)
+                        Text("默认关闭，在“设置 → 屏幕读题”里打开，再按提示打开无障碍服务。考试中使用可能违反学校规定，后果由你自行承担。",
+                            color = c.muted, fontSize = 13.sp)
                     }
                     else -> {
                         // Honest expectations before the first run (same notice on the desktop).

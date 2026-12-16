@@ -343,6 +343,14 @@ private fun DebugPage(snackbar: SnackbarHostState) {
     XCard(Modifier.fillMaxWidth(), title = "演示", subtitle = "不联网、不改任何东西") {
         XButton("假热更新：图标假装下载 2 秒，然后弹出公告", { scope.launch { HotLoader.demo(ctx) } }, Modifier.fillMaxWidth())
         XButton("假应用更新：弹出新版本 9.9.9，下载是假的", { Updater.fake() }, Modifier.fillMaxWidth())
+        // 屏幕读题: open the made-up exam page in a browser, then tap the 读题 button
+        val exam = state.optString("examPage")
+        if (exam.isNotEmpty()) XButton("假练习页：在浏览器里打开模拟考试页，试屏幕读题", {
+            runCatching {
+                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(exam))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }, Modifier.fillMaxWidth())
     }
 }
 

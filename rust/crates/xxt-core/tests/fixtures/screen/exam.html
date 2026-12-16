@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>模拟考试（屏幕读题测试页）</title>
+<!-- A made-up exam for 屏幕读题 tests: the same shapes as a real exam page (numbered questions
+     with a type tag, radio / check box options with labels, blanks, 交卷 with a confirm dialog).
+     ?page=1 shows one question per page with 下一题. Submitting POSTs the answers to /submit. -->
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; }
+  .q { margin: 18px 0; } .opt { display: block; margin: 6px 0; }
+  #dlg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.3); }
+  #dlg div { background: #fff; width: 280px; margin: 120px auto; padding: 20px; }
+</style>
+</head>
+<body>
+<h2>一. 单选题（共2题）</h2>
+<div class="q" data-q="1"><div>1. (单选题, 10分) 水的化学式是</div>
+  <label class="opt"><input type="radio" name="q1" value="A"> A H2O</label>
+  <label class="opt"><input type="radio" name="q1" value="B"> B CO2</label>
+  <label class="opt"><input type="radio" name="q1" value="C"> C NaCl</label></div>
+<div class="q" data-q="2"><div>2. (单选题, 10分) 地球绕太阳一周约需</div>
+  <label class="opt"><input type="radio" name="q2" value="A"> A 一天</label>
+  <label class="opt"><input type="radio" name="q2" value="B"> B 一年</label></div>
+<h2>二. 多选题（共1题）</h2>
+<div class="q" data-q="3"><div>3. (多选题, 20分) 下列属于哺乳动物的是</div>
+  <label class="opt"><input type="checkbox" name="q3" value="A"> A 鲸</label>
+  <label class="opt"><input type="checkbox" name="q3" value="B"> B 鲨鱼</label>
+  <label class="opt"><input type="checkbox" name="q3" value="C"> C 蝙蝠</label></div>
+<h2>三. 判断题（共1题）</h2>
+<div class="q" data-q="4"><div>4. (判断题, 10分) 月球是恒星。</div>
+  <label class="opt"><input type="radio" name="q4" value="true"> 对</label>
+  <label class="opt"><input type="radio" name="q4" value="false"> 错</label></div>
+<h2>四. 填空题（共1题）</h2>
+<div class="q" data-q="5"><div>5. (填空题, 20分) 中国的首都是____，最大的城市是____。</div>
+  <input type="text" name="q5a" aria-label="第1空"> <input type="text" name="q5b" aria-label="第2空"></div>
+<p><button id="next" type="button">下一题</button> <button id="submit" type="button">交卷</button></p>
+<div id="dlg"><div><p>确定交卷吗？</p><button id="ok" type="button">确定</button> <button id="no" type="button">取消</button></div></div>
+<script>
+  const paged = new URLSearchParams(location.search).get('page') === '1';
+  const qs = [...document.querySelectorAll('.q')];
+  let at = 0;
+  function showPage() {
+    qs.forEach((q, i) => q.style.display = (!paged || i === at) ? '' : 'none');
+    document.querySelectorAll('h2').forEach(h => h.style.display = paged ? 'none' : '');
+    document.getElementById('next').style.display = paged && at < qs.length - 1 ? '' : 'none';
+  }
+  document.getElementById('next').onclick = () => { at++; showPage(); };
+  document.getElementById('submit').onclick = () => { document.getElementById('dlg').style.display = 'block'; };
+  document.getElementById('no').onclick = () => { document.getElementById('dlg').style.display = 'none'; };
+  document.getElementById('ok').onclick = async () => {
+    const a = {};
+    for (const el of document.querySelectorAll('input')) {
+      if (el.type === 'text') a[el.name] = el.value;
+      else if (el.checked) a[el.name] = (a[el.name] || '') + el.value;
+    }
+    await fetch('/submit', { method: 'POST', body: JSON.stringify(a) });
+    document.body.innerHTML = '<h1>交卷成功</h1>';
+  };
+  showPage();
+</script>
+</body>
+</html>

@@ -78,10 +78,16 @@ pub fn settings_schema() -> String {
             let mut f = f.clone();
             let ty = f["type"].as_str().unwrap_or("").to_string();
             let id = f["id"].as_str().unwrap_or("").to_string();
-            if ty == "hidden" {
+            // the phone reads the screen from a floating button, not a hotkey
+            if ty == "hidden" || id == "screen.hotkey" {
                 continue;
             }
             match id.as_str() {
+                "screen.enabled" => {
+                    // a switch with "confirm" asks before it turns on (Settings.kt)
+                    f["confirm"] = json!(xxt_core::screenread::ENABLE_WARNING.replace("按快捷键或点读题按钮", "点读题按钮"));
+                    f["hint"] = json!("打开后在屏幕边上显示一个悬浮按钮，点一下读取当前屏幕上的题目（需要打开无障碍服务和悬浮窗权限）。考试时使用可能违反学校规定，后果自负")
+                }
                 "tiku.key" => f["hint"] = json!("在所选服务商的控制台创建；局域网模型服务可以不填"),
                 "tiku.url" => {
                     f["hint"] = json!("自建 TikuAdapter 服务的地址（手机要能访问到），例如 http://192.168.1.10:8060/adapter-service/search")
@@ -267,11 +273,17 @@ pub fn feedback(values_json: &str, description: &str, with_log: &str) -> String 
     json!({"url": url}).to_string()
 }
 
-/// 调试工具 (debug builds): {"available", "offline", "fakeClass"}.
+/// 调试工具 (debug builds): {"available", "offline", "fakeClass", "examPage"} (假练习页: the
+/// made-up exam page for 屏幕读题, served in this process; "" in a release build).
 pub fn debug_state() -> String {
-    use xxt_core::debugtools::{available, is_on, FAKE_CLASS, OFFLINE};
+    use xxt_core::debugtools::{available, fake_exam_page, is_on, FAKE_CLASS, OFFLINE};
     let dir = data_dir();
-    json!({"available": available(), "offline": is_on(&dir, OFFLINE), "fakeClass": is_on(&dir, FAKE_CLASS)}).to_string()
+    let exam = if available() {
+        fake_exam_page(false).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    json!({"available": available(), "offline": is_on(&dir, OFFLINE), "fakeClass": is_on(&dir, FAKE_CLASS), "examPage": exam}).to_string()
 }
 
 /// 调试工具: switch `offline` / `fakeClass` on ("1") or off (no-op in a release build).
@@ -547,6 +559,56 @@ pub fn stop() {
     xxt_core::stop::request();
 }
 
+/// 屏幕读题 on the phone: the accessibility service (ScreenReadService.kt) is the screen.
+/// Every call happens on the thread that called `screen_run`.
+pub trait PhoneScreen {
+    /// The window as `screenread::Snapshot` JSON; an error message when it cannot be read.
+    fn snapshot(&self) -> Result<String, String>;
+    /// Do one `screenread::Action` (JSON); "" when done, otherwise why not.
+    fn act(&self, action_json: &str) -> String;
+    /// A `data:image/png;base64,` picture of the window, "" when there is none.
+    fn screenshot(&self) -> String;
+    /// A panel update (`{"phase", "message", "items", …}`).
+    fn report(&self, json: &str);
+}
+
+struct Phone<'a>(&'a dyn PhoneScreen);
+
+impl xxt_core::screenread::Screen for Phone<'_> {
+    fn snapshot(&mut self) -> Result<xxt_core::screenread::Snapshot, String> {
+        xxt_core::screenread::Snapshot::from_json(&self.0.snapshot()?)
+    }
+    fn act(&mut self, action: &xxt_core::screenread::Action) -> Result<(), String> {
+        let json = serde_json::to_string(action).map_err(|e| e.to_string())?;
+        match self.0.act(&json) {
+            e if e.is_empty() => Ok(()),
+            e => Err(e),
+        }
+    }
+    fn screenshot(&mut self) -> Option<String> {
+        Some(self.0.screenshot()).filter(|s| s.starts_with("data:image/"))
+    }
+}
+
+/// Read, answer, fill and (when the settings allow) submit what the screen shows. Returns the
+/// summary JSON, or `{"error": …}`.
+pub fn screen_run(config: &str, screen: &dyn PhoneScreen) -> String {
+    let ini = xxt_core::run::load_config(Path::new(config));
+    if !xxt_core::screenread::enabled(&ini) {
+        return json!({"error": "请先在 设置 → 屏幕读题 里打开屏幕读题"}).to_string();
+    }
+    let tiku = xxt_core::answer::Tiku::from_config(&ini);
+    let opts = xxt_core::screenread::Options::from_ini(&ini);
+    let mut report = |v: Value| screen.report(&v.to_string());
+    match xxt_core::screenread::run(&mut Phone(screen), &tiku, opts, &mut report) {
+        Ok(sum) => serde_json::to_string(&sum).unwrap_or_default(),
+        Err(e) => {
+            screen.report(&json!({"phase": "error", "message": e}).to_string());
+            json!({"error": e}).to_string()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,6 +647,10 @@ mod tests {
         assert!(fields.iter().any(|f| f["id"] == "tiku.http_proxy"));
         assert!(fields.iter().any(|f| f["type"] == "model"), "模型 is one row");
         assert!(!fields.iter().any(|f| f["type"] == "localmodels" || f["type"] == "hidden"));
+        assert!(fields.iter().any(|f| f["id"] == "screen.enabled"));
+        assert!(!fields.iter().any(|f| f["id"] == "screen.hotkey"), "no hotkey on the phone");
+        let screen = fields.iter().find(|f| f["id"] == "screen.enabled").unwrap();
+        assert!(screen["confirm"].as_str().unwrap().contains("考试"), "asks before it turns on");
         let push = fields.iter().find(|f| f["id"] == "notification.provider").unwrap();
         assert_eq!(push["options"][0]["value"], "Local");
         assert!(s["basic"].as_array().unwrap().len() >= 7 && !s["aiProviders"].as_array().unwrap().is_empty());
@@ -845,5 +911,56 @@ mod tests {
         assert_eq!(answers.read_line("继续吗？[Y/n]"), "y");
         assert_eq!(seen.0.lock().len(), 1);
         assert!(seen.0.lock()[0].contains("\"prompt\""));
+    }
+
+    /// A phone screen with one judgement question; clicks are recorded, nothing else changes.
+    struct FakePhone {
+        acts: Mutex<Vec<String>>,
+        reports: Mutex<Vec<String>>,
+    }
+    impl PhoneScreen for FakePhone {
+        fn snapshot(&self) -> Result<String, String> {
+            let n = |id: &str, role: &str, text: &str| json!({"id": id, "role": role, "text": text, "rect": [0, 0, 10, 10]});
+            let mut t = n("t", "radio", "对");
+            t["checked"] = json!(false);
+            let mut f = n("f", "radio", "错");
+            f["checked"] = json!(false);
+            Ok(json!({"nodes": [n("h", "text", "1. 【判断题】月球是恒星。"), t, f], "area": [0, 0, 400, 800]}).to_string())
+        }
+        fn act(&self, action_json: &str) -> String {
+            self.acts.lock().push(action_json.to_string());
+            String::new()
+        }
+        fn screenshot(&self) -> String {
+            String::new()
+        }
+        fn report(&self, json: &str) {
+            self.reports.lock().push(json.to_string());
+        }
+    }
+
+    #[test]
+    fn screen_reading_goes_through_the_phone_screen() {
+        let _g = SERIAL.lock();
+        let (_d, config, template) = dirs();
+        let fake = FakePhone {
+            acts: Mutex::new(vec![]),
+            reports: Mutex::new(vec![]),
+        };
+        // off by default
+        std::fs::copy(&template, &config).unwrap();
+        let r: Value = serde_json::from_str(&screen_run(&config, &fake)).unwrap();
+        assert!(r["error"].as_str().unwrap().contains("屏幕读题"), "{r}");
+        // on, with no answer source that knows it: read and shown, nothing clicked or submitted
+        let mut ini = Ini::load(Path::new(&template)).unwrap();
+        ini.set("screen", "enabled", "true");
+        ini.set("tiku", "provider", "");
+        ini.save(Path::new(&config)).unwrap();
+        let r: Value = serde_json::from_str(&screen_run(&config, &fake)).unwrap();
+        assert_eq!(r["total"], 1, "{r}");
+        assert_eq!(r["submitted"], false);
+        assert!(fake.acts.lock().is_empty(), "{:?}", fake.acts.lock());
+        let reports = fake.reports.lock();
+        assert!(reports.iter().any(|j| j.contains("\"answering\"")), "{reports:?}");
     }
 }

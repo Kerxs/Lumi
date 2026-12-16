@@ -110,7 +110,10 @@ object SettingsModel {
 
     internal fun json() = JSONObject(values.toMap()).toString()
 
-    suspend fun save(ctx: Context) = withContext(Dispatchers.IO) { TaskBridge.saveSettings(ctx, json()) }
+    suspend fun save(ctx: Context) = withContext(Dispatchers.IO) {
+        TaskBridge.saveSettings(ctx, json())
+        ScreenReadService.refresh(ctx)
+    }
 
     /** Why 开始运行 cannot start ("" = ready). Same rule and wording as the desktop. */
     suspend fun problem(ctx: Context): String = withContext(Dispatchers.IO) { TaskBridge.setupProblem(ctx, json()) }
@@ -258,7 +261,22 @@ fun FieldView(f: JSONObject) {
     when (f.optString("type")) {
         "heading" -> Text(label, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 4.dp))
-        "switch" -> SwitchRow(label, hint, value.lowercase() == "true") { values[id] = if (it) "true" else "false" }
+        "switch" -> {
+            // "confirm": read this before it turns on (屏幕读题)
+            val confirm = f.optString("confirm")
+            var asking by remember { mutableStateOf(false) }
+            SwitchRow(label, hint, value.lowercase() == "true") {
+                if (it && confirm.isNotEmpty()) asking = true else values[id] = if (it) "true" else "false"
+            }
+            if (asking) AlertDialog(
+                onDismissRequest = { asking = false },
+                containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
+                shape = RoundedCornerShape(Dimens.radiusLarge),
+                title = { Text("打开$label") }, text = { Text(confirm) },
+                confirmButton = { XButton("我知道了，打开", { asking = false; values[id] = "true" }, kind = Kind.Primary) },
+                dismissButton = { XButton("取消", { asking = false }, kind = Kind.Ghost) },
+            )
+        }
         "percent" -> Column {
             val v = value.toFloatOrNull() ?: 0f
             Row {

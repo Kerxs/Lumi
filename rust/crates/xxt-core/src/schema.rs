@@ -491,6 +491,7 @@ mod tests {
             ("live.rs", include_str!("live.rs")),
             ("notification.rs", include_str!("notification.rs")),
             ("images.rs", include_str!("images.rs")),
+            ("screenread.rs", include_str!("screenread.rs")),
         ];
         let tiku = regex::Regex::new(r#"\b(?:conf\.get(?:_or)?|flag)\("([a-z_]+)""#).unwrap();
         let section = regex::Regex::new(r#"\bini\.get(?:_or|_bool)?\("([a-z]+)", "([a-z_]+)""#).unwrap();

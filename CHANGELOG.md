@@ -4,6 +4,12 @@
 
 ## 未发布
 
+- 新增（屏幕读题，1.2.0）：读取屏幕上正在打开的题目页面（随堂练习、课堂活动、考试），用已配置的题库 / AI 作答，按设置自动填写、自动交卷。设置新分组“屏幕读题”（`screen.enabled` 默认关、`screen.auto_fill`、`screen.auto_submit` 默认开、`screen.hotkey` 电脑默认 Ctrl+Alt+Q）；打开时先弹说明（考试中使用的后果由用户自己承担），电脑用确认对话框、手机用字段的 `confirm`。只在用户按快捷键 / 托盘菜单 / 点悬浮按钮时读一次，不在后台读取；页面设置了防截屏（Windows 窗口显示保护、安卓 `FLAG_SECURE`）就提示“这个页面不允许读取”，不做任何针对监考或防作弊机制的规避。
+  - 核心 `xxt_core::screenread`：平台给出无障碍树快照（文字、角色、位置、勾选状态）→ 按题号、题型标签、选项字母切题（过 `normalize_chars`）→ 交给现有的 `Tiku::query_all`（题库 / AI / 答题模式 / 多 AI 审题都照旧，不随机作答）→ 只改需要改的选项、填空按空拆开 → 每步重新读取确认已填上 → 分页考试逐页“下一题”，最后一页交卷，再点确认弹窗，看到“交卷成功”一类文字才算交卷。自动交卷的条件：打开了自动填写和自动交卷、没有没填上的题、没有只能按截图位置点的题、查到答案的题达到最低覆盖率（`tiku.cover_rate`）、找到了交卷按钮；不满足时只填不交并说明原因。页面读不到题目文字时把截图交给已配置的 AI 识题（`Ai::look`，复用识图模型设置），按 AI 给的位置点，这种情况不自动交卷。浏览器在第一次被读取时才建无障碍树、点交卷后弹窗要等一会：都会重读几次再下结论。统计（只是次数）`task.screen.read` / `filled` / `failed` / `submitted`。
+  - 电脑 Windows：UI Automation 读前台浏览器窗口里的网页（`screenread_win.rs`，新依赖 `windows` 0.62 的 UIA 部分，原本已在依赖树里），点选用 SelectionItem / Toggle / Invoke，填空用 Value，都不行才模拟鼠标键盘；截图用 GDI。全局快捷键 `RegisterHotKey`，托盘菜单“屏幕读题”，结果在置顶小窗 `ui/screenread.slint`。Linux：AT-SPI（D-Bus，`screenread_linux.rs`，网页的静态文字按 U+FFFC 拆开与控件排好顺序），快捷键、截图和兜底点击走 X11（x11rb，原本已在依赖树里，加 xtest）；原生 Wayland 只有托盘菜单。gui.log 记每一步的阶段（不记题目）。
+  - 手机：无障碍服务 `ScreenReadService.kt`（用户在系统无障碍设置里打开后才生效；不监听事件，只在点悬浮“读题”按钮时读一次），用无障碍浮层显示按钮和结果面板（不需要悬浮窗权限），点击 / 写入用无障碍动作，兜底用手势；Android 11+ 先截一张图判断是否防截屏，也给 AI 识题用。JNI 新增 `screenRun`（接口变化，随 1.2.0）。权限设置页在打开屏幕读题后多一项“屏幕读题”。手机设置不显示快捷键。
+  - 测试：`screenread` 模块 11 个测试（切题、只改需要改的、截图坐标、填满交一次、覆盖率不够不交、关了自动交卷不交、分页、防截屏不读、页面晚建树和弹窗晚出现）；`screen_reading_goes_through_the_phone_screen`（手机桥）；`hotkeys`（快捷键解析）；`packaging/screen_e2e.py` 用虚构考试页 `tests/fixtures/screen/exam.html` 在真浏览器里按快捷键跑完整流程（全部填对并只交一次、分页、覆盖率不够不交），Windows 本机跑，Linux 在 CI（`ci_screen.sh`：Xvfb + AT-SPI + Chrome + xdotool）。兼容：新设置项，旧配置没有时为关。
+
 ## 1.1.0（2026-12-16）
 
 - 新增（答题，1.1.0）：多 AI 审题（设置 → 答题来源，AI 首屏答题模式下面，`tiku.ai_review`，默认关）。用户反馈答题正确率低（Kerxs/Lumi#3）。打开后每道选择 / 判断 / 填空题由两个 AI 服务商（首选和第一个能用的备用）分别作答，答案一致（选择题按选中的选项字母、判断题按对错、填空按去掉空格和标点的文字比较）才采用；不一致时请下一个备用服务商裁决、取多数；没有多数或没有第三个服务商时这题算没查到，最低覆盖率就会挡住提交，不会靠猜交上去。简答题没法比较，只问一个。日志写明每道有分歧的题和裁决结果，统计 `ai.review_agree` / `ai.review_judged` / `ai.review_split`。答案对到选项的逻辑抽成 `matching::choice_letters`，`fill_answers` 和审题共用。AI 费用约为 2～3 倍；只有一个服务商时提示去加备用服务商。测试：`review_two_answer_a_third_decides`、`review_with_two_services_leaves_disputes_open`、`review_off_asks_once`、`vote_keys`。兼容：新设置项，旧配置没有时为关。

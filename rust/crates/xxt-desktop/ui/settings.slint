@@ -676,6 +676,16 @@ export component SettingsPage inherits Rectangle {
                     }
                     Divider { }
                     SettingRow {
+                        label: "假练习页";
+                        hint: "在浏览器里打开本机的模拟考试页（单选、多选、判断、填空、交卷确认），用来试屏幕读题；交卷只是假装";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            AppButton { text: "整页"; clicked => { Ctl.debug("exam:0"); } }
+                            AppButton { text: "一页一题"; clicked => { Ctl.debug("exam:1"); } }
+                        }
+                    }
+                    Divider { }
+                    SettingRow {
                         label: "假热更新";
                         hint: "左上角图标假装下载 2 秒（星变成进度环），然后展开更新公告；不联网、不换任务核心";
                         AppButton { text: "播放"; glyph: Icons.play; clicked => { Ctl.debug("hotfix"); } }

@@ -17,6 +17,11 @@ mod prefs;
 mod preview;
 #[cfg(feature = "promo")]
 mod promo;
+mod screenread;
+#[cfg(target_os = "linux")]
+mod screenread_linux;
+#[cfg(windows)]
+mod screenread_win;
 mod tray;
 mod uiscript;
 #[cfg(windows)]
@@ -397,6 +402,7 @@ fn main() {
             }
             sync_maximized(a);
             updater::check_on_startup(a);
+            screenread::refresh_hotkey(a);
             hotfixbadge::watch(a);
             worker::refresh_hotfix(|label, notice| {
                 app::ui(move |a| {

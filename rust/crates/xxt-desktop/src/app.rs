@@ -26,9 +26,10 @@ pub const RESTART_RESET: Duration = Duration::from_secs(30 * 60);
 pub const HANG: Duration = Duration::from_secs(20 * 60);
 pub const EXIT_STOPPED: i32 = 2;
 pub const AUTOSAVE: Duration = Duration::from_millis(600);
-/// 6 (1.1.0): + Lumi 1.1.0 新功能; the phone's guide (`MainActivity.kt` `Guide.VERSION`) uses the same number.
-pub const ONBOARDING_VERSION: i64 = 6;
-pub const ONBOARDING_STEPS: [(&str, i64); 9] = [
+/// 6 (1.1.0): + Lumi 1.1.0 新功能; 7 (1.2.0): + 1.2.0 新功能 (屏幕读题). The phone's guide
+/// (`MainActivity.kt` `Guide.VERSION`) uses the same number.
+pub const ONBOARDING_VERSION: i64 = 7;
+pub const ONBOARDING_STEPS: [(&str, i64); 10] = [
     ("welcome", 1),
     ("disclaimer", 1),
     ("account", 1),
@@ -37,6 +38,7 @@ pub const ONBOARDING_STEPS: [(&str, i64); 9] = [
     ("telemetry", 5),
     ("upgrade", 6),
     ("upgrade_settings", 6),
+    ("upgrade_screen", 7),
     ("start", 1),
 ];
 /// The setting rows on the page after 1.1.0 新功能 (the answer mode is picked from three cards).
@@ -629,6 +631,11 @@ impl App {
         });
     }
 
+    /// The settings as saved (屏幕读题 builds its own answer sources from them).
+    pub fn config(&self) -> Ini {
+        self.ini.clone()
+    }
+
     pub fn save_config(&mut self, quiet: bool) -> bool {
         self.autosave.stop();
         schema::write_values(&mut self.ini, &self.values);
@@ -638,6 +645,7 @@ impl App {
             return false;
         }
         self.dirty = false;
+        crate::screenread::refresh_hotkey(self);
         if !quiet {
             self.log("INFO", "配置已保存", "");
         }
@@ -655,6 +663,22 @@ impl App {
         if self.values.get(id).map(String::as_str) == Some(value) {
             return;
         }
+        if id == "screen.enabled" && value == "true" {
+            // the switch stays off until the user has read this
+            self.refresh_settings();
+            self.ask_confirm(
+                "打开屏幕读题",
+                xxt_core::screenread::ENABLE_WARNING,
+                "我知道了，打开",
+                false,
+                |a| a.apply_value("screen.enabled", "true"),
+            );
+            return;
+        }
+        self.apply_value(id, value);
+    }
+
+    fn apply_value(&mut self, id: &str, value: &str) {
         self.values.insert(id.to_string(), value.to_string());
         self.mark_dirty();
         if id == "tiku.endpoint" || id == "tiku.key" {
@@ -1200,6 +1224,13 @@ impl App {
                     "调试：假上课已关闭"
                 });
             }
+            "exam:0" | "exam:1" => match dt::fake_exam_page(action.ends_with('1')) {
+                Some(url) => {
+                    winsys::open_url(&url);
+                    self.toast("调试：已在浏览器里打开假练习页，切过去按屏幕读题的快捷键");
+                }
+                None => self.toast("调试：打不开假练习页"),
+            },
             "hotfix" => crate::hotfixbadge::demo(self),
             "update" => crate::updater::fake(self),
             _ => crate::uiscript::do_step(self, action),
@@ -2248,7 +2279,7 @@ impl App {
         for id in ids {
             let id = if id == "disclaimer" { "welcome" } else { id };
             // a new user sets these on the other pages (自动完成, 答题来源, 开始使用)
-            if !new_only && (id == "auto" || id == "telemetry" || id == "upgrade" || id == "upgrade_settings") {
+            if !new_only && (id == "auto" || id == "telemetry" || id.starts_with("upgrade")) {
                 continue;
             }
             if !order.contains(&id) {
@@ -2286,6 +2317,7 @@ impl App {
                     "telemetry" => "匿名统计",
                     "upgrade" => "更新内容",
                     "upgrade_settings" => "新设置",
+                    "upgrade_screen" => "1.2.0 新功能",
                     _ => "开始使用",
                 })
             })
@@ -2750,17 +2782,21 @@ mod tests {
                 "telemetry",
                 "upgrade",
                 "upgrade_settings",
+                "upgrade_screen",
                 "start"
             ]
         );
         assert!(!n);
-        let (s, n) = onboarding_plan("true", 6, "1");
+        let (s, n) = onboarding_plan("true", 7, "1");
         assert!(s.is_empty() && n);
         let (s, n) = onboarding_plan("true", 4, "1.2.9");
-        assert_eq!(s, vec!["telemetry", "upgrade", "upgrade_settings"]);
+        assert_eq!(s, vec!["telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]);
         assert!(n);
         let (s, _) = onboarding_plan("true", 3, "");
-        assert_eq!(s, vec!["disclaimer", "auto", "telemetry", "upgrade", "upgrade_settings"]);
+        assert_eq!(
+            s,
+            vec!["disclaimer", "auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]
+        );
         let (s, _) = onboarding_plan("false", 5, "1");
         assert!(!s.contains(&"disclaimer"));
     }
@@ -2901,23 +2937,27 @@ mod tests {
         assert!(pending.iter().all(|r| r.answer.is_empty() && r.source.is_empty()), "still looking");
     }
 
-    /// The 1.1.0 table (plan): who sees what after updating. A new install's full guide has no
-    /// 新功能 page (open_guide drops it when not new_only); 1.0.x users (5) see only that page.
+    /// Who sees what after updating. A new install's full guide has no 新功能 pages (open_guide
+    /// drops them when not new_only); 1.0.x users (5) see 1.1.0's and 1.2.0's, 1.1.0 users only 1.2.0's.
     #[test]
-    fn guide_after_updating_to_1_1_0() {
+    fn guide_after_updating_to_1_2_0() {
         for (seen, want) in [
-            (1, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
-            (2, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
-            (3, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
-            (4, vec!["telemetry", "upgrade", "upgrade_settings"]),
-            (5, vec!["upgrade", "upgrade_settings"]),
-            (6, vec![]),
+            (1, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
+            (2, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
+            (3, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
+            (4, vec!["telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
+            (5, vec!["upgrade", "upgrade_settings", "upgrade_screen"]),
+            (6, vec!["upgrade_screen"]),
+            (7, vec![]),
         ] {
             assert_eq!(onboarding_plan("true", seen, "1"), (want, true), "seen {seen}");
         }
         let (full, new_only) = onboarding_plan("false", 0, "");
-        assert!(!new_only && full.contains(&"upgrade"), "open_guide drops it from the full guide");
-        assert_eq!(ONBOARDING_VERSION, 6);
+        assert!(
+            !new_only && full.contains(&"upgrade_screen"),
+            "open_guide drops it from the full guide"
+        );
+        assert_eq!(ONBOARDING_VERSION, 7);
     }
 
     #[test]
@@ -2925,7 +2965,7 @@ mod tests {
         let (s, n) = onboarding_plan("true", 3, "1.2.7");
         assert_eq!(
             (s, n),
-            (vec!["auto", "telemetry", "upgrade", "upgrade_settings"], true),
+            (vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"], true),
             "accepted before: not written out again"
         );
         assert_eq!(

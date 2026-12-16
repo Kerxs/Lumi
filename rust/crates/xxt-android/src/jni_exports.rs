@@ -188,3 +188,88 @@ pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_run<'l>(
     let sink: Arc<dyn bridge::JsonSink> = Arc::new(KotlinSink { vm, sink });
     guard(1, || bridge::run(&config, &data_dir, &pause_file, sink))
 }
+
+/// ScreenReadService.Screen: `snapshot(): String` (JSON, or "!" + why it cannot read),
+/// `act(json: String): String`, `screenshot(): String`, `report(json: String)`. Called on the
+/// thread that called screenRun (a background thread of the service).
+struct KotlinScreen {
+    vm: JavaVM,
+    screen: GlobalRef,
+}
+
+impl KotlinScreen {
+    fn call_str(&self, method: &str, arg: Option<&str>) -> Option<String> {
+        let mut env = self.vm.attach_current_thread_permanently().ok()?;
+        let result = (|| {
+            let v = match arg {
+                Some(a) => {
+                    let a = env.new_string(a).ok()?;
+                    env.call_method(
+                        self.screen.as_obj(),
+                        method,
+                        "(Ljava/lang/String;)Ljava/lang/String;",
+                        &[JValue::Object(&a)],
+                    )
+                }
+                None => env.call_method(self.screen.as_obj(), method, "()Ljava/lang/String;", &[]),
+            }
+            .ok()?
+            .l()
+            .ok()?;
+            if v.is_null() {
+                return None;
+            }
+            let js = JString::from(v);
+            let out: String = env.get_string(&js).ok()?.into();
+            Some(out)
+        })();
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        result
+    }
+}
+
+impl bridge::PhoneScreen for KotlinScreen {
+    fn snapshot(&self) -> Result<String, String> {
+        match self.call_str("snapshot", None) {
+            Some(s) if s.starts_with('!') => Err(s[1..].to_string()),
+            Some(s) => Ok(s),
+            None => Err("读不到屏幕：请确认无障碍服务“Lumi 课光 屏幕读题”已打开".into()),
+        }
+    }
+    fn act(&self, action_json: &str) -> String {
+        self.call_str("act", Some(action_json)).unwrap_or_else(|| "操作失败".into())
+    }
+    fn screenshot(&self) -> String {
+        self.call_str("screenshot", None).unwrap_or_default()
+    }
+    fn report(&self, json: &str) {
+        let Ok(mut env) = self.vm.attach_current_thread_permanently() else {
+            return;
+        };
+        if let Ok(text) = env.new_string(json) {
+            let _ = env.call_method(self.screen.as_obj(), "report", "(Ljava/lang/String;)V", &[JValue::Object(&text)]);
+            let _ = env.delete_local_ref(text);
+        }
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_screenRun<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    config: JString<'l>,
+    screen: JObject<'l>,
+) -> jstring {
+    let config = s(&mut env, &config);
+    let (Ok(vm), Ok(screen)) = (env.get_java_vm(), env.new_global_ref(screen)) else {
+        return out(&mut env, r#"{"error":"内部错误"}"#);
+    };
+    let screen = KotlinScreen { vm, screen };
+    let r = guard(r#"{"error":"内部错误"}"#.to_string(), || bridge::screen_run(&config, &screen));
+    out(&mut env, r)
+}

@@ -338,6 +338,10 @@ trait Source: Send + Sync {
     fn init(&mut self, conf: &Conf);
     fn query(&self, q: &Question, feedback: &[String]) -> Option<String>;
     /// Several questions at once (default: one by one).
+    /// 屏幕读题's screenshot fallback; only the AI source can look at pictures.
+    fn look(&self, _prompt: &str, _image: &str) -> Option<Result<String, String>> {
+        None
+    }
     fn query_many(&self, qs: &[Question], delay: f64, feedback: &[String]) -> Vec<Option<String>> {
         qs.iter()
             .map(|q| {
@@ -1257,7 +1261,8 @@ impl Ai {
         }
     }
 
-    fn transcribed(&self, st: &mut AiState, p: &Profile, text: &str) -> String {
+    /// The 识图模型 (endpoint, key, model): the vision settings, or the current service's own.
+    fn vision_target(&self, p: &Profile) -> (String, String, String) {
         let model = if self.vision_model.is_empty() {
             p.model.clone()
         } else {
@@ -1275,6 +1280,25 @@ impl Ai {
         } else {
             String::new()
         };
+        (endpoint, key, model)
+    }
+
+    /// 屏幕读题: one screenshot (a data: URL) and a prompt to the 识图模型.
+    pub fn look(&self, prompt: &str, image: &str) -> Result<String, String> {
+        let mut st = self.lock.lock();
+        let p = self.profile(&st);
+        let (endpoint, key, model) = self.vision_target(&p);
+        let client = self.client(&mut st, &endpoint, &key).map_err(|e| e.to_string())?;
+        self.wait_interval(&mut st);
+        let content = json!([{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": image}}]);
+        client
+            .chat(&model, json!([{"role": "user", "content": content}]), None)
+            .map(|c| c.answer_text().to_string())
+            .map_err(|e| e.to_string())
+    }
+
+    fn transcribed(&self, st: &mut AiState, p: &Profile, text: &str) -> String {
+        let (endpoint, key, model) = self.vision_target(p);
         let client = match self.client(st, &endpoint, &key) {
             Ok(c) => c,
             Err(e) => {
@@ -1513,6 +1537,9 @@ impl Source for Ai {
     }
     fn query(&self, q: &Question, fb: &[String]) -> Option<String> {
         self.query_on(q, fb, None)
+    }
+    fn look(&self, prompt: &str, image: &str) -> Option<Result<String, String>> {
+        Some(Ai::look(self, prompt, image))
     }
     fn query_many(&self, qs: &[Question], delay: f64, fb: &[String]) -> Vec<Option<String>> {
         if self.review && self.profiles.len() > 1 {
@@ -1869,6 +1896,11 @@ impl Tiku {
             error!("无法判断答案 -> {} 对应的是正确还是错误，这道题不算查到答案", a);
             None
         }
+    }
+
+    /// 屏幕读题: ask the configured AI to read a screenshot. None: no AI among the answer sources.
+    pub fn look(&self, prompt: &str, image: &str) -> Option<Result<String, String>> {
+        self.sources.iter().find_map(|s| s.look(prompt, image))
     }
 
     pub fn check_llm_connection(&self) -> bool {

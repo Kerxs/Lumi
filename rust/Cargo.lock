@@ -7644,7 +7644,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xxt-android"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "chrono",
  "jni 0.21.1",
@@ -7658,7 +7658,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-core"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -7695,8 +7695,9 @@ dependencies = [
 
 [[package]]
 name = "xxt-desktop"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "hex",
  "i-slint-backend-testing",
@@ -7706,6 +7707,7 @@ dependencies = [
  "parking_lot",
  "png",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "slint",
@@ -7713,9 +7715,11 @@ dependencies = [
  "tempfile",
  "ureq",
  "url",
+ "windows",
  "windows-sys 0.60.2",
  "winresource",
  "wry",
+ "x11rb",
  "xxt-core",
  "xxt-winsetup",
  "xxt-worker",
@@ -7724,11 +7728,11 @@ dependencies = [
 
 [[package]]
 name = "xxt-onnx"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 
 [[package]]
 name = "xxt-preview"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "gtk",
  "serde_json",
@@ -7737,7 +7741,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-setup"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "i-slint-backend-testing",
  "liblzma",
@@ -7752,7 +7756,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-uninstall"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "windows-sys 0.60.2",
  "winresource",
@@ -7761,7 +7765,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-winsetup"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -7778,7 +7782,7 @@ dependencies = [
 
 [[package]]
 name = "xxt-worker"
-version = "1.1.0"
+version = "1.2.0-Beta1"
 dependencies = [
  "chrono",
  "ed25519-dalek",

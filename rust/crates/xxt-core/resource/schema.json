@@ -896,6 +896,68 @@
    ]
   },
   {
+   "id": "screen",
+   "title": "屏幕读题",
+   "subtitle": "随堂练习、考试等页面：读出屏幕上的题，作答、填写并交卷",
+   "icon": "",
+   "fields": [
+    {
+     "id": "screen.enabled",
+     "section": "screen",
+     "key": "enabled",
+     "type": "switch",
+     "label": "屏幕读题",
+     "hint": "打开后，在题目页面按快捷键（手机点悬浮按钮）读一次屏幕上的题，用答题来源里的题库或 AI 作答。只在你按下时读取，不在后台监视。考试中使用可能违反学校规定，后果自负",
+     "default": "false"
+    },
+    {
+     "id": "screen.auto_fill",
+     "section": "screen",
+     "key": "auto_fill",
+     "type": "switch",
+     "label": "自动填写",
+     "hint": "作答后直接在页面上点选和填写；关闭后只显示答案",
+     "default": "true",
+     "show": {
+      "key": "screen.enabled",
+      "on": true
+     }
+    },
+    {
+     "id": "screen.auto_submit",
+     "section": "screen",
+     "key": "auto_submit",
+     "type": "switch",
+     "label": "自动交卷",
+     "hint": "全部填好、确认都填上了，并且查到答案的题达到“答题 → 最低题库覆盖率”时自动交卷；不够时只填写，提醒你补完再交",
+     "default": "true",
+     "show": [
+      {
+       "key": "screen.enabled",
+       "on": true
+      },
+      {
+       "key": "screen.auto_fill",
+       "on": true
+      }
+     ]
+    },
+    {
+     "id": "screen.hotkey",
+     "section": "screen",
+     "key": "hotkey",
+     "type": "text",
+     "label": "快捷键（电脑）",
+     "hint": "在题目页面按它读题，例如 Ctrl+Alt+Q",
+     "default": "Ctrl+Alt+Q",
+     "show": {
+      "key": "screen.enabled",
+      "on": true
+     }
+    }
+   ]
+  },
+  {
    "id": "notify",
    "title": "通知推送",
    "subtitle": "任务结束或出错时推送到手机",
