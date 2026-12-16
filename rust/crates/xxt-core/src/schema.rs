@@ -326,7 +326,17 @@ mod tests {
         let ids: Vec<String> = fields().into_iter().map(|f| f.id).collect();
         let unique: std::collections::BTreeSet<&String> = ids.iter().collect();
         assert_eq!(unique.len(), ids.len());
-        let stored = ["providers", "switch", "percent", "number", "choice", "text", "secret", "hidden"];
+        let stored = [
+            "providers",
+            "switch",
+            "percent",
+            "number",
+            "choice",
+            "text",
+            "secret",
+            "hidden",
+            "model",
+        ];
         for f in fields() {
             assert!(stored.contains(&f.kind.as_str()), "{}: {}", f.id, f.kind);
             if f.kind == "number" {

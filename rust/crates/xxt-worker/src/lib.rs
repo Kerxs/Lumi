@@ -78,6 +78,7 @@ fn prepare_dir(data_dir: &Path) {
     if let Ok(origin) = std::env::var("XXTPLUS_TEST_ORIGIN") {
         xxt_core::http::test_origin::set(Some(&origin));
     }
+    xxt_core::debugtools::start_fake_class_if_on(data_dir);
 }
 
 fn setup(data_dir: &Path) {

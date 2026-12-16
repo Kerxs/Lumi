@@ -46,8 +46,17 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
         "theme" => c.invoke_set_pref(ss("ui/theme"), ss(v)),
         "guide" => c.invoke_restart_guide(),
         "guide-next" => c.invoke_guide_next(),
+        // what a click on a setting does (e.g. an answer-mode card): field=tiku.ai_mode:economy
+        "hotfix-demo" => crate::hotfixbadge::demo(a),
+        "field" => {
+            if let Some((id, value)) = v.split_once(':') {
+                c.invoke_field_changed(ss(id), ss(value));
+            }
+        }
         "guide-close" => c.set_guide_open(false),
         "more" => c.invoke_toggle_more(),
+        // a tab of 选择服务商 (cn / intl / custom / local)
+        "region" => c.invoke_picker_region_changed(ss(v)),
         "dialog" => match v {
             "courses" => {
                 let items = vec![
@@ -109,6 +118,10 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
                 c.set_update_open(true);
             }
             "picker" => c.invoke_open_picker(false),
+            "feedback" => {
+                c.set_feedback_text(ss("视频播放到一半就不动了，重新开始也一样"));
+                c.set_feedback_open(true);
+            }
             _ => {}
         },
         "close-dialogs" => {
@@ -118,7 +131,15 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
             c.set_close_open(false);
             c.set_update_open(false);
             c.set_picker_open(false);
+            c.set_feedback_open(false);
         }
+        // the issue 反馈问题 would open, written to a file instead of the browser
+        "feedback-issue" => {
+            let (title, body) = a.feedback_issue();
+            let _ = std::fs::write(v, format!("{title}\n\n{body}"));
+        }
+        // 调试工具 (debug builds): debug=offline:1, debug=fakeclass:0, debug=update …
+        "debug" => c.invoke_debug(ss(v)),
         "fake-run" => fake_run(a),
         "start" => c.invoke_start(),
         "panel" => c.invoke_show_panel(v == "work"),

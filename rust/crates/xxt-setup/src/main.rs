@@ -52,10 +52,22 @@ fn install(payload: &Path, o: &Options, progress: &mut dyn FnMut(f32, &str)) -> 
     if let Some(old) = &old {
         log(&format!("old install: {}", old.display()));
     }
-    // started by the in-app update: give the app time to close
-    let busy = |dir: &Path| !ws::wait_for_app_exit(dir, std::time::Duration::from_secs(20)).is_empty();
-    if busy(target) || old.as_deref().is_some_and(busy) {
-        return Err(RUNNING.into());
+    // Started by the in-app update the app is closing itself: a moment for that. Still running
+    // (opened by hand while Lumi runs): it is closed here, window and tasks, and the install goes on.
+    let dirs: Vec<&Path> = std::iter::once(target.as_path()).chain(old.as_deref()).collect();
+    let busy = |patience: u64| {
+        dirs.iter()
+            .any(|d| !ws::wait_for_app_exit(d, std::time::Duration::from_secs(patience)).is_empty())
+    };
+    if busy(5) {
+        progress(0.01, "关闭正在运行的 Lumi 课光");
+        for d in &dirs {
+            let n = ws::close_app(d);
+            log(&format!("closed {n} running process(es) in {}", d.display()));
+        }
+        if busy(10) {
+            return Err(RUNNING.into());
+        }
     }
     std::fs::create_dir_all(target).map_err(|e| format!("无法创建安装目录：{e}"))?;
     // the previous version's files go first so nothing stale is left behind
@@ -104,7 +116,7 @@ fn install(payload: &Path, o: &Options, progress: &mut dyn FnMut(f32, &str)) -> 
     Ok(warning)
 }
 
-const RUNNING: &str = "Lumi 课光（或旧版本）正在运行，请先关闭程序（包括正在运行的任务）后重试。";
+const RUNNING: &str = "Lumi 课光（或旧版本）正在运行，安装程序没能关闭它。请先关闭程序（包括正在运行的任务）后重试。";
 
 /// Where to install when nobody picked a folder: the current install, else next to an old install
 /// (its folder `legacy::APP_NAME` becomes `Lumi`), else the default.
@@ -269,7 +281,7 @@ fn gui(args: &[String]) -> i32 {
     };
     w.global::<Theme>().set_dark(system_dark());
     let dir = default_target(installed.as_ref()).display().to_string();
-    w.set_version(VERSION.into());
+    w.set_version(VERSION.replacen('-', " ", 1).into()); // 1.1.0-Beta1 -> 1.1.0 Beta1
     w.set_installed_version(installed.map(|i| i.version).or_else(old_version).unwrap_or_default().into());
     w.set_required_mb(((info.size as f64) / 1024.0 / 1024.0).round() as i32);
     w.set_payload_ok(info.ok());

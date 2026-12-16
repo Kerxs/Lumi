@@ -422,7 +422,8 @@ impl Chaoxing {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
-            if !self.validate_cookie_session() {
+            // no network is not expired cookies: the error goes up and the run waits for the network
+            if !self.check_cookie_session()? {
                 warn!("Cookie 登录校验失败，尝试使用账号密码重新登录");
                 if !self.account.username.is_empty() && !self.account.password.is_empty() {
                     return self.login(false);
@@ -491,9 +492,14 @@ impl Chaoxing {
     }
 
     pub fn validate_cookie_session(&self) -> bool {
+        self.check_cookie_session().unwrap_or(false)
+    }
+
+    /// Ok(false): the cookies do not work; Err: the check could not reach 超星 (no network, SSL).
+    fn check_cookie_session(&self) -> Result<bool> {
         let s = self.session();
         if s.cookie("_uid").is_none_or(|v| v.is_empty()) {
-            return false;
+            return Ok(false);
         }
         let test = Client::new(ClientOptions {
             default_headers: http::browser_headers(),
@@ -503,15 +509,20 @@ impl Chaoxing {
         test.set_cookies(&s.cookies());
         let req = Request::post(COURSE_LIST_URL)
             .form([("courseType", "1"), ("courseFolderId", "0"), ("query", ""), ("superstarClass", "0")])
-            .timeout_all(8.0);
+            .timeout_all(8.0)
+            .no_retry();
         match test.send(req) {
             Ok(r) => {
                 let t = r.text();
-                r.status == 200 && !t.contains("passport2.chaoxing.com") && !t.to_lowercase().contains("login")
+                Ok(r.status == 200 && !t.contains("passport2.chaoxing.com") && !t.to_lowercase().contains("login"))
             }
             Err(e) => {
                 debug!("Cookie validation request failed: {}", e);
-                false
+                if e.is_network() || e.is_tls() {
+                    Err(e.into())
+                } else {
+                    Ok(false)
+                }
             }
         }
     }
@@ -1829,6 +1840,31 @@ fn judge(detail: &[matching::RecordQuestion], marks: bool) -> (bool, Vec<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Starting without network said “cookies 已失效” and ended the run (exit 2, not restarted):
+    /// the check's network error is now an error, so `login_at_start` waits for the network.
+    #[test]
+    fn no_network_while_checking_the_cookies_is_not_expired_cookies() {
+        let _g = crate::testsrv::lock();
+        let dir = tempfile::tempdir().unwrap();
+        crate::paths::set_data_dir(dir.path());
+        std::fs::write(dir.path().join("cookies.txt"), "_uid=42;fid=1024;UID=42").unwrap();
+        // nothing listens there: every 超星 request fails to connect
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        crate::http::test_origin::set(Some(&format!("http://127.0.0.1:{port}")));
+        let cx = Chaoxing::new(
+            Account {
+                username: String::new(),
+                password: String::new(),
+            },
+            crate::answer::Tiku::dummy(),
+            Options::default(),
+        );
+        let r = cx.login(true);
+        crate::http::test_origin::set(None);
+        let e = r.expect_err("no network must not read as expired cookies");
+        assert!(e.is_network(), "{e:?}");
+    }
 
     #[test]
     fn enc_and_formats() {

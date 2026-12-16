@@ -236,11 +236,11 @@ private fun StepIndicator(count: Int, step: Int) {
  * phone: they default to 本机通知, and the notification permission is part of 权限设置.
  */
 @Composable
-fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..6).toList(), newOnly: Boolean = false, onDone: () -> Unit) {
+fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), newOnly: Boolean = false, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "权限设置")
+    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "Lumi 1.1.0 新功能", "现在就设置", "权限设置")
     // Old installs may have "false" stored for the statistics that the user never chose (it was
     // the old default): the first time the guide is shown the switch is on; after that it is theirs.
     LaunchedEffect(Unit) {
@@ -251,7 +251,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..6).toList(), n
         }
     }
     // `order`: the pages shown this time (Guide.plan); `pos` walks through it, `step` is the page.
-    val pages = order.ifEmpty { (0..6).toList() }
+    val pages = order.ifEmpty { (0..8).toList() }
     var pos by rememberSaveable { mutableIntStateOf(0) }
     val step = pages[pos.coerceIn(0, pages.lastIndex)]
     var typed by rememberSaveable { mutableStateOf("") }
@@ -379,6 +379,36 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..6).toList(), n
                             }
                         }
                     }
+                    Guide.UPGRADE_PAGE -> {
+                        // Same content as the desktop UpgradePage: only what is new; the settings are the next page.
+                        Text("这次更新让 AI 答题更准，也更好控制费用。下一步可以直接设置。", color = c.muted, fontSize = 13.sp)
+                        UpgradeSection("AI 答题模式")
+                        Text("三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。", color = c.muted, fontSize = 13.sp)
+                        ModeCards(pickable = false)
+                        UpgradeSection("多 AI 审题")
+                        ReviewStep("1", "两个 AI 服务商分别作答")
+                        ReviewStep("2", "答案一致就采用，不一致请第三个裁决")
+                        ReviewStep("3", "仍没有多数：算没查到，不会靠猜提交")
+                        Text("需要在“备用服务商”里再加一个服务商（加两个才能裁决），AI 费用约为 2～3 倍。", color = c.muted, fontSize = 13.sp)
+                        UpgradeSection("其他改进")
+                        Text("· 作业查到答案的题不够“最低题库覆盖率”时只保存、不提交，不再随机作答。\n· 热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。",
+                            color = c.text, fontSize = 13.sp)
+                    }
+                    Guide.UPGRADE_SETTINGS_PAGE -> {
+                        Text("之后也能在“设置 → 答题来源”里修改。", color = c.muted, fontSize = 13.sp)
+                        // the settings only show while AI answers questions (their `show` rule)
+                        if (shownFields(Guide.UPGRADE_FIELDS).isNotEmpty()) {
+                            UpgradeSection("AI 答题模式")
+                            ModeCards(pickable = true)
+                            XCard(Modifier.fillMaxWidth()) { FieldsById(Guide.UPGRADE_FIELDS) }
+                            val n = aiServiceCount()
+                            Text(when {
+                                n >= 3 -> "已配置 $n 个 AI 服务商：可以审题，也能裁决。"
+                                n == 2 -> "已配置 2 个 AI 服务商：可以审题；再加一个备用服务商才能裁决答案不同的题。"
+                                else -> "现在只配置了 1 个 AI 服务商：打开后会提示去“设置 → 答题来源 → 备用服务商”再加一个。"
+                            }, color = c.muted, fontSize = 13.sp)
+                        } else Text("你目前没有使用 AI 答题，可以在“设置 → 答题来源”里开启。", color = c.muted, fontSize = 13.sp)
+                    }
                     else -> {
                         // Honest expectations before the first run (same notice on the desktop).
                         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.warningSoft)
@@ -407,5 +437,68 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..6).toList(), n
                 else -> "开始使用"
             }, { next() }, kind = Kind.Primary, enabled = canNext)
         }
+    }
+}
+
+// ---------------------------------------------------------------- the 1.1.0 update pages (desktop onboarding.slint)
+
+@Composable
+private fun UpgradeSection(title: String) {
+    Text(title, color = X.colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+}
+
+private data class Mode(val key: String, val name: String, val line: String, val cost: Int, val costText: String)
+
+private val MODES = listOf(
+    Mode("economy", "经济", "一次问 10 题，只要答案，最省", 1, "费用 ×1"),
+    Mode("balanced", "均衡", "一次问 5 题，每题先写一句依据", 2, "约 ×1.5"),
+    Mode("quality", "质量", "一次问 3 题，写清依据并复核，最准", 3, "约 ×2.2"),
+)
+
+/** The three answer modes (the update guide and 设置 → 答题来源); [pickable]: tapping one sets `tiku.ai_mode`. */
+@Composable
+internal fun ModeCards(pickable: Boolean) {
+    val c = X.colors
+    val current = SettingsModel.values["tiku.ai_mode"]?.trim()?.lowercase()
+        .takeIf { it in MODES.map { m -> m.key } } ?: "balanced"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MODES.forEach { m ->
+            val selected = pickable && m.key == current
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surface)
+                .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.border, RoundedCornerShape(Dimens.radius))
+                .then(if (pickable) Modifier.clickable { SettingsModel.values["tiku.ai_mode"] = m.key } else Modifier)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(m.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        if (m.key == "balanced") Text("推荐", color = c.accent, fontSize = 11.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.accentSoft).padding(horizontal = 6.dp, vertical = 1.dp))
+                    }
+                    Text(m.line, color = c.muted, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(3) { i ->
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (i < m.cost) c.accent else c.borderStrong))
+                        }
+                        Text(m.costText, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp))
+                    }
+                }
+                if (pickable) Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp))
+                    .border(if (selected) 5.dp else 1.5.dp, if (selected) c.accent else c.borderStrong, RoundedCornerShape(9.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewStep(n: String, text: String) {
+    val c = X.colors
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surface)
+        .border(1.dp, c.border, RoundedCornerShape(Dimens.radius)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+            Text(n, color = c.surface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(text, color = c.text, fontSize = 13.sp)
     }
 }

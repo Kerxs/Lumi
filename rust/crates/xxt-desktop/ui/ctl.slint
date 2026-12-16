@@ -288,6 +288,12 @@ export global Ctl {
 
     // a hot fix used for the first time (xxt_core::hotpatch): "Version 1.0.2-Hotfix 0.0.1" and its notes
     in property <bool> hotfix-open;
+    // the title-bar icon while a hot fix downloads (hotfixbadge.rs): the star morphing into a ring
+    in property <bool> hotfix-badge;
+    in property <string> hotfix-shape;
+    in property <float> hotfix-morph;
+    in property <string> hotfix-arc;
+    in property <float> hotfix-scale: 1;
     in property <string> hotfix-label;
     in property <string> hotfix-notes;
     callback hotfix-close();
@@ -302,7 +308,14 @@ export global Ctl {
     callback confirm(bool);
 
     in property <bool> feedback-open;
-    in property <string> feedback-text;
+    // 反馈问题: what the user writes; whether the latest run's warnings and errors go with it
+    in-out property <string> feedback-text;
+    in-out property <bool> feedback-log: true;
+    // 调试工具 (debug builds only): 断网 / 假上课 switches and the made-up dialogs and animations
+    in property <bool> debug-tools;
+    in-out property <bool> debug-offline;
+    in-out property <bool> debug-fake-class;
+    callback debug(string);
     callback feedback-send(bool);
 
     in property <string> toast;
@@ -314,6 +327,9 @@ export global Ctl {
     // welcome | account | auto | advanced | telemetry | start
     in property <string> guide-step: "welcome";
     in property <[SettingField]> guide-fields;
+    // the 1.1.0 settings page: the answer mode picked, and how many AI services are set up
+    in property <string> guide-ai-mode;
+    in property <int> guide-ai-count;
     in property <bool> guide-account-skipped;
     in property <bool> guide-can-next: true;
     in property <string> data-dir-text;

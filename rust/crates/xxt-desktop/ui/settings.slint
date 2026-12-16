@@ -2,7 +2,7 @@
 // The config.ini groups are drawn from the shared schema (xxt_core::schema) as SettingField rows.
 
 import { Theme, Icons } from "theme.slint";
-import { AppButton, IconButton, Card, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, SpinBox, Select, Segmented, SettingRow, Divider, Choice } from "widgets.slint";
+import { AppButton, IconButton, Card, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, SpinBox, Select, Segmented, SettingRow, Divider, Choice, ThreeModes } from "widgets.slint";
 import { Ctl, SettingField, MenuEntry, ProviderPick, BackupItem } from "ctl.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -111,6 +111,15 @@ export component FieldRow inherits VerticalLayout {
     in property <SettingField> f;
     in property <bool> locked;
     spacing: 6px;
+    // a row that appears (更多 AI 选项 opened, 识图模型 for 转成文字…) fades in instead of popping up
+    property <bool> shown: false;
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: Theme.normal; easing: ease-out; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     if f.kind == "heading": VerticalLayout {
         padding-top: 6px;
         Label {
@@ -153,6 +162,26 @@ export component FieldRow inherits VerticalLayout {
             current-label: f.value-label;
             picked(v) => { Ctl.field-changed(f.id, v); }
         }
+    }
+    if f.kind == "modes": VerticalLayout {
+        spacing: 8px;
+        Label { text: f.label; }
+        ThreeModes {
+            pickable: !locked;
+            current: f.value == "" ? "balanced" : f.value;
+            picked(v) => { Ctl.field-changed(f.id, v); }
+        }
+    }
+    if f.kind == "segmented": VerticalLayout {
+        spacing: 6px;
+        Label { text: f.label; }
+        Segmented {
+            enabled: !locked;
+            model: f.options;
+            current: f.value;
+            picked(v) => { Ctl.field-changed(f.id, v); }
+        }
+        Muted { text: f.hint; }
     }
     if f.kind == "text" || f.kind == "secret": VerticalLayout {
         spacing: 4px;
@@ -199,23 +228,32 @@ export component FieldRow inherits VerticalLayout {
             }
         }
     }
-    if f.kind == "modelpicker": VerticalLayout {
-        spacing: 6px;
+    if f.kind == "model": VerticalLayout {
+        spacing: 4px;
         HorizontalLayout {
             spacing: 8px;
             Label {
-                text: "选择模型";
+                text: f.label;
                 horizontal-stretch: 1;
+                vertical-alignment: center;
             }
             Muted {
                 text: Ctl.models-status;
                 wrap: no-wrap;
+                overflow: elide;
+                vertical-alignment: center;
             }
             IconButton {
                 glyph: Icons.refresh;
                 tip: "重新获取模型列表";
                 clicked => { Ctl.refresh-models(); }
             }
+        }
+        AppTextField {
+            enabled: !locked;
+            text: f.value;
+            placeholder: f.hint;
+            edited(t) => { Ctl.field-changed(f.id, t); }
         }
         if Ctl.models.length > 0: Rectangle {
             height: min(Ctl.models.length * 30px + 8px, 200px);
@@ -309,34 +347,29 @@ export component FieldRow inherits VerticalLayout {
             padding-left: 6px;
             spacing: 8px;
             Glyph {
-                text: Ctl.more-open ? Icons.chevron-down : Icons.chevron-right;
+                text: Icons.chevron-right;
                 font-size: 11px;
                 width: 14px;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-rotation: Ctl.more-open ? 90deg : 0deg;
+                animate transform-rotation { duration: Theme.normal; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             }
             Label {
                 text: f.label;
                 font-weight: 600;
+                vertical-alignment: center;
             }
             Muted {
                 horizontal-stretch: 1;
                 text: f.hint;
                 wrap: no-wrap;
                 overflow: elide;
+                vertical-alignment: center;
             }
         }
         mt2 := TouchArea {
             mouse-cursor: pointer;
             clicked => { Ctl.toggle-more(); }
-        }
-    }
-    if f.kind == "localmodels": SettingRow {
-        label: "本机模型";
-        hint: Ctl.local-status != "" ? Ctl.local-status : "检测本机运行的 llama.cpp、Ollama、LM Studio 等模型服务";
-        AppButton {
-            text: "自动检测";
-            glyph: Icons.search;
-            enabled: !locked;
-            clicked => { Ctl.detect-local(); }
         }
     }
 }
@@ -615,8 +648,61 @@ export component SettingsPage inherits Rectangle {
                     Divider { }
                     SettingRow {
                         label: "反馈问题";
-                        hint: "把匿名统计整理好，打开 GitHub 的反馈页面，由你确认后提交";
-                        AppButton { text: "预览并反馈"; clicked => { Ctl.feedback(); } }
+                        hint: "写下问题，自动附上版本、系统、答题设置和最近一次运行的错误，打开 GitHub 反馈页面由你提交";
+                        AppButton { text: "反馈问题"; clicked => { Ctl.feedback(); } }
+                    }
+                }
+                // ---------- 调试工具 (debug builds only: the menu has no entry in a release build)
+                if Ctl.section == "debug" && Ctl.debug-tools: Card {
+                    title: "调试工具";
+                    subtitle: "只在调试版里有。开关存在数据文件夹里，任务进程下次开始时生效";
+                    icon: Icons.log;
+                    SettingRow {
+                        label: "断网";
+                        hint: "所有网络请求都按“连接失败”处理（界面和任务进程），用来看等网络、重试和提示";
+                        AppSwitch {
+                            checked: Ctl.debug-offline;
+                            toggled(v) => { Ctl.debug(v ? "offline:1" : "offline:0"); }
+                        }
+                    }
+                    Divider { }
+                    SettingRow {
+                        label: "假上课";
+                        hint: "开始任务时连本机的模拟超星：两门调试课程、几段十几秒的视频，有一章要学完前一章才开放；登录总是成功，不改 cookies.txt";
+                        AppSwitch {
+                            checked: Ctl.debug-fake-class;
+                            toggled(v) => { Ctl.debug(v ? "fakeclass:1" : "fakeclass:0"); }
+                        }
+                    }
+                    Divider { }
+                    SettingRow {
+                        label: "假热更新";
+                        hint: "左上角图标假装下载 2 秒（星变成进度环），然后展开更新公告；不联网、不换任务核心";
+                        AppButton { text: "播放"; glyph: Icons.play; clicked => { Ctl.debug("hotfix"); } }
+                    }
+                    Divider { }
+                    SettingRow {
+                        label: "假应用更新";
+                        hint: "弹出新版本 9.9.9 的更新提示，点下载会假装下载，不会安装任何东西";
+                        AppButton { text: "弹出"; glyph: Icons.download; clicked => { Ctl.debug("update"); } }
+                    }
+                    Divider { }
+                    SettingRow {
+                        label: "对话框";
+                        hint: "用假内容打开各个对话框，看样子和动画";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            AppButton { text: "选择课程"; clicked => { Ctl.debug("dialog=courses"); } }
+                            AppButton { text: "运行确认"; clicked => { Ctl.debug("dialog=prompt"); } }
+                            AppButton { text: "手动任务"; clicked => { Ctl.debug("dialog=manual"); } }
+                            AppButton { text: "关闭确认"; clicked => { Ctl.debug("dialog=close"); } }
+                        }
+                    }
+                    Divider { }
+                    SettingRow {
+                        label: "开屏动画";
+                        hint: "重放启动时的星芒点亮";
+                        AppButton { text: "重放"; glyph: Icons.refresh; clicked => { Ctl.debug("splash"); } }
                     }
                 }
                 // ---------- 关于

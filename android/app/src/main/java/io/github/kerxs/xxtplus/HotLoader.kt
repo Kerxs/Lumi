@@ -27,8 +27,24 @@ object HotLoader {
     // UI (MainActivity / 关于): "Version 1.0.2[-Hotfix 0.0.1]" of what is ready, the notice to show
     var label by mutableStateOf("")
     var notice by mutableStateOf<Pair<String, String>?>(null)
+    /** The hot fix download (0..1) the brand icon's ring shows; null when nothing downloads. */
+    var progress by mutableStateOf<Float?>(null)
+    /** A hot fix just made ready: its notice, shown once the ring is full (HotfixBadge.kt). */
+    var pending by mutableStateOf<Pair<String, String>?>(null)
 
-    fun label(ctx: Context): String = label.ifEmpty { "Version ${Updater.currentVersion(ctx)}" }
+    fun label(ctx: Context): String = label.ifEmpty { "Version ${Updater.displayVersion(ctx)}" }
+
+    /** 调试工具 / `-e hotfixDemo 1` (debug builds): a made-up 2-second download, then the notice. */
+    suspend fun demo(ctx: Context) {
+        for (i in 0..20) { progress = i / 20f; kotlinx.coroutines.delay(100) }
+        pending = "Version ${Updater.displayVersion(ctx)}-Hotfix 0.0.1" to "解决了一些已知问题。"
+        kotlinx.coroutines.delay(400 + 300 + 240L)
+        notice = pending
+        pending = null
+    }
+
+    /** Debug builds (调试工具, `-e hotfixDemo 1`). */
+    fun debuggable(ctx: Context) = (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     private fun dir(ctx: Context) = File(TaskBridge.dataDir(ctx), "hotpatch")
 

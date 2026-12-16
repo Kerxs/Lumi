@@ -104,12 +104,13 @@ fn cli_runs_the_hot_fix_with_a_notice_once() {
     .unwrap();
     let (origin, files) = channel();
     let key = SigningKey::from_bytes(&[21u8; 32]);
+    let shown = VERSION.replacen('-', " ", 1); // a test build 1.1.0-Beta1 reads "1.1.0 Beta1"
 
     // nothing on the channel: the installed program, no Hotfix anywhere
     let (code, text) = cli_run(dir, &origin, &key);
     assert_eq!(code, 2, "{text}");
     assert!(
-        text.contains(&format!("任务核心：Version {VERSION}\n")) || text.contains(&format!("任务核心：Version {VERSION}\r\n")),
+        text.contains(&format!("任务核心：Version {shown}\n")) || text.contains(&format!("任务核心：Version {shown}\r\n")),
         "{text}"
     );
     assert!(!text.contains("Hotfix") && !text.contains("热更新"), "{text}");
@@ -120,12 +121,12 @@ fn cli_runs_the_hot_fix_with_a_notice_once() {
     let (code, text) = cli_run(dir, &origin, &key);
     assert_eq!(code, 2, "{text}");
     assert!(
-        text.contains(&format!("热更新\nVersion {VERSION}-Hotfix 0.0.1\n修复测试")),
+        text.contains(&format!("热更新\nVersion {shown}-Hotfix 0.0.1\n修复测试")),
         "program {} bytes (hot fixes up to {}): {text}",
         program.len(),
         xxt_core::hotpatch::MAX_FILE
     );
-    assert!(text.contains(&format!("任务核心：Version {VERSION}-Hotfix 0.0.1")), "{text}");
+    assert!(text.contains(&format!("任务核心：Version {shown}-Hotfix 0.0.1")), "{text}");
     let saved = dir
         .join("hotpatch")
         .join(VERSION)

@@ -26,16 +26,21 @@ pub const RESTART_RESET: Duration = Duration::from_secs(30 * 60);
 pub const HANG: Duration = Duration::from_secs(20 * 60);
 pub const EXIT_STOPPED: i32 = 2;
 pub const AUTOSAVE: Duration = Duration::from_millis(600);
-pub const ONBOARDING_VERSION: i64 = 5;
-pub const ONBOARDING_STEPS: [(&str, i64); 7] = [
+/// 6 (1.1.0): + Lumi 1.1.0 新功能; the phone's guide (`MainActivity.kt` `Guide.VERSION`) uses the same number.
+pub const ONBOARDING_VERSION: i64 = 6;
+pub const ONBOARDING_STEPS: [(&str, i64); 9] = [
     ("welcome", 1),
     ("disclaimer", 1),
     ("account", 1),
     ("auto", 4),
     ("advanced", 1),
     ("telemetry", 5),
+    ("upgrade", 6),
+    ("upgrade_settings", 6),
     ("start", 1),
 ];
+/// The setting rows on the page after 1.1.0 新功能 (the answer mode is picked from three cards).
+pub const UPGRADE_FIELDS: [&str; 1] = ["tiku.ai_review"];
 pub const DISCLAIMER_VERSION: i64 = 1;
 pub const LOG_LIMIT: usize = 1200;
 pub const WORKS_KEPT: usize = 6;
@@ -427,7 +432,7 @@ impl App {
             c.set_fields(ModelRc::from(field_rows.clone()));
             c.set_guide_fields(ModelRc::from(guide_rows.clone()));
             c.set_menu(ModelRc::new(VecModel::from(fields::menu())));
-            c.set_version(ss(APP_VERSION));
+            c.set_version(ss(xxt_core::display_version(APP_VERSION)));
             c.set_core_version(ss(xxt_core::hotpatch::label(APP_VERSION, 0)));
             c.set_disclaimer(ss(DISCLAIMER));
             c.set_target_count_chars(normalize_ws(DISCLAIMER).len() as i32);
@@ -517,6 +522,12 @@ impl App {
         c.set_splash(prefs::get_bool("ui/splash", true));
         c.set_alert_on_finish(prefs::get_bool("ui/alertOnFinish", true));
         c.set_update_auto(prefs::get_bool("update/autoCheck", true));
+        if xxt_core::debugtools::available() {
+            use xxt_core::debugtools::{is_on, FAKE_CLASS, OFFLINE};
+            c.set_debug_tools(true);
+            c.set_debug_offline(is_on(&data_dir(), OFFLINE));
+            c.set_debug_fake_class(is_on(&data_dir(), FAKE_CLASS));
+        }
         let close = close_action(&prefs::get_or("ui/closeAction", ""), prefs::get("ui/closeToTray").as_deref());
         c.set_close_action(ss(close));
         let mode = prefs::get_or("ui/previewMode", "single");
@@ -1160,14 +1171,53 @@ impl App {
         telemetry::count(key);
     }
 
+    /// 反馈问题: the dialog keeps what was written last time until it is sent.
     fn feedback(&mut self) {
-        let mut text = telemetry::summary(Some(telemetry::load(Some(&data_dir()))));
-        if text.is_empty() {
-            text = format!("Lumi 课光 v{APP_VERSION}\n\n（还没有统计数据）");
-        }
-        self.ctl()
-            .set_feedback_text(ss(format!("### 问题描述\n\n（请在这里写下遇到的问题和操作步骤）\n\n{text}")));
         self.ctl().set_feedback_open(true);
+    }
+
+    /// 调试工具 (debug builds only; the section is not in a release build's menu).
+    fn debug_action(&mut self, action: &str) {
+        use xxt_core::debugtools::{self as dt, FAKE_CLASS, OFFLINE};
+        if !dt::available() {
+            return;
+        }
+        let c = self.ctl();
+        match action {
+            "offline:1" | "offline:0" => {
+                let on = action.ends_with('1');
+                dt::set(&data_dir(), OFFLINE, on);
+                c.set_debug_offline(on);
+                self.toast(if on { "调试：已断网" } else { "调试：网络已恢复" });
+            }
+            "fakeclass:1" | "fakeclass:0" => {
+                let on = action.ends_with('1');
+                dt::set(&data_dir(), FAKE_CLASS, on);
+                c.set_debug_fake_class(on);
+                self.toast(if on {
+                    "调试：下次开始任务时进入假上课"
+                } else {
+                    "调试：假上课已关闭"
+                });
+            }
+            "hotfix" => crate::hotfixbadge::demo(self),
+            "update" => crate::updater::fake(self),
+            _ => crate::uiscript::do_step(self, action),
+        }
+    }
+
+    /// The issue (title, body) the dialog would open now.
+    pub(crate) fn feedback_issue(&self) -> (String, String) {
+        let c = self.ctl();
+        let description = c.get_feedback_text().to_string();
+        let body = xxt_core::feedback::report(&data_dir(), &self.values, &description, &c.get_core_version(), c.get_feedback_log());
+        (xxt_core::feedback::title(&description), body)
+    }
+
+    fn feedback_send(&mut self) {
+        let (title, body) = self.feedback_issue();
+        winsys::open_url(&telemetry::feedback_url(&body, &title));
+        self.ctl().set_feedback_text(ss(""));
     }
 
     // ------------------------------------------------------------------ log / toast / confirm
@@ -2197,7 +2247,8 @@ impl App {
         let mut order: Vec<&'static str> = Vec::new();
         for id in ids {
             let id = if id == "disclaimer" { "welcome" } else { id };
-            if !new_only && (id == "auto" || id == "telemetry") {
+            // a new user sets these on the other pages (自动完成, 答题来源, 开始使用)
+            if !new_only && (id == "auto" || id == "telemetry" || id == "upgrade" || id == "upgrade_settings") {
                 continue;
             }
             if !order.contains(&id) {
@@ -2233,6 +2284,8 @@ impl App {
                     "auto" => "自动完成",
                     "advanced" => "答题来源",
                     "telemetry" => "匿名统计",
+                    "upgrade" => "更新内容",
+                    "upgrade_settings" => "新设置",
                     _ => "开始使用",
                 })
             })
@@ -2254,6 +2307,25 @@ impl App {
                 let others: Vec<String> = fields::group_ids().into_iter().filter(|g| g != "auto").collect();
                 let refs: Vec<&str> = others.iter().map(String::as_str).collect();
                 fields::rows(&refs, &self.values, c.get_more_open())
+            }
+            "upgrade_settings" => {
+                c.set_guide_ai_mode(ss(xxt_core::answer::AiMode::parse(
+                    self.values.get("tiku.ai_mode").map(String::as_str).unwrap_or(""),
+                )
+                .key()));
+                let get = |k: &str| self.values.get(&format!("tiku.{k}")).cloned().unwrap_or_default();
+                c.set_guide_ai_count(
+                    xxt_core::aiproviders::profiles(get)
+                        .iter()
+                        .filter(|p| !p.endpoint.trim().is_empty())
+                        .count() as i32,
+                );
+                let groups = fields::group_ids();
+                let refs: Vec<&str> = groups.iter().map(String::as_str).collect();
+                fields::rows(&refs, &self.values, true)
+                    .into_iter()
+                    .filter(|f| UPGRADE_FIELDS.contains(&f.id.as_str()))
+                    .collect()
             }
             "start" if !c.get_guide_new_only() => fields::rows(&["auto"], &self.values, false),
             _ => vec![],
@@ -2291,7 +2363,7 @@ impl App {
         if step == "account" {
             self.account_skipped = false;
         }
-        if ["account", "auto", "advanced"].contains(&step) && !self.save_config(true) {
+        if ["account", "auto", "advanced", "upgrade_settings"].contains(&step) && !self.save_config(true) {
             return;
         }
         if step == "welcome" && self.ctl().get_need_disclaimer() {
@@ -2518,17 +2590,20 @@ fn connect() {
         on!(on_feedback_send, |send: bool| move |a: &mut App| {
             a.ctl().set_feedback_open(false);
             if send {
-                let text = a.ctl().get_feedback_text().to_string();
-                winsys::open_url(&telemetry::feedback_url(&text, "问题反馈"));
+                a.feedback_send();
             }
         });
         on!(on_open_url, |u: SharedString| move |_a: &mut App| winsys::open_url(&u));
         on!(on_restart_guide, || |a: &mut App| a.restart_guide());
+        on!(on_debug, |action: SharedString| move |a: &mut App| a.debug_action(&action));
         on!(on_check_update, || |a: &mut App| crate::updater::check(a, true));
         on!(on_show_update, || |a: &mut App| a.ctl().set_update_open(true));
         on!(on_install_update, || |a: &mut App| crate::updater::install(a));
         on!(on_update_close, || |a: &mut App| a.ctl().set_update_open(false));
-        on!(on_hotfix_close, || |a: &mut App| a.ctl().set_hotfix_open(false));
+        on!(on_hotfix_close, || |a: &mut App| {
+            a.ctl().set_hotfix_open(false);
+            crate::hotfixbadge::closed(a);
+        });
         on!(on_set_update_auto, |v: bool| move |a: &mut App| {
             prefs::set_bool("update/autoCheck", v);
             a.ctl().set_update_auto(v);
@@ -2666,16 +2741,26 @@ mod tests {
         let (s, n) = onboarding_plan("false", 0, "");
         assert_eq!(
             s,
-            vec!["welcome", "disclaimer", "account", "auto", "advanced", "telemetry", "start"]
+            vec![
+                "welcome",
+                "disclaimer",
+                "account",
+                "auto",
+                "advanced",
+                "telemetry",
+                "upgrade",
+                "upgrade_settings",
+                "start"
+            ]
         );
         assert!(!n);
-        let (s, n) = onboarding_plan("true", 5, "1");
+        let (s, n) = onboarding_plan("true", 6, "1");
         assert!(s.is_empty() && n);
         let (s, n) = onboarding_plan("true", 4, "1.2.9");
-        assert_eq!(s, vec!["telemetry"]);
+        assert_eq!(s, vec!["telemetry", "upgrade", "upgrade_settings"]);
         assert!(n);
         let (s, _) = onboarding_plan("true", 3, "");
-        assert_eq!(s, vec!["disclaimer", "auto", "telemetry"]);
+        assert_eq!(s, vec!["disclaimer", "auto", "telemetry", "upgrade", "upgrade_settings"]);
         let (s, _) = onboarding_plan("false", 5, "1");
         assert!(!s.contains(&"disclaimer"));
     }
@@ -2816,10 +2901,33 @@ mod tests {
         assert!(pending.iter().all(|r| r.answer.is_empty() && r.source.is_empty()), "still looking");
     }
 
+    /// The 1.1.0 table (plan): who sees what after updating. A new install's full guide has no
+    /// 新功能 page (open_guide drops it when not new_only); 1.0.x users (5) see only that page.
+    #[test]
+    fn guide_after_updating_to_1_1_0() {
+        for (seen, want) in [
+            (1, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
+            (2, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
+            (3, vec!["auto", "telemetry", "upgrade", "upgrade_settings"]),
+            (4, vec!["telemetry", "upgrade", "upgrade_settings"]),
+            (5, vec!["upgrade", "upgrade_settings"]),
+            (6, vec![]),
+        ] {
+            assert_eq!(onboarding_plan("true", seen, "1"), (want, true), "seen {seen}");
+        }
+        let (full, new_only) = onboarding_plan("false", 0, "");
+        assert!(!new_only && full.contains(&"upgrade"), "open_guide drops it from the full guide");
+        assert_eq!(ONBOARDING_VERSION, 6);
+    }
+
     #[test]
     fn guide_plan_every_case() {
         let (s, n) = onboarding_plan("true", 3, "1.2.7");
-        assert_eq!((s, n), (vec!["auto", "telemetry"], true), "accepted before: not written out again");
+        assert_eq!(
+            (s, n),
+            (vec!["auto", "telemetry", "upgrade", "upgrade_settings"], true),
+            "accepted before: not written out again"
+        );
         assert_eq!(
             onboarding_plan("true", ONBOARDING_VERSION, "1.2.9"),
             (vec![], true),

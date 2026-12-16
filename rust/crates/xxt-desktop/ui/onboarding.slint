@@ -3,7 +3,7 @@
 // comes from the controller (ONBOARDING_STEPS); this file draws the current one.
 
 import { Theme, Icons } from "theme.slint";
-import { AppButton, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, Card } from "widgets.slint";
+import { AppButton, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, Card, ThreeModes } from "widgets.slint";
 import { Ctl } from "ctl.slint";
 import { FieldRow } from "settings.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -179,6 +179,7 @@ component FieldsPage inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
     spacing: 12px;
+    alignment: start;
     Heading {
         title: root.title;
         text: root.text;
@@ -192,6 +193,86 @@ component AutoPage inherits FieldsPage {
     text: "运行时会逐门课程、逐个章节处理。下面两项总是自动完成，其余的可以按需要打开或关闭，之后也能在“设置 → 高级选项 → 自动完成”里修改。";
     Feature { glyph: Icons.video; title: "视频（含音频）"; text: "按 1 倍速完整观看，平台确认后完成"; tag: "总是"; }
     Feature { glyph: Icons.quiz; title: "章节检测"; text: "用下一步设置的题库或 AI 查答案，达到覆盖率时提交"; tag: "总是"; }
+}
+
+// The update guide of 1.1.0 (only for people updating; a new install sets these on 答题来源):
+// first what is new, then its settings on a page of their own. The card fits its content.
+
+// One step of how 多 AI 审题 decides.
+component ReviewStep inherits Rectangle {
+    in property <string> n;
+    in property <string> text;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    background: Theme.surface-alt;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: Theme.accent;
+            Label { text: root.n; font-size: 11px; color: Theme.surface; font-weight: 700; }
+        }
+        Label { text: root.text; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+    }
+}
+
+component SectionTitle inherits Label {
+    font-size: 13px;
+    font-weight: 700;
+}
+
+component UpgradePage inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    Heading {
+        title: "Lumi 1.1.0 新功能";
+        text: "这次更新让 AI 答题更准，也更好控制费用。下一步可以直接设置。";
+    }
+    SectionTitle { text: "AI 答题模式"; }
+    Muted { text: "三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。"; }
+    ThreeModes { }
+    SectionTitle { text: "多 AI 审题"; }
+    HorizontalLayout {
+        spacing: 8px;
+        ReviewStep { n: "1"; text: "两个 AI 服务商分别作答"; }
+        ReviewStep { n: "2"; text: "答案一致就采用，不一致请第三个裁决"; }
+        ReviewStep { n: "3"; text: "仍没有多数：算没查到，不会靠猜提交"; }
+    }
+    Muted { text: "需要在“备用服务商”里再加一个服务商（加两个才能裁决），AI 费用约为 2～3 倍。"; }
+    SectionTitle { text: "其他改进"; }
+    Feature { glyph: Icons.quiz; text: "作业查到答案的题不够“最低题库覆盖率”时只保存、不提交，不再随机作答。"; }
+    Feature { glyph: Icons.download; text: "热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。"; }
+}
+
+component UpgradeSettingsPage inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    Heading {
+        title: "现在就设置";
+        text: "之后也能在“设置 → 答题来源”里修改。";
+    }
+    if Ctl.guide-fields.length > 0: VerticalLayout {
+        spacing: 14px;
+        SectionTitle { text: "AI 答题模式"; }
+        ThreeModes {
+            pickable: true;
+            current: Ctl.guide-ai-mode;
+            picked(v) => { Ctl.field-changed("tiku.ai_mode", v); }
+        }
+        Rectangle { height: 4px; }
+        for f in Ctl.guide-fields: FieldRow { f: f; }
+        Muted {
+            text: Ctl.guide-ai-count >= 3 ? "已配置 " + Ctl.guide-ai-count + " 个 AI 服务商：可以审题，也能裁决。"
+                : Ctl.guide-ai-count == 2 ? "已配置 2 个 AI 服务商：可以审题；再加一个备用服务商才能裁决答案不同的题。"
+                : "现在只配置了 1 个 AI 服务商：打开后会提示去“设置 → 答题来源 → 备用服务商”再加一个。";
+        }
+    }
+    if Ctl.guide-fields.length == 0: Muted {
+        text: "你目前没有使用 AI 答题，可以在“设置 → 答题来源”里开启。";
+    }
 }
 
 component TelemetryPage inherits VerticalLayout {
@@ -330,7 +411,23 @@ export component Onboarding inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             vertical-stretch: 1;
-            Rectangle {
+            // the 1.1.0 pages are short: their card fits them (centred) instead of filling the window
+            if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(640px, root.width - 48px);
+                    background: Theme.surface;
+                    border-radius: Theme.radius-large;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 28px;
+                        if Ctl.guide-step == "upgrade": UpgradePage { }
+                        if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                    }
+                }
+            }
+            if Ctl.guide-step != "upgrade" && Ctl.guide-step != "upgrade_settings": Rectangle {
                 width: min(640px, root.width - 48px);
                 background: Theme.surface;
                 border-radius: Theme.radius-large;
@@ -386,7 +483,9 @@ export component Onboarding inherits Rectangle {
                     kind: "primary";
                     enabled: Ctl.guide-can-next;
                     text: Ctl.guide-step == "start" ? (Ctl.guide-new-only ? "完成" : Ctl.guide-account-skipped ? "先进去看看" : "开始使用")
-                        : Ctl.guide-step == "welcome" ? "开始设置" : "下一步";
+                        : Ctl.guide-step == "welcome" ? "开始设置"
+                        // only new pages (no 开始使用 page at the end): the last one closes the guide
+                        : Ctl.guide-new-only && Ctl.guide-index == Ctl.guide-steps.length - 1 ? "完成" : "下一步";
                     clicked => { Ctl.guide-next(); }
                 }
             }

@@ -95,7 +95,7 @@ export component AppWindow inherits Window {
     background: Theme.bg;
     default-font-family: Theme.ui-font;
 
-    property <bool> splash-done: !Ctl.splash-run;
+    in-out property <bool> splash-done: !Ctl.splash-run;
     property <int> splash-replays: Ctl.splash-replays;
     changed splash-replays => { root.splash-done = false; }
     // page switch: the new page fades in and settles 8 px up
@@ -149,12 +149,43 @@ export component AppWindow inherits Window {
                 spacing: 10px;
                 // hidden while the splash's brand flies here; it lands on exactly these pixels, so the
                 // switch is instant (a cross-fade would dip: the splash copy is gone at once)
-                Image {
-                    source: @image-url("assets/icon256.png");
+                Rectangle {
                     width: 24px;
                     height: 24px;
                     y: 12px;
                     opacity: root.splash-done ? 1 : 0;
+                    Image {
+                        source: @image-url("assets/icon256.png");
+                        width: 24px;
+                        height: 24px;
+                        visible: !Ctl.hotfix-badge;
+                    }
+                    // a hot fix downloading: the same tile, its star turning into a ring that fills
+                    if Ctl.hotfix-badge: Rectangle {
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale: Ctl.hotfix-scale;
+                        background: #111111;
+                        border-radius: 5.25px;
+                        Path {
+                            width: 24px;
+                            height: 24px;
+                            viewbox-width: 128;
+                            viewbox-height: 128;
+                            commands: Ctl.hotfix-shape;
+                            fill: Colors.rgba(255, 255, 255, 1 - Ctl.hotfix-morph);
+                            stroke: #4a4a4a;
+                            stroke-width: 10px * Ctl.hotfix-morph * 24 / 128;
+                        }
+                        Path {
+                            width: 24px;
+                            height: 24px;
+                            viewbox-width: 128;
+                            viewbox-height: 128;
+                            commands: Ctl.hotfix-arc;
+                            stroke: #ffffff;
+                            stroke-width: 10px * 24 / 128;
+                        }
+                    }
                 }
                 Label {
                     text: "Lumi 课光";

@@ -13,9 +13,11 @@ pub mod cloudmodels;
 pub mod config;
 pub mod cookies;
 pub mod courses;
+pub mod debugtools;
 pub mod decode;
 pub mod error;
 pub mod event;
+pub mod feedback;
 pub mod font;
 pub mod homework;
 pub mod hotpatch;
@@ -47,4 +49,9 @@ pub mod util;
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+/// The version as people read it: a test build `1.1.0-Beta1` shows as `1.1.0 Beta1`.
+pub fn display_version(v: &str) -> String {
+    v.replacen('-', " ", 1)
 }

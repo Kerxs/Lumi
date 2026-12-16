@@ -228,7 +228,8 @@ pub fn has_input() -> bool {
 
 /// Video preview event (only when the window shows previews).
 pub fn video_preview(source: &str, sources: Vec<String>, title: &str, message: &str) {
-    if !preview_enabled() {
+    // 假上课 (debug): the made-up videos exist nowhere, the window would only show load errors
+    if !preview_enabled() || crate::debugtools::fake_class_running() {
         return;
     }
     let mut sources = sources;

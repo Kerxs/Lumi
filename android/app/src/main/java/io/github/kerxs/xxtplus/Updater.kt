@@ -41,14 +41,21 @@ object Updater {
 
     /** Dotted versions compared numerically: 1.10.0 > 1.9.2. */
     fun newer(candidate: String, current: String): Boolean {
-        val a = candidate.trim().removePrefix("v").split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
-        val b = current.trim().removePrefix("v").split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val a = candidate.trim().removePrefix("v").substringBefore('-').split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val b = current.trim().removePrefix("v").substringBefore('-').split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
         for (i in 0 until maxOf(a.size, b.size)) {
             val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        // the same number: a test build (1.1.0-Beta1) is older than the release, Beta1 older than Beta2
+        return beta(candidate) > beta(current)
     }
+
+    private fun beta(v: String): Int =
+        Regex("(?i)beta\\.?(\\d+)").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
+
+    /** The version as people read it: "1.1.0-Beta1" shows as "1.1.0 Beta1". */
+    fun displayVersion(ctx: Context): String = currentVersion(ctx).replaceFirst('-', ' ')
 
     private fun get(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000
@@ -59,6 +66,7 @@ object Updater {
 
     /** [quiet]: the automatic check on start only shows the dialog when there is an update. */
     suspend fun check(ctx: Context, quiet: Boolean) {
+        faking = false
         if (state == "checking" || state == "downloading") return
         state = "checking"; error = ""
         try {
@@ -92,7 +100,23 @@ object Updater {
         }
     }
 
+    /** 调试工具 假应用更新 (debug builds): the offered version is made up; 下载 pretends and installs nothing. */
+    private var faking = false
+
+    fun fake() {
+        faking = true
+        release = Release("9.9.9", "调试工具的假更新：点下载只会假装下载，不会安装任何东西。\n\n- 新增：一项很长很长的新功能说明，用来看换行和滚动\n- 改进：另一项\n- 修复：解决了一些已知问题。",
+            "", "Lumi-9.9.9.apk", 0, "", "")
+        state = "available"; error = ""; showDialog = true
+    }
+
     suspend fun downloadAndInstall(ctx: Context) {
+        if (faking) {
+            state = "downloading"; progress = 0f; error = ""
+            for (i in 1..40) { kotlinx.coroutines.delay(75); progress = i / 40f }
+            state = "error"; error = "调试：假更新下载完成，不会安装"
+            return
+        }
         val rel = release ?: return
         state = "downloading"; progress = 0f; error = ""
         try {

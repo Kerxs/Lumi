@@ -1,7 +1,7 @@
 // Dialogs drawn inside the main window.
 
 import { Theme, Icons } from "theme.slint";
-import { AppButton, IconButton, Label, Muted, Glyph, AppTextField, AppCheckBox, Segmented, DialogFrame, Divider, Choice } from "widgets.slint";
+import { AppButton, IconButton, Label, Muted, Glyph, AppTextField, AppCheckBox, Segmented, SettingRow, DialogFrame, Divider, Choice } from "widgets.slint";
 import { Ctl, CourseItem, ManualItem, CloudProvider } from "ctl.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -209,19 +209,61 @@ export component UpdateDialog inherits DialogFrame {
     }
 }
 
-export component HotfixDialog inherits DialogFrame {
-    title: "热更新";
-    subtitle: Ctl.hotfix-label;
-    dialog-width: 460px;
-    // a notice: one way out, 知道了 (no ✕ next to it)
-    closable: false;
-    Label {
-        text: Ctl.hotfix-notes;
-        wrap: word-wrap;
+// The hot fix notice grows out of the title-bar icon (24 px at 14, 12; app.slint) into the card in
+// the middle: position, size and corners move together, the dim fades in, then the text appears.
+// A notice: one way out, 知道了 (no ✕). With 界面动画 off it simply appears.
+export component HotfixDialog inherits Rectangle {
+    property <bool> shown: false;
+    property <duration> grow: Theme.motion ? 450ms : 0ms;
+    // one frame later, not in init: a value set before the first frame has nothing to animate from
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
     }
-    HorizontalLayout {
-        alignment: end;
-        AppButton { text: "知道了"; kind: "primary"; clicked => { Ctl.hotfix-close(); } }
+    background: shown ? #00000060 : #00000000;
+    animate background { duration: grow; easing: ease-out; }
+    TouchArea { }
+    card := Rectangle {
+        property <length> w: min(460px, root.width - 40px);
+        property <length> h: min(lay.preferred-height, root.height - 40px);
+        x: root.shown ? (root.width - w) / 2 : 14px;
+        y: root.shown ? (root.height - h) / 2 : 12px;
+        width: root.shown ? w : 24px;
+        height: root.shown ? h : 24px;
+        border-radius: root.shown ? Theme.radius-large : 5.25px;
+        background: root.shown ? Theme.surface : #111111;
+        animate x, y, width, height, border-radius { duration: root.grow; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate background { duration: root.grow; easing: ease-out; }
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: #00000040;
+        clip: true;
+        TouchArea { }
+        lay := VerticalLayout {
+            // laid out at the final width from the start, so the card grows towards its real size
+            width: card.w;
+            height: card.h;
+            padding: 20px;
+            spacing: 12px;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { delay: Theme.motion ? 300ms : 0ms; duration: Theme.normal; easing: ease-out; }
+            Label {
+                text: "热更新";
+                font-size: 17px;
+                font-weight: 600;
+            }
+            Muted { text: Ctl.hotfix-label; }
+            Label {
+                text: Ctl.hotfix-notes;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                AppButton { text: "知道了"; kind: "primary"; clicked => { Ctl.hotfix-close(); } }
+            }
+        }
     }
 }
 
@@ -246,14 +288,22 @@ export component ConfirmDialog inherits DialogFrame {
 
 export component FeedbackDialog inherits DialogFrame {
     title: "反馈问题";
-    subtitle: "下面是会填进 GitHub 反馈页面的内容（只有匿名统计数字），提交前还可以在网页上修改。";
+    subtitle: "写下遇到的问题，会打开 GitHub 的反馈页面并填好，你在网页上看过、改好后再提交。";
     dialog-width: 600px;
     close => { Ctl.feedback-send(false); }
     AppTextField {
         multiline: true;
-        read-only: true;
-        min-height: 240px;
-        text: Ctl.feedback-text;
+        min-height: 160px;
+        placeholder: "遇到了什么问题，在哪一步，原本希望怎样";
+        text <=> Ctl.feedback-text;
+    }
+    AppCheckBox {
+        text: "附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）";
+        checked <=> Ctl.feedback-log;
+    }
+    Muted {
+        text: "还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。";
+        wrap: word-wrap;
     }
     HorizontalLayout {
         spacing: 8px;
@@ -263,19 +313,32 @@ export component FeedbackDialog inherits DialogFrame {
     }
 }
 
-// 选择服务商: region tabs → services; 自定义 lets the user add their own.
+// 选择服务商: region tabs → services; 自定义 lets the user add their own; 本机 (the primary service
+// only) finds a model server running on this computer.
 export component ProviderPicker inherits DialogFrame {
     title: Ctl.picker-for-backup ? "选择备用服务商" : "选择服务商";
     subtitle: "答题用的 AI 模型服务（OpenAI 兼容接口）";
     dialog-width: 560px;
     close => { Ctl.close-picker(); }
     Segmented {
-        model: [{ value: "cn", label: "国内" }, { value: "intl", label: "海外" }, { value: "custom", label: "自定义" }];
+        model: Ctl.picker-for-backup
+            ? [{ value: "cn", label: "国内" }, { value: "intl", label: "海外" }, { value: "custom", label: "自定义" }]
+            : [{ value: "cn", label: "国内" }, { value: "intl", label: "海外" }, { value: "custom", label: "自定义" }, { value: "local", label: "本机" }];
         current: Ctl.picker-region;
         picked(v) => { Ctl.picker-region-changed(v); }
     }
     if Ctl.picker-region == "intl": Muted { text: "海外服务在国内通常需要代理（设置 → 更多 AI 选项 → 代理）"; }
-    ScrollView {
+    if Ctl.picker-region == "local": SettingRow {
+        label: "本机模型";
+        hint: Ctl.local-status != "" ? Ctl.local-status : "检测这台电脑上运行的 llama.cpp、Ollama、LM Studio 等模型服务（要先启动），找到就直接使用";
+        AppButton {
+            text: "自动检测";
+            glyph: Icons.search;
+            kind: "primary";
+            clicked => { Ctl.detect-local(); }
+        }
+    }
+    if Ctl.picker-region != "local": ScrollView {
         min-height: 120px;
         preferred-height: min(Ctl.picker-items.length * 52px + 4px, 340px);
         VerticalLayout {

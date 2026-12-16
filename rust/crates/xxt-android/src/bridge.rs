@@ -67,7 +67,7 @@ const PLACEHOLDERS: [&str; 3] = ["xxx", "xxxxxx", "xxx,xxx,xxx"];
 pub const SYSTEM_PUSH_KEY: &str = "system_default_applied";
 
 /// The desktop's settings form, with what is different on a phone:
-/// * 自动检测本机模型 → 检测局域网模型 (a model server on a computer in the same Wi-Fi)
+/// * 本机模型 → 局域网模型, in the phone's 选择服务商 (a model server on a computer in the same Wi-Fi)
 /// * 推送: 系统通知 (Android's notification shade) first, the default
 /// * hidden fields (自定义服务商, edited through the 服务商 picker) are not shown
 pub fn settings_schema() -> String {
@@ -80,11 +80,6 @@ pub fn settings_schema() -> String {
             let id = f["id"].as_str().unwrap_or("").to_string();
             if ty == "hidden" {
                 continue;
-            }
-            if ty == "localmodels" {
-                f["type"] = json!("lanmodels");
-                f["label"] = json!("检测局域网模型");
-                f["hint"] = json!("在同一 Wi-Fi 的电脑上运行的模型服务（llama.cpp、Ollama、LM Studio 等）：填电脑的局域网地址后检测");
             }
             match id.as_str() {
                 "tiku.key" => f["hint"] = json!("在所选服务商的控制台创建；局域网模型服务可以不填"),
@@ -262,14 +257,32 @@ pub fn clear_account_data(config: &str) {
     account::clear_account_data(&data_dir(), Some(Path::new(config)));
 }
 
-pub fn feedback() -> String {
-    let text = telemetry::summary(Some(telemetry::load(Some(&data_dir()))));
-    let url = if text.is_empty() {
-        String::new()
-    } else {
-        telemetry::feedback_url(&text, "运行反馈（匿名统计）")
+/// 反馈问题: the GitHub issue page filled with what the user wrote, the version with its hot fix,
+/// the system, the answer settings and (`with_log` "1") the latest run's warnings and errors.
+/// {"url"}: the same rule as the desktop (`xxt_core::feedback`).
+pub fn feedback(values_json: &str, description: &str, with_log: &str) -> String {
+    let version = hotpatch::label(&xxt_core::telemetry::app_version(), hotpatch::running().max(0));
+    let body = xxt_core::feedback::report(&data_dir(), &parse_values(values_json), description, &version, with_log == "1");
+    let url = telemetry::feedback_url(&body, &xxt_core::feedback::title(description));
+    json!({"url": url}).to_string()
+}
+
+/// 调试工具 (debug builds): {"available", "offline", "fakeClass"}.
+pub fn debug_state() -> String {
+    use xxt_core::debugtools::{available, is_on, FAKE_CLASS, OFFLINE};
+    let dir = data_dir();
+    json!({"available": available(), "offline": is_on(&dir, OFFLINE), "fakeClass": is_on(&dir, FAKE_CLASS)}).to_string()
+}
+
+/// 调试工具: switch `offline` / `fakeClass` on ("1") or off (no-op in a release build).
+pub fn debug_set(name: &str, on: &str) {
+    use xxt_core::debugtools::{set, FAKE_CLASS, OFFLINE};
+    let flag = match name {
+        "offline" => OFFLINE,
+        "fakeClass" => FAKE_CLASS,
+        _ => return,
     };
-    json!({"text": text, "url": url}).to_string()
+    set(&data_dir(), flag, on == "1");
 }
 
 pub fn clear_stats() {
@@ -351,6 +364,8 @@ pub fn detect_lan_models(host: &str) -> String {
 /// Check the channel and download a hot fix for this version (network: off the main thread).
 /// What to load at the next start goes to `hotpatch/next.json` (HotLoader.kt checks the file's
 /// SHA-256 again before loading it). Returns the label of what is ready ("Version 1.0.2" …).
+/// A ready hot fix whose notice was never shown keeps it for `hotfix_ready_notice` (1.1.0: the
+/// notice comes as soon as the download is done, not at the next start).
 pub fn hotfix_refresh(config: &str) -> String {
     let dir = data_dir();
     let ini = xxt_core::run::load_config(Path::new(config));
@@ -364,6 +379,9 @@ pub fn hotfix_refresh(config: &str) -> String {
             };
             let body = json!({"app": a.hotfix.app, "n": a.hotfix.n, "program": program, "sha256": sha256});
             let _ = xxt_core::config::write_atomic(&next, body.to_string().as_bytes());
+            if let Some((_, text)) = hotpatch::take_notice(&dir, a) {
+                *READY_NOTICE.lock() = Some(notice_json(&text));
+            }
             a.hotfix.n
         }
         None => {
@@ -387,12 +405,26 @@ pub fn hotfix_crashed(n: &str) {
 /// {"label", "notes"} the first time the hot fix this process runs is used, else "".
 pub fn hotfix_notice() -> String {
     match hotpatch::running_notice(&data_dir()) {
-        Some((_, text)) => {
-            let (label, notes) = text.split_once('\n').unwrap_or((text.as_str(), ""));
-            json!({"label": label, "notes": notes}).to_string()
-        }
+        Some((_, text)) => notice_json(&text),
         None => String::new(),
     }
+}
+
+static READY_NOTICE: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+/// The notice of the hot fix `hotfix_refresh` just made ready ({"label", "notes"}), once; else "".
+pub fn hotfix_ready_notice() -> String {
+    READY_NOTICE.lock().take().unwrap_or_default()
+}
+
+/// The hot fix download, per mille; -1 when nothing is downloading (the brand icon's ring).
+pub fn hotfix_progress() -> i32 {
+    hotpatch::download_progress().map(|p| (p * 1000.0).round() as i32).unwrap_or(-1)
+}
+
+fn notice_json(text: &str) -> String {
+    let (label, notes) = text.split_once('\n').unwrap_or((text, ""));
+    json!({"label": label, "notes": notes}).to_string()
 }
 
 // ---------------------------------------------------------------- 识别课程, running
@@ -462,6 +494,7 @@ pub fn run(config: &str, data_dir: &str, pause_file: &str, sink: Arc<dyn JsonSin
     xxt_core::stop::reset();
     xxt_core::log::init_file(&dir);
     xxt_core::log::expire_logs(&dir);
+    xxt_core::debugtools::start_fake_class_if_on(&dir);
     xxt_core::pause::set_flag_path(Some(PathBuf::from(pause_file)));
     // the video preview asks for a fresh address by creating this file (PreviewPlayer.kt)
     let refresh = dir.join("preview_refresh.flag");
@@ -550,7 +583,7 @@ mod tests {
             "endpoint is offered on the phone now"
         );
         assert!(fields.iter().any(|f| f["id"] == "tiku.http_proxy"));
-        assert!(fields.iter().any(|f| f["type"] == "lanmodels"));
+        assert!(fields.iter().any(|f| f["type"] == "model"), "模型 is one row");
         assert!(!fields.iter().any(|f| f["type"] == "localmodels" || f["type"] == "hidden"));
         let push = fields.iter().find(|f| f["id"] == "notification.provider").unwrap();
         assert_eq!(push["options"][0]["value"], "Local");
@@ -675,6 +708,38 @@ mod tests {
             (back["tiku.model"].as_str(), back["tiku.key"].as_str()),
             (Some("deepseek-chat"), Some("sk-test-123"))
         );
+    }
+
+    #[test]
+    fn feedback_is_an_issue_with_the_description_and_settings_but_no_secrets() {
+        let _g = SERIAL.lock();
+        let _d = dirs();
+        let values = json!({"tiku.provider": "AI", "tiku.key": "sk-bridge-secret", "common.username": "13900000000"});
+        let r: Value = serde_json::from_str(&feedback(&values.to_string(), "登录失败", "0")).unwrap();
+        let url = r["url"].as_str().unwrap();
+        let body: String = url::form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes())
+            .find(|(k, _)| k == "body")
+            .map(|(_, v)| v.into_owned())
+            .unwrap();
+        assert!(url.contains("title=%E7%99%BB%E5%BD%95%E5%A4%B1%E8%B4%A5"), "{url}");
+        assert!(body.contains("登录失败") && body.contains("答题方式：AI 大模型"), "{body}");
+        assert!(!body.contains("最近一次运行"), "no log asked for");
+        assert!(!body.contains("sk-bridge-secret") && !body.contains("13900000000"));
+    }
+
+    #[test]
+    fn debug_switches_exist_only_in_debug_builds() {
+        let _g = SERIAL.lock();
+        let _d = dirs();
+        debug_set("offline", "1");
+        debug_set("nonsense", "1");
+        let s: Value = serde_json::from_str(&debug_state()).unwrap();
+        assert_eq!(s["available"], cfg!(debug_assertions));
+        assert_eq!(s["offline"], cfg!(debug_assertions));
+        assert_eq!(s["fakeClass"], false);
+        debug_set("offline", "0");
+        let s: Value = serde_json::from_str(&debug_state()).unwrap();
+        assert_eq!(s["offline"], false);
     }
 
     #[test]

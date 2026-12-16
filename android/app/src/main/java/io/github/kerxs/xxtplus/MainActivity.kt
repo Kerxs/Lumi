@@ -96,23 +96,30 @@ private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_P
  * disclaimer is asked again only when its text changes.
  */
 object Guide {
-    // 2: + 自动完成 step · 3: + 匿名统计
-    const val VERSION = 3
+    // 2: + 自动完成 step · 3: + 匿名统计 · 6 (1.1.0): + Lumi 1.1.0 新功能. From 6 on the same number as
+    // the desktop guide (app.rs ONBOARDING_VERSION); 4 and 5 were never used here.
+    const val VERSION = 6
     const val TELEMETRY_PAGE = 5
     const val AUTO_PAGE = 3
+    const val UPGRADE_PAGE = 6            // what is new (no settings)
+    const val UPGRADE_SETTINGS_PAGE = 7   // its settings
+    /** The setting rows on the page after 1.1.0 新功能 (desktop UPGRADE_FIELDS); the mode is picked from cards. */
+    val UPGRADE_FIELDS = listOf("tiku.ai_review")
     /** Bump when the DISCLAIMER text changes: everyone has to accept it once more. */
     const val DISCLAIMER_VERSION = 1
     const val DISCLAIMER_PAGE = 1
     /** Page index (as in OnboardingScreen) to the guide version that added or last changed it. */
-    private val since = listOf(1, 1, 1, 2, 1, 3, 1)   // 欢迎, 免责声明, 账号, 自动完成, 答题来源, 匿名统计, 权限设置
+    private val since = listOf(1, 1, 1, 2, 1, 3, 6, 6, 1)   // 欢迎, 免责声明, 账号, 自动完成, 答题来源, 匿名统计, 更新内容, 新设置, 权限设置
 
     fun plan(seen: Int, disclaimer: Int): Pair<List<Int>, Boolean> {
         val needDisclaimer = disclaimer < DISCLAIMER_VERSION
         // The complete guide is four pages: 欢迎与声明 → 账号 → 答题来源 → 权限设置. The welcome text is
         // on the disclaimer page, and the 自动完成 / 匿名统计 switches (which have defaults) are at
-        // the end of the 答题来源 page instead of a page each.
+        // the end of the 答题来源 page instead of a page each; so are the 1.1.0 settings (新功能 is
+        // only for people updating).
         if (seen <= 0) return since.indices.filter {
-            it != 0 && it != AUTO_PAGE && it != TELEMETRY_PAGE && (it != DISCLAIMER_PAGE || needDisclaimer)
+            it != 0 && it != AUTO_PAGE && it != TELEMETRY_PAGE && it != UPGRADE_PAGE && it != UPGRADE_SETTINGS_PAGE &&
+                (it != DISCLAIMER_PAGE || needDisclaimer)
         } to false
         return since.indices.filter { i ->
             if (i == DISCLAIMER_PAGE) needDisclaimer else i != 0 && i != since.lastIndex && since[i] > seen
@@ -172,8 +179,32 @@ fun AppRoot(splash: Boolean) {
             HotLoader.notice = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { TaskBridge.hotfixNotice(ctx) }.getOrNull()
             }
+            // debug builds only: `-e hotfixDemo 1` plays a made-up 2-second download (no network)
+            if (HotLoader.debuggable(ctx) && (ctx as? android.app.Activity)?.intent?.getStringExtra("hotfixDemo") != null) {
+                HotLoader.demo(ctx)
+                return@LaunchedEffect
+            }
+            // the brand icon's ring follows the download
+            val watch = launch {
+                while (true) {
+                    runCatching { TaskBridge.hotfixProgress(ctx) }.getOrNull()?.let { HotLoader.progress = it }
+                    kotlinx.coroutines.delay(100)
+                }
+            }
             HotLoader.label = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { TaskBridge.hotfixRefresh(ctx) }.getOrDefault("")
+            }
+            watch.cancel()
+            // ready and never announced (also one downloaded at an earlier start): full ring, then the notice
+            val ready = runCatching { TaskBridge.hotfixReadyNotice(ctx) }.getOrNull()
+            if (ready == null) {
+                HotLoader.progress = null
+            } else {
+                HotLoader.progress = 1f
+                HotLoader.pending = ready
+                if (UiPrefs.motion) kotlinx.coroutines.delay(400 + 300 + 240L)   // ring, fill, pulse
+                HotLoader.pending = null
+                HotLoader.notice = ready
             }
         }
     }
@@ -215,7 +246,12 @@ fun AppRoot(splash: Boolean) {
             onPhase = { phase = it },
         )
         if (Updater.showDialog) UpdateDialog()
-        HotLoader.notice?.let { (label, notes) -> HotfixDialog(label, notes) { HotLoader.notice = null } }
+        HotLoader.notice?.let { (label, notes) ->
+            HotfixReveal(label, notes) {
+                HotLoader.notice = null
+                HotLoader.progress = null
+            }
+        }
         if (Courses.showPicker) CoursePickerDialog { ids ->
             Courses.showPicker = false
             if (ids != null) Courses.choose(ctx, ids)
@@ -259,10 +295,10 @@ private fun UpdateDialog() {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 when (Updater.state) {
-                    "latest" -> Text("当前版本 ${Updater.currentVersion(ctx)} 已是最新。" + Updater.error)
+                    "latest" -> Text("当前版本 ${Updater.displayVersion(ctx)} 已是最新。" + Updater.error)
                     "error" -> Text(Updater.error, color = c.danger)
                     else -> {
-                        Text("当前版本 ${Updater.currentVersion(ctx)}", color = c.muted)
+                        Text("当前版本 ${Updater.displayVersion(ctx)}", color = c.muted)
                         if (!rel?.notes.isNullOrBlank()) Text(rel!!.notes.take(1200))
                         if (Updater.state == "downloading") XProgress(Updater.progress)
                         if (Updater.error.isNotEmpty()) Text(Updater.error, color = c.warning)
@@ -289,24 +325,6 @@ private fun UpdateDialog() {
                 XButton("稍后", { Updater.showDialog = false }, kind = Kind.Ghost)
             }
         },
-    )
-}
-
-/** 热更新 notice (desktop HotfixDialog): "Version 1.0.2-Hotfix 0.0.1" and what changed. */
-@Composable
-private fun HotfixDialog(label: String, notes: String, close: () -> Unit) {
-    val c = X.colors
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = close,
-        containerColor = c.surface,
-        title = { Text("热更新", color = c.text) },
-        text = {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                Text(label, color = c.muted)
-                Text(notes, color = c.text, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { XButton("知道了", close, kind = Kind.Primary) },
     )
 }
 

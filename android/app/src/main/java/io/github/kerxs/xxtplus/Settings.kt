@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -44,6 +45,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -106,7 +108,7 @@ object SettingsModel {
         }
     }
 
-    private fun json() = JSONObject(values.toMap()).toString()
+    internal fun json() = JSONObject(values.toMap()).toString()
 
     suspend fun save(ctx: Context) = withContext(Dispatchers.IO) { TaskBridge.saveSettings(ctx, json()) }
 
@@ -154,6 +156,12 @@ private fun visible(field: JSONObject, values: Map<String, String>): Boolean {
             c.has("eq") -> v == c.optString("eq")
             c.has("ne") -> v != c.optString("ne")
             c.has("on") -> (v.lowercase() in listOf("true", "1", "yes", "on")) == c.optBoolean("on")
+            // 接口地址 only for an address that is not one of the services to pick (cloudmodels::is_listed)
+            c.has("unlisted") -> {
+                val e = v.trim().trimEnd('/')
+                SettingsModel.schema.optJSONArray("aiProviders").objects().none { it.optString("endpoint") == e } &&
+                    customProviders(values[CUSTOM_PROVIDERS] ?: "").none { it.second.trim().trimEnd('/') == e }
+            }
             else -> true
         }
     }
@@ -212,6 +220,16 @@ fun BasicFields(ids: List<String>? = null) {
     SettingsModel.basic().filter { ids == null || it.optString("id") in ids }.forEach { AnimatedField(it) }
 }
 
+/** The fields with these ids (any group, "more" ones included) that their `show` rule lets through now. */
+fun shownFields(ids: List<String>): List<JSONObject> {
+    val all = SettingsModel.groups().flatMap { it.optJSONArray("fields").objects() }
+    return ids.mapNotNull { id -> all.firstOrNull { it.optString("id") == id } }.filter { visible(it, SettingsModel.values) }
+}
+
+/** Given fields from any group, "more" ones included (the update guide's settings). */
+@Composable
+fun FieldsById(ids: List<String>) = shownFields(ids).forEach { FieldView(it) }
+
 /** Dependent fields appear / disappear the way the desktop AdvancedOptions does (fade + height). */
 @Composable
 private fun AnimatedField(f: JSONObject) {
@@ -268,9 +286,15 @@ fun FieldView(f: JSONObject) {
                 isError = bad,
             )
         }
-        "choice" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        "choice" -> if (id == "tiku.ai_mode") Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // the same three cards as the update guide
             Text(label, color = c.text, fontSize = 14.sp)
-            val options = f.optJSONArray("options").objects().map { it.optString("value") to it.optString("label") }
+            ModeCards(pickable = true)
+        } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, color = c.text, fontSize = 14.sp)
+            val objects = f.optJSONArray("options").objects()
+            val options = objects.map { it.optString("value") to it.optString("label") }
+            val picked = objects.firstOrNull { it.optString("value") == value }?.optString("hint").orEmpty()
             if (options.size <= 3) {
                 Segmented(options, value, { values[id] = it }, Modifier.fillMaxWidth())
             } else {
@@ -281,7 +305,7 @@ fun FieldView(f: JSONObject) {
                     }
                 }
             }
-            Hint(hint)
+            Hint(picked.ifEmpty { hint })
         }
         "text", "secret" -> OutlinedTextField(
             value = value, onValueChange = { values[id] = it }, label = { Text(label) },
@@ -292,11 +316,10 @@ fun FieldView(f: JSONObject) {
         )
         "providers" -> ProvidersField(f)
         "aiprovider" -> AiProviderField(label)
-        "modelpicker" -> ModelPicker()
+        "model" -> ModelPicker(label, value) { values[id] = it }
         "backupproviders" -> BackupProvidersField()
         "more" -> MoreRow(label, hint)
         "aitest" -> AiTestRow()
-        "lanmodels" -> LanModelsField(label, hint)
         else -> Unit  // display-only types the phone does not use
     }
 }
@@ -445,7 +468,8 @@ private fun ProviderPicker(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = c.text)
                 }
                 Spacer(Modifier.size(6.dp))
-                PageHeader(regions.firstOrNull { it.first == category }?.second?.substringBefore("（") ?: "选择服务商")
+                PageHeader(if (category == "lan") "局域网模型"
+                    else regions.firstOrNull { it.first == category }?.second?.substringBefore("（") ?: "选择服务商")
             }
             if (category.isEmpty()) {
                 XCard(Modifier.fillMaxWidth(), padding = 6.dp) {
@@ -455,10 +479,15 @@ private fun ProviderPicker(
                             inUse -> "正在使用：" + servicesOf(id).first { it.endpoint == endpoint }.name
                             id == "custom" && custom.isEmpty() -> "中转站、公司网关等，自己添加"
                             else -> "${servicesOf(id).size} 个服务"
-                        }, divider = i < regions.size - 1, chevron = true) { category = id }
+                        }, divider = i < regions.size - 1 || onPick == null, chevron = true) { category = id }
                     }
+                    // a model server on a computer in the same Wi-Fi (the primary service only)
+                    if (onPick == null) PickerRow("局域网模型", if (isLanEndpoint(endpoint)) "正在使用：$endpoint"
+                        else "同一 Wi-Fi 电脑上的 llama.cpp、Ollama、LM Studio", divider = false, chevron = true) { category = "lan" }
                 }
                 Text("都需要兼容 OpenAI 接口。海外服务在国内通常需要网络代理。", color = c.muted, fontSize = 12.sp)
+            } else if (category == "lan") {
+                LanModelsField("", "在电脑上先启动模型服务（llama.cpp、Ollama、LM Studio 等），填电脑的局域网地址后检测，点一个模型即可使用")
             } else {
                 val list = servicesOf(category)
                 if (list.isNotEmpty()) XCard(Modifier.fillMaxWidth(), padding = 6.dp) {
@@ -569,7 +598,7 @@ private fun PickerRow(
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModelPicker() {
+private fun ModelPicker(label: String, model: String, set: (String) -> Unit) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
@@ -600,16 +629,31 @@ private fun ModelPicker() {
         models.clear(); error = ""
         if (endpoint.isNotBlank() && key.isNotBlank()) { kotlinx.coroutines.delay(900); fetch() }
     }
+    // 模型: one field (type a name, or tap one from the list under it), the list refreshed from its icon
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        XButton(if (busy) "正在获取…" else if (models.isEmpty()) "获取可用模型" else "重新获取", { fetch() },
-            Modifier.fillMaxWidth(), enabled = !busy && endpoint.isNotBlank())
-        if (error.isNotEmpty()) Text(error, color = c.danger, fontSize = 12.sp)
-        if (models.isNotEmpty()) Text("${models.size} 个能答题的模型，点一个即可使用" +
-            if (hidden > 0) "（已隐藏 $hidden 个向量、语音、绘图等模型）" else "", color = c.muted, fontSize = 12.sp)
+        OutlinedTextField(
+            value = model, onValueChange = set, label = { Text(label) },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
+            trailingIcon = {
+                IconButton({ fetch() }, enabled = !busy && endpoint.isNotBlank()) {
+                    Icon(Icons.Filled.Refresh, "重新获取模型列表", tint = if (busy) c.faint else c.muted)
+                }
+            },
+            supportingText = {
+                Text(when {
+                    busy -> "正在获取模型列表…"
+                    error.isNotEmpty() -> "获取模型列表失败：$error"
+                    models.isNotEmpty() -> "${models.size} 个能答题的模型，点一个即可使用" +
+                        if (hidden > 0) "（已隐藏 $hidden 个向量、语音、绘图等模型）" else ""
+                    else -> "填写模型名称；填好服务商和 API Key 后会列出可用的模型"
+                }, color = if (error.isNotEmpty() && !busy) c.danger else c.muted)
+            },
+        )
         if (models.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             models.forEach { m ->
-                val selected = values["tiku.model"] == m
-                FilterChip(selected = selected, onClick = { values["tiku.model"] = m }, label = { Text(m) },
+                val selected = model == m
+                FilterChip(selected = selected, onClick = { set(m) }, label = { Text(m) },
                     colors = chipColors(), border = chipBorder(selected))
             }
         }
@@ -878,7 +922,7 @@ private fun LanModelsField(label: String, hint: String) {
     var error by remember { mutableStateOf("") }
     val found = remember { mutableStateListOf<Pair<String, String>>() }   // endpoint to model
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = c.text, fontSize = 14.sp)
+        if (label.isNotEmpty()) Text(label, color = c.text, fontSize = 14.sp)
         OutlinedTextField(host, { host = it.trim() }, label = { Text("电脑的局域网地址") }, singleLine = true,
             placeholder = { Text("192.168.1.10") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -915,4 +959,11 @@ private fun LanModelsField(label: String, hint: String) {
         }
         Text(error.ifEmpty { hint }, color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
     }
+}
+
+/** AI services set up: the primary one and the 备用服务商 (多 AI 审题 needs two, three to settle a split). */
+fun aiServiceCount(): Int {
+    val v = SettingsModel.values
+    val primary = if ((v["tiku.endpoint"] ?: "").isNotBlank()) 1 else 0
+    return primary + backups(v[BACKUPS] ?: "").size
 }

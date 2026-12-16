@@ -43,6 +43,9 @@ pub fn menu() -> Vec<MenuEntry> {
     out.push(item("look", "外观与动画", "\u{e790}"));
     out.push(item("data", "数据与隐私", "\u{e72e}"));
     out.push(item("about", "关于", "\u{e946}"));
+    if xxt_core::debugtools::available() {
+        out.push(item("debug", "调试工具", "\u{e9f9}"));
+    }
     out
 }
 
@@ -105,6 +108,22 @@ pub fn rows(groups: &[&str], values: &Values, more_open: bool) -> Vec<SettingFie
             if kind == "providers" {
                 value_label = schema::answer_mode(&value).to_string();
             }
+            // a choice of up to three short options (答题模式) is a row of buttons, and its description
+            // is the picked option's own (shorter than one hint explaining every option)
+            let mut kind = kind;
+            let mut hint = s(f, "hint");
+            if id == "tiku.ai_mode" {
+                // the same three cards as the update guide (cost, what each does)
+                kind = "modes".into();
+            } else if kind == "choice" {
+                if opts.len() <= 3 {
+                    kind = "segmented".into();
+                }
+                let picked = f["options"].as_array().into_iter().flatten().find(|o| s(o, "value") == value);
+                if let Some(h) = picked.map(|o| s(o, "hint")).filter(|h| !h.is_empty()) {
+                    hint = h;
+                }
+            }
             let number = value
                 .trim()
                 .parse::<f32>()
@@ -113,7 +132,7 @@ pub fn rows(groups: &[&str], values: &Values, more_open: bool) -> Vec<SettingFie
                 id: id.clone().into(),
                 kind: kind.clone().into(),
                 label: s(f, "label").into(),
-                hint: s(f, "hint").into(),
+                hint: hint.into(),
                 value: value.clone().into(),
                 value_label: value_label.into(),
                 options: ModelRc::new(VecModel::from(opts)),

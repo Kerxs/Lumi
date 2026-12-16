@@ -72,7 +72,14 @@ export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_guideProblem, |env, values
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_resetConfig, |env, config, template| {
     bridge::reset_config(&config, &template).err().unwrap_or_default()
 });
-export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_feedback, |env| bridge::feedback());
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_debugState, |env| bridge::debug_state());
+export_void!(Java_io_github_kerxs_xxtplus_NativeBridge_debugSet, |env, name, on| {
+    bridge::debug_set(&name, &on)
+});
+export_str!(
+    Java_io_github_kerxs_xxtplus_NativeBridge_feedback,
+    |env, values, description, with_log| { bridge::feedback(&values, &description, &with_log) }
+);
 export_void!(Java_io_github_kerxs_xxtplus_NativeBridge_clearStats, |env| bridge::clear_stats());
 export_str!(
     Java_io_github_kerxs_xxtplus_NativeBridge_addCustomProvider,
@@ -107,6 +114,14 @@ export_void!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixCrashed, |env, n| {
 });
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixNotice, |env| bridge::hotfix_notice(
 ));
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_hotfixReadyNotice, |env| {
+    bridge::hotfix_ready_notice()
+});
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_hotfixProgress<'l>(_env: JNIEnv<'l>, _c: JClass<'l>) -> jint {
+    guard(-1, bridge::hotfix_progress)
+}
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_exportLogs, |env, out_dir| {
     bridge::export_logs(&out_dir)
 });

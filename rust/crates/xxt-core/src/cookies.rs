@@ -8,6 +8,9 @@ use parking_lot::ReentrantMutex;
 static LOCK: Lazy<ReentrantMutex<()>> = Lazy::new(|| ReentrantMutex::new(()));
 
 pub fn save(client: &http::Client) {
+    if crate::debugtools::fake_class_running() {
+        return; // 假上课: the made-up 超星's login must not replace the real one
+    }
     let _g = LOCK.lock();
     let text = client
         .cookies()

@@ -11,6 +11,7 @@ slint::include_modules!();
 mod adaptive;
 mod app;
 mod fields;
+mod hotfixbadge;
 mod localmodels;
 mod prefs;
 mod preview;
@@ -396,7 +397,13 @@ fn main() {
             }
             sync_maximized(a);
             updater::check_on_startup(a);
-            worker::refresh_hotfix(|label| app::ui(move |a| a.ctl().set_core_version(label.into())));
+            hotfixbadge::watch(a);
+            worker::refresh_hotfix(|label, notice| {
+                app::ui(move |a| {
+                    a.ctl().set_core_version(label.into());
+                    hotfixbadge::finished(a, notice);
+                })
+            });
             uiscript::start();
             #[cfg(feature = "promo")]
             promo::start(

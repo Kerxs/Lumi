@@ -488,18 +488,35 @@ mod tests {
                 .cloned()
                 .unwrap_or_else(|| panic!("{id}"))
         };
-        for id in [
-            "tiku.image_mode",
-            "tiku.vision_model",
-            "tiku.http_proxy",
-            "tiku.ai_batch",
-            "localmodels",
-        ] {
+        for id in ["tiku.image_mode", "tiku.vision_model", "tiku.http_proxy"] {
             assert_eq!(find(id)["more"], true, "{id}");
         }
-        for id in ["tiku.key", "tiku.model", "backupproviders", "aitest"] {
+        for id in [
+            "tiku.key",
+            "tiku.model",
+            "aitest",
+            "tiku.ai_mode",
+            "backupproviders",
+            "tiku.ai_review",
+        ] {
             assert_ne!(find(id)["more"], true, "{id}");
         }
+        // 1.1.0: the first screen is short — 模型 is one row (no separate list row), 合并提问 is set by
+        // 答题模式, 本机模型 is in 选择服务商, 识图模型 only when pictures are turned into text
+        assert_eq!(find("tiku.model")["type"], "model");
+        assert!(!all.iter().any(|f| f["type"] == "modelpicker" || f["type"] == "localmodels"));
+        assert_eq!(find("tiku.ai_batch")["type"], "hidden");
+        let order: Vec<&str> = all.iter().filter_map(|f| f["id"].as_str()).collect();
+        let at = |id: &str| order.iter().position(|x| *x == id).unwrap();
+        assert_eq!(
+            at("tiku.ai_review"),
+            at("tiku.backup_providers") + 1,
+            "多 AI 审题 next to 备用服务商"
+        );
+        assert!(find("tiku.vision_model")["show"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"key": "tiku.image_mode", "eq": "transcribe"})));
         let show = find("tiku.endpoint")["show"].clone();
         assert!(
             show.as_array()

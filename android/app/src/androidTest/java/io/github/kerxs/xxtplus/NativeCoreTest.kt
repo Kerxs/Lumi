@@ -69,9 +69,20 @@ class NativeCoreTest {
     fun settingsSchemaHasThePhoneFields() {
         val schema = JSONObject(TaskBridge.settingsSchema(app))
         val text = schema.toString()
-        assertTrue(text.contains("\"lanmodels\""))
+        assertTrue(text.contains("\"model\""))
         assertTrue(text.contains("tiku.http_proxy"))
         assertTrue(schema.getJSONArray("basic").length() >= 7)
         JSONObject(TaskBridge.loadSettings(app))
+    }
+
+    @Test
+    fun feedbackOpensAFilledIssueWithoutSecrets() {
+        TaskBridge.ready(app)
+        val values = JSONObject(mapOf("tiku.provider" to "AI", "tiku.key" to "sk-phone-secret", "common.password" to "pw-phone")).toString()
+        val url = JSONObject(TaskBridge.feedback(app, values, "视频不动", true)).getString("url")
+        val body = java.net.URLDecoder.decode(url.substringAfter("body="), "UTF-8")
+        assertTrue(url, url.startsWith("https://github.com/Kerxs/Lumi/issues/new?title="))
+        assertTrue(body, body.contains("视频不动") && body.contains("答题方式：AI 大模型") && body.contains("Version "))
+        assertTrue(body, !body.contains("sk-phone-secret") && !body.contains("pw-phone"))
     }
 }

@@ -551,9 +551,14 @@ export component DialogFrame inherits Rectangle {
     in property <length> dialog-width: 460px;
     in property <bool> closable: true;
     callback close();
-    // opening: the dim fades in, the card fades in and grows from 0.96
+    // opening: the dim fades in, the card fades in and grows from 0.96. Set one frame after the
+    // dialog appears: a value set in init has nothing to animate from, so it would just pop in.
     property <bool> shown: false;
-    init => { shown = true; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     background: shown ? #00000060 : #00000000;
     animate background { duration: Theme.normal; easing: ease-out; }
     TouchArea {
@@ -603,5 +608,92 @@ export component DialogFrame inherits Rectangle {
             }
             @children
         }
+    }
+}
+
+// AI 答题模式 as three cards (the update guide and 设置 → 答题来源).
+// One of the three answer modes. On the settings page it can be picked (`pickable`).
+export component ModeTile inherits Rectangle {
+    in property <string> name;
+    in property <string> line1;
+    in property <string> line2;
+    in property <int> cost;          // 1..3 filled dots
+    in property <string> cost-text;
+    in property <bool> recommended;
+    in property <bool> pickable;
+    in property <bool> selected;
+    callback picked();
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.accent : Theme.border;
+    background: touch.has-hover && pickable ? Theme.surface-alt : Theme.surface;
+    animate border-color, background { duration: Theme.fast; }
+    touch := TouchArea {
+        enabled: root.pickable;
+        mouse-cursor: root.pickable ? pointer : default;
+        clicked => { root.picked(); }
+    }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Label {
+                text: root.name;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+            }
+            if root.recommended: Rectangle {
+                height: 20px;
+                width: rec.preferred-width + 12px;
+                border-radius: 10px;
+                background: Theme.accent-soft;
+                rec := Label { text: "推荐"; font-size: 11px; color: Theme.accent; }
+            }
+            if root.pickable: Rectangle {
+                width: 18px;
+                height: 18px;
+                y: 1px;
+                border-radius: 9px;
+                border-width: root.selected ? 5px : 1.5px;
+                border-color: root.selected ? Theme.accent : Theme.border-strong;
+                animate border-width { duration: Theme.fast; }
+            }
+        }
+        Muted { text: root.line1; }
+        Muted { text: root.line2; }
+        HorizontalLayout {
+            spacing: 4px;
+            padding-top: 4px;
+            for i in 3: Rectangle {
+                width: 8px;
+                height: 8px;
+                y: 4px;
+                border-radius: 4px;
+                background: i < root.cost ? Theme.accent : Theme.border-strong;
+            }
+            Muted { text: root.cost-text; font-size: 12px; }
+        }
+    }
+}
+
+export component ThreeModes inherits HorizontalLayout {
+    in property <bool> pickable;
+    in property <string> current;
+    callback picked(string);
+    spacing: 10px;
+    ModeTile {
+        name: "经济"; line1: "一次问 10 题"; line2: "只要答案，最省"; cost: 1; cost-text: "费用 ×1";
+        pickable: root.pickable; selected: root.current == "economy"; picked => { root.picked("economy"); }
+    }
+    ModeTile {
+        name: "均衡"; line1: "一次问 5 题"; line2: "每题先写一句依据"; cost: 2; cost-text: "约 ×1.5"; recommended: true;
+        pickable: root.pickable; selected: root.current == "balanced"; picked => { root.picked("balanced"); }
+    }
+    ModeTile {
+        name: "质量"; line1: "一次问 3 题"; line2: "写清依据并复核，最准"; cost: 3; cost-text: "约 ×2.2";
+        pickable: root.pickable; selected: root.current == "quality"; picked => { root.picked("quality"); }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -71,8 +72,7 @@ fun BrandRow(hidden: Boolean, modifier: Modifier = Modifier) {
     val c = X.colors
     val a = if (hidden) 0f else 1f
     Row(modifier.alpha(a), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Image(painterResource(R.drawable.brand_icon), null,
-            Modifier.size(36.dp).onGloballyPositioned { Brand.iconRect = it.boundsInRoot() })
+        BrandIcon()
         Text(BRAND_TITLE, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.onGloballyPositioned { Brand.titleRect = it.boundsInRoot() })
     }
@@ -109,6 +109,10 @@ private fun starPath(size: Float): Path {
 fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: (SplashPhase) -> Unit) {
     val c = X.colors
     var logoRect by remember { mutableStateOf<Rect?>(null) }
+    // The logo's coordinates: its start is read when it takes off. The row slides with a graphics
+    // layer (the name coming out), which does not call onGloballyPositioned again, so a rect kept
+    // from that callback could be from before the slide ended and the icon landed beside its place.
+    val logoAt = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var textRect by remember { mutableStateOf<Rect?>(null) }
     var wordWidth by remember { mutableFloatStateOf(0f) }   // unclipped (boundsInRoot is cut by the mask)
     val spark = remember { Animatable(0f) }     // star: turn and open
@@ -138,6 +142,7 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
         if (phase != SplashPhase.Fly) return@LaunchedEffect
         snapshotFlow { Brand.iconRect }.first { it != null }
         delay(16)  // one frame for the page underneath to lay out
+        logoAt[0]?.takeIf { it.isAttached }?.let { logoRect = it.boundsInRoot() }
         clock.animateTo(FLIGHT_END.toFloat(), tween(FLIGHT_END, easing = LinearEasing))
         onPhase(SplashPhase.Done)
     }
@@ -186,7 +191,10 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(96.dp)   // square, like the desktop icon
-                    .onGloballyPositioned { if (phase == SplashPhase.Splash) logoRect = it.boundsInRoot() }) {
+                    .onGloballyPositioned {
+                        logoAt[0] = it
+                        if (phase == SplashPhase.Splash) logoRect = it.boundsInRoot()
+                    }) {
                     // The real icon (tile + white star) grows in behind the drawn star and replaces it,
                     // so what lands in the brand row is the very same picture.
                     val tileLayer = Modifier.fillMaxSize().graphicsLayer {

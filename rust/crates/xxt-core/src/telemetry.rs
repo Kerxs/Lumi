@@ -861,9 +861,14 @@ mod tests {
         let line = |want: String| gradle.lines().any(|l| l.trim() == want);
         assert!(line(format!("versionName = \"{v}\"")), "android versionName");
         // 100000 + major*10000 + minor*100 + patch (whole line: the comment above it also starts
-        // with "versionCode = 10000", which once let a wrong code pass)
-        let n: Vec<u32> = v.split('.').map(|p| p.parse().unwrap()).collect();
-        let code = 100000 + n[0] * 10000 + n[1] * 100 + n[2];
+        // with "versionCode = 10000", which once let a wrong code pass); a test build x.y.z-Beta<n>
+        // is that minus 10 plus n, below the release of the same number
+        let (release, beta) = v.split_once("-Beta").map_or((v, None), |(r, b)| (r, Some(b)));
+        let n: Vec<u32> = release.split('.').map(|p| p.parse().unwrap()).collect();
+        let mut code = 100000 + n[0] * 10000 + n[1] * 100 + n[2];
+        if let Some(b) = beta {
+            code = code - 10 + b.parse::<u32>().unwrap();
+        }
         assert!(line(format!("versionCode = {code}")), "android versionCode {code}");
     }
 

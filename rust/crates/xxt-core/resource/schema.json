@@ -70,7 +70,7 @@
      "key": "hot_update",
      "type": "switch",
      "label": "自动热更新",
-     "hint": "超星接口变化或有小修复时，不用重装就能更新任务核心，下次开始任务时生效；只接受开发者签名的更新",
+     "hint": "小修复不用重装：后台下载开发者签名的任务核心，左上角图标显示进度，下好后告诉你更新了什么。电脑下次开始任务时生效，手机下次打开应用时生效",
      "default": "true"
     }
    ]
@@ -465,27 +465,12 @@
      }
     },
     {
-     "id": "tiku.",
-     "section": "tiku",
-     "key": "",
-     "type": "modelpicker",
-     "label": "选择模型",
-     "hint": "",
-     "default": "",
-     "show": {
-      "key": "tiku.provider",
-      "has": [
-       "AI"
-      ]
-     }
-    },
-    {
      "id": "tiku.model",
      "section": "tiku",
      "key": "model",
-     "type": "text",
-     "label": "模型名称",
-     "hint": "从上面的列表点一个，或者直接填写",
+     "type": "model",
+     "label": "模型",
+     "hint": "从列表点一个，或者直接填写模型名称",
      "default": "",
      "show": {
       "key": "tiku.provider",
@@ -502,6 +487,38 @@
      "label": "测试",
      "hint": "",
      "default": "",
+     "show": {
+      "key": "tiku.provider",
+      "has": [
+       "AI"
+      ]
+     }
+    },
+    {
+     "id": "tiku.ai_mode",
+     "section": "tiku",
+     "key": "ai_mode",
+     "type": "choice",
+     "label": "答题模式",
+     "hint": "",
+     "default": "balanced",
+     "options": [
+      {
+       "value": "economy",
+       "label": "经济",
+       "hint": "一次问 10 道题、只要答案，最省钱"
+      },
+      {
+       "value": "balanced",
+       "label": "均衡",
+       "hint": "每题先写一句依据再答，比经济更准，费用约 1.5 倍（推荐）"
+      },
+      {
+       "value": "quality",
+       "label": "质量",
+       "hint": "每题写清依据并复核，最准，费用约 2.2 倍"
+      }
+     ],
      "show": {
       "key": "tiku.provider",
       "has": [
@@ -534,12 +551,27 @@
      "default": ""
     },
     {
+     "id": "tiku.ai_review",
+     "section": "tiku",
+     "key": "ai_review",
+     "type": "switch",
+     "label": "多 AI 审题",
+     "hint": "两个服务商分别作答，一致才采用，不一致由第三个裁决，裁决不了的题不会靠猜提交。要先添加备用服务商，AI 费用约 2～3 倍",
+     "default": "false",
+     "show": {
+      "key": "tiku.provider",
+      "has": [
+       "AI"
+      ]
+     }
+    },
+    {
      "id": "tiku.",
      "section": "tiku",
      "key": "",
      "type": "more",
      "label": "更多 AI 选项",
-     "hint": "本机模型、题目图片、代理、合并提问、多 AI 审题、请求间隔",
+     "hint": "题目图片、代理、请求间隔、运行前检查",
      "default": "",
      "show": {
       "key": "tiku.provider",
@@ -548,22 +580,6 @@
        "SiliconFlow"
       ]
      }
-    },
-    {
-     "id": "tiku.",
-     "section": "tiku",
-     "key": "",
-     "type": "localmodels",
-     "label": "本机模型",
-     "hint": "电脑：检测本机运行的模型；手机：检测局域网里的模型服务",
-     "default": "",
-     "show": {
-      "key": "tiku.provider",
-      "has": [
-       "AI"
-      ]
-     },
-     "more": true
     },
     {
      "id": "tiku.image_mode",
@@ -576,7 +592,7 @@
      "options": [
       {
        "value": "auto",
-       "label": "自动（先直接识别，不支持就转成文字）"
+       "label": "自动（先直接识别，不支持就用答题模型转成文字）"
       },
       {
        "value": "direct",
@@ -584,7 +600,7 @@
       },
       {
        "value": "transcribe",
-       "label": "先把图片转成文字（含 LaTeX 公式）"
+       "label": "先把图片转成文字（可另选识图模型）"
       },
       {
        "value": "off",
@@ -616,11 +632,7 @@
       },
       {
        "key": "tiku.image_mode",
-       "ne": "off"
-      },
-      {
-       "key": "tiku.image_mode",
-       "ne": "direct"
+       "eq": "transcribe"
       }
      ],
      "more": true
@@ -642,11 +654,7 @@
       },
       {
        "key": "tiku.image_mode",
-       "ne": "off"
-      },
-      {
-       "key": "tiku.image_mode",
-       "ne": "direct"
+       "eq": "transcribe"
       }
      ],
      "more": true
@@ -668,11 +676,7 @@
       },
       {
        "key": "tiku.image_mode",
-       "ne": "off"
-      },
-      {
-       "key": "tiku.image_mode",
-       "ne": "direct"
+       "eq": "transcribe"
       }
      ],
      "more": true
@@ -757,22 +761,9 @@
      "id": "tiku.ai_batch",
      "section": "tiku",
      "key": "ai_batch",
-     "type": "number",
-     "label": "合并提问",
-     "hint": "同一份检测里几道题合成一次请求，请求次数和费用更少；设为 1 则每题单独问（含图片的题总是单独问）",
-     "default": "5",
-     "min": 1,
-     "max": 10,
-     "step": 1,
-     "decimals": 0,
-     "suffix": "题",
-     "show": {
-      "key": "tiku.provider",
-      "has": [
-       "AI"
-      ]
-     },
-     "more": true
+     "type": "hidden",
+     "label": "合并提问（均衡模式每次几题）",
+     "default": "5"
     },
     {
      "id": "tiku.min_interval_seconds",
@@ -792,22 +783,6 @@
       "has": [
        "AI",
        "SiliconFlow"
-      ]
-     },
-     "more": true
-    },
-    {
-     "id": "tiku.ai_review",
-     "section": "tiku",
-     "key": "ai_review",
-     "type": "switch",
-     "label": "多 AI 审题",
-     "hint": "每道题由两个 AI 服务商分别作答，答案一致才采用，不一致时由第三个裁决；没有多数的题算没查到，不会靠猜提交。需要至少两个服务商（三个才能裁决），AI 费用约为 2～3 倍",
-     "default": "false",
-     "show": {
-      "key": "tiku.provider",
-      "has": [
-       "AI"
       ]
      },
      "more": true
@@ -1018,8 +993,6 @@
   }
  ],
  "more_ai": [
-  "tiku.ai_batch",
-  "tiku.ai_review",
   "tiku.check_llm_connection",
   "tiku.http_proxy",
   "tiku.image_mode",
@@ -1032,7 +1005,6 @@
   "heading",
   "localmodels",
   "aiprovider",
-  "modelpicker",
   "backupproviders",
   "more",
   "aitest"

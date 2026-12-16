@@ -41,14 +41,23 @@ pub fn task_program(run: bool) -> Option<(PathBuf, Vec<(String, String)>, Option
 }
 
 /// Download a hot fix for this version in the background (released builds; the 自动热更新
-/// switch). Used from the next task start; `done` gets the label of what is ready.
-pub fn refresh_hotfix(done: impl FnOnce(String) + Send + 'static) {
+/// switch). Used from the next task start; `done` gets the label of what is ready and, when its
+/// notice has not been shown yet, the notice (label, notes), now marked shown: the title bar shows
+/// it as soon as it is ready (hotfixbadge.rs).
+pub fn refresh_hotfix(done: impl FnOnce(String, Option<(String, String)>) + Send + 'static) {
     std::thread::spawn(move || {
         let dir = crate::app::data_dir();
         let ini = xxt_core::run::load_config(&crate::app::config_path());
         let active = xxt_core::hotpatch::resolve(&dir, Some(&ini), xxt_core::rules::should_fetch());
-        let n = active.map(|a| a.hotfix.n).unwrap_or(0);
-        done(xxt_core::hotpatch::label(&xxt_core::telemetry::app_version(), n));
+        let n = active.as_ref().map(|a| a.hotfix.n).unwrap_or(0);
+        let notice = active
+            .as_ref()
+            .and_then(|a| xxt_core::hotpatch::take_notice(&dir, a))
+            .map(|(_, text)| {
+                let (label, notes) = text.split_once('\n').unwrap_or((&text, ""));
+                (label.to_string(), notes.to_string())
+            });
+        done(xxt_core::hotpatch::label(&xxt_core::telemetry::app_version(), n), notice);
     });
 }
 

@@ -27,6 +27,11 @@ val ocrModel: File = providers.gradleProperty("xxtplus.ocrModel").orNull?.let { 
     ?: repoRoot.resolve(".venv/Lib/site-packages/ddddocr/common_old.onnx")
 var releaseStoreMissing = true
 val testRelease = providers.gradleProperty("xxtplus.testRelease").orNull == "true"
+// 调试工具 (xxt_core::debugtools) live behind cfg!(debug_assertions), and the core is always built
+// with --release (size, speed): a build of debug tasks only (installDebug, connectedDebugAndroidTest …)
+// turns the assertions on. Any Release task in the build keeps them off (checked again below).
+val wanted = gradle.startParameter.taskNames.map { it.lowercase() }
+val debugTools = wanted.isNotEmpty() && wanted.any { "debug" in it } && wanted.none { "release" in it }
 
 val cargoBuild by tasks.registering(Exec::class) {
     description = "Builds libxxtplus.so (the Rust task core) for arm64-v8a and x86_64"
@@ -45,6 +50,7 @@ val cargoBuild by tasks.registering(Exec::class) {
     // Panic locations name source files: shorten this machine's paths (user name, project folder)
     // to "cargo/…" and "xxtplus/…", as build_windows.ps1 does.
     val cargoHome = System.getenv("CARGO_HOME") ?: File(System.getProperty("user.home"), ".cargo").path
+    environment("CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS", debugTools.toString())
     environment("CARGO_ENCODED_RUSTFLAGS", listOf(
         "--remap-path-prefix=$cargoHome=cargo",
         "--remap-path-prefix=${rustDir.canonicalPath}=xxtplus",
@@ -54,6 +60,7 @@ val cargoBuild by tasks.registering(Exec::class) {
         "-o", rustLibs.get().asFile.path, "build", "--release", "-p", "xxt-android",
         *(if (promo) arrayOf("--features", "xxt-android/promo") else emptyArray()))
     inputs.property("promo", promo)
+    inputs.property("debugTools", debugTools)
     inputs.files(fileTree(rustDir.resolve("crates")) { exclude("**/target/**") }, rustDir.resolve("Cargo.toml"), rustDir.resolve("Cargo.lock"))
     outputs.dir(rustLibs)
 }
@@ -90,6 +97,8 @@ android {
         targetSdk = 35
         // versionCode = 100000 + major*10000 + minor*100 + patch; the 100000 keeps it above the codes
         // of old installs (below 100000), or the update would not install over them
+        // a test build "1.1.0-Beta<n>" (shown "1.1.0 Beta<n>"): the release's code - 10 + n, so the
+        // release of the same number installs over it
         versionCode = 110100
         versionName = "1.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -162,6 +171,14 @@ tasks.matching { it.name == "minifyReleaseWithR8" }.configureEach {
             val kept = start >= 0 && lines.drop(start + 1).takeWhile { it.startsWith(" ") || it.startsWith("#") }
                 .any { it.contains("void emit(java.lang.String)") && it.trimEnd().endsWith("-> emit") }
             if (!kept) throw GradleException("R8 改掉了 TaskService\$Sink.emit：原生库按名字回调它，检查 proguard-rules.pro")
+        }
+    }
+}
+
+if (debugTools) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release") }) {
+            throw GradleException("调试工具只能用于调试包：这次构建里有发布任务，请分开构建")
         }
     }
 }

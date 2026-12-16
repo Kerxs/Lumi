@@ -79,6 +79,7 @@ pub fn number(n: i64) -> String {
 
 /// `Version 1.0.2`, with a hot fix `Version 1.0.2-Hotfix 0.0.1`.
 pub fn label(app: &str, n: i64) -> String {
+    let app = crate::display_version(app);
     if n > 0 {
         format!("Version {app}-Hotfix {}", number(n))
     } else {
@@ -258,6 +259,30 @@ pub fn resolve(data_dir: &Path, ini: Option<&Ini>, fetch: bool) -> Option<Active
     resolve_for(data_dir, ini, fetch, &crate::telemetry::app_version(), platform())
 }
 
+/// Downloading a program: per mille (0..=1000), -1 when nothing is downloading.
+static PROGRESS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// How far the hot fix program download is (0.0..=1.0), None when nothing is downloading.
+/// The desktop title bar and the phone's brand icon show it as a ring.
+pub fn download_progress() -> Option<f32> {
+    let p = PROGRESS.load(std::sync::atomic::Ordering::Relaxed);
+    (p >= 0).then(|| p as f32 / 1000.0)
+}
+
+/// Clears the progress however the download ends.
+struct Downloading;
+impl Downloading {
+    fn start() -> Self {
+        PROGRESS.store(0, std::sync::atomic::Ordering::Relaxed);
+        Downloading
+    }
+}
+impl Drop for Downloading {
+    fn drop(&mut self) {
+        PROGRESS.store(-1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub fn resolve_for(data_dir: &Path, ini: Option<&Ini>, fetch: bool, app: &str, platform: &str) -> Option<Active> {
     if !enabled_in(ini) {
         return None;
@@ -310,7 +335,13 @@ pub fn resolve_for(data_dir: &Path, ini: Option<&Ini>, fetch: bool, app: &str, p
         let path = dir.join(program_name(platform));
         let mut ok = file_ok(&path, &f);
         if !ok && fetch {
-            if let Some(data) = rules::get(&client, &format!("{base}{}", f.file), 300.0, MAX_FILE) {
+            let _bar = Downloading::start();
+            let size = f.size.max(1);
+            let report = Box::new(move |got: u64| {
+                let p = (got.min(size) * 1000 / size) as i32;
+                PROGRESS.store(p, std::sync::atomic::Ordering::Relaxed);
+            });
+            if let Some(data) = rules::get_with(&client, &format!("{base}{}", f.file), 300.0, MAX_FILE, Some(report)) {
                 if data.len() as u64 == f.size && rules::sha256_hex(&data) == f.sha256 {
                     let _ = std::fs::create_dir_all(&dir);
                     ok = crate::config::write_atomic(&path, &data).is_ok();
@@ -471,6 +502,13 @@ pub fn describe(data_dir: Option<&Path>) -> String {
 
 // ------------------------------------------------------------------ the notice
 
+/// Whether the hot fix's notice has not been shown yet (1.1.0: shown as soon as it is downloaded,
+/// with the title bar animation; [`take_notice`] then marks it shown).
+pub fn notice_pending(data_dir: &Path, active: &Active) -> bool {
+    let h = &active.hotfix;
+    h.n > 0 && !ints(&state_for(&root(data_dir), &h.app), "seen").contains(&h.n)
+}
+
 /// The notice of hot fix `n` the first time it is used: (title, text); after that None. None for
 /// `n` 0: no hot fix, no notice.
 pub fn take_notice(data_dir: &Path, active: &Active) -> Option<(String, String)> {
@@ -512,6 +550,7 @@ mod tests {
         assert_eq!(label("1.0.2", 0), "Version 1.0.2", "no hot fix: no Hotfix");
         assert_eq!(label("1.0.2", 1), "Version 1.0.2-Hotfix 0.0.1");
         assert_eq!(label("1.0.2", 10), "Version 1.0.2-Hotfix 0.1.0");
+        assert_eq!(label("1.1.0-Beta1", 0), "Version 1.1.0 Beta1", "a test build reads with a space");
     }
 
     fn file(name: &str) -> Value {
@@ -615,6 +654,29 @@ mod tests {
         a.as_ref().map(|a| a.hotfix.n).unwrap_or(0)
     }
 
+    /// The download bar: the program's bytes are reported as they arrive, ending at its size.
+    #[test]
+    fn program_download_reports_progress() {
+        let body = vec![7u8; 900 * 1024];
+        let served = body.clone();
+        let srv = crate::testsrv::Server::start(move |_| crate::testsrv::Reply::ok(served.clone()));
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<u64>::new()));
+        let log = seen.clone();
+        let got = rules::get_with(
+            &Client::plain(None, true),
+            &format!("{}/p", srv.origin),
+            30.0,
+            MAX_FILE,
+            Some(Box::new(move |n| log.lock().push(n))),
+        )
+        .unwrap();
+        assert_eq!(got, body);
+        let seen = seen.lock();
+        assert!(seen.len() > 1, "reported along the way: {seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]), "only grows");
+        assert_eq!(*seen.last().unwrap(), body.len() as u64);
+    }
+
     #[test]
     fn channel_download_verify_fallback_notice() {
         let _g = crate::testsrv::lock();
@@ -629,7 +691,7 @@ mod tests {
 
         // nothing published: the built-in core, no notice, no Hotfix in the log line
         assert_eq!(go(true), None);
-        assert_eq!(label(&app(), running()), format!("Version {}", app()));
+        assert_eq!(label(&app(), running()), format!("Version {}", crate::display_version(&app())));
 
         // published: downloaded, checked, kept; an old version's folder is cleaned up
         std::fs::create_dir_all(root(dir).join("0.0.9")).unwrap();
@@ -641,11 +703,15 @@ mod tests {
         assert_eq!(std::fs::read(&program).unwrap(), b"program one");
         assert!(!root(dir).join("0.0.9").exists());
 
+        assert_eq!(download_progress(), None, "the bar is cleared when the download ends");
+
         // the notice once, then never again
+        assert!(notice_pending(dir, &a), "downloaded, not shown yet");
         let (title, text) = take_notice(dir, &a).unwrap();
         assert_eq!(title, "热更新");
-        assert_eq!(text, format!("Version {}-Hotfix 0.0.1\n修复 1", app()));
+        assert_eq!(text, format!("Version {}-Hotfix 0.0.1\n修复 1", crate::display_version(&app())));
         assert_eq!(take_notice(dir, &a), None);
+        assert!(!notice_pending(dir, &a));
 
         // offline: the saved copy, checked again; a changed file is not run
         ch.files.lock().clear();
@@ -689,7 +755,7 @@ mod tests {
             describe(None),
             format!(
                 "任务核心：Version {}-Hotfix 0.0.1（Hotfix 0.0.2 连续 3 次没有正常运行，已改用自带版本）",
-                app()
+                crate::display_version(&app())
             )
         );
 

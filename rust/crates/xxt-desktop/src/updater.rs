@@ -26,8 +26,14 @@ pub fn parse_version(text: &str) -> Vec<u64> {
     n
 }
 
+/// A test build (`1.1.0-Beta1`) is older than the release of the same number, so it updates to it.
+fn beta(text: &str) -> u64 {
+    let re = regex::Regex::new(r"(?i)beta\.?(\d+)").unwrap();
+    re.captures(text).and_then(|c| c[1].parse().ok()).unwrap_or(u64::MAX)
+}
+
 pub fn is_newer(remote: &str, local: &str) -> bool {
-    parse_version(remote) > parse_version(local)
+    (parse_version(remote), beta(remote)) > (parse_version(local), beta(local))
 }
 
 pub fn trusted_download(url: &str) -> bool {
@@ -90,6 +96,8 @@ fn fetch_latest() -> Result<Value, String> {
 }
 
 static ASSET: parking_lot::Mutex<Option<Value>> = parking_lot::Mutex::new(None);
+/// 调试工具 假应用更新: the offered version is made up; 下载 pretends and installs nothing.
+static FAKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FILE: parking_lot::Mutex<Option<PathBuf>> = parking_lot::Mutex::new(None);
 
 fn set_state(a: &App, state: &str, text: &str) {
@@ -104,6 +112,7 @@ pub fn check(a: &mut App, by_user: bool) {
     if state == "checking" || state == "downloading" {
         return;
     }
+    FAKE.store(false, std::sync::atomic::Ordering::SeqCst);
     set_state(a, "checking", "正在检查更新…");
     std::thread::spawn(move || {
         let result = fetch_latest();
@@ -300,7 +309,43 @@ fn find_install_script(dir: &std::path::Path) -> Option<PathBuf> {
 }
 
 /// 下载并安装: download (if not yet), then start the setup program and quit.
+/// 调试工具: offer a made-up 9.9.9 (debug builds only).
+pub fn fake(a: &mut App) {
+    if !xxt_core::debugtools::available() {
+        return;
+    }
+    FAKE.store(true, std::sync::atomic::Ordering::SeqCst);
+    *FILE.lock() = None;
+    let c = a.w.global::<Ctl>();
+    c.set_update_version(SharedString::from("9.9.9"));
+    c.set_update_notes(SharedString::from(
+        "调试工具的假更新：点下载只会假装下载，不会安装任何东西。\n\n- 新增：一项很长很长的新功能说明，用来看换行和滚动\n- 改进：另一项\n- 修复：解决了一些已知问题。",
+    ));
+    set_state(a, "available", "发现新版本 9.9.9（调试）");
+    c.set_update_open(true);
+}
+
+fn fake_download(a: &mut App) {
+    if a.w.global::<Ctl>().get_update_state() == "downloading" {
+        return;
+    }
+    a.w.global::<Ctl>().set_update_progress(0.0);
+    set_state(a, "downloading", "正在下载…");
+    std::thread::spawn(|| {
+        for i in 1..=40 {
+            std::thread::sleep(Duration::from_millis(75));
+            let p = i as f32 / 40.0;
+            ui(move |a| a.w.global::<Ctl>().set_update_progress(p));
+        }
+        ui(|a| set_state(a, "ready", "调试：假更新下载完成，不会安装"));
+    });
+}
+
 pub fn install(a: &mut App) {
+    if FAKE.load(std::sync::atomic::Ordering::SeqCst) {
+        fake_download(a);
+        return;
+    }
     if let Some(file) = FILE.lock().clone().filter(|f| f.exists()) {
         match launch(&file) {
             Ok(()) => crate::quit(a),
@@ -425,6 +470,12 @@ mod tests {
         assert!(is_newer("v1.0.1", "1.0.0"));
         assert!(!is_newer("1.0.1", "1.0.1"));
         assert!(is_newer("1.1", "1.0.9"));
+        // test builds: older than the release of the same number, newer than the one before
+        assert!(is_newer("v1.1.0", "1.1.0-Beta1"));
+        assert!(is_newer("1.1.0-Beta2", "1.1.0-Beta1"));
+        assert!(!is_newer("1.1.0-Beta1", "1.1.0"));
+        assert!(!is_newer("1.0.2", "1.1.0-Beta1"));
+        assert!(is_newer("1.1.0-Beta1", "1.0.2"));
         assert_eq!(parse_version("x"), vec![0]);
         let r = json!({"assets": [{"name": "Lumi-Windows-1.0.1.zip"}, {"name": "Lumi-Setup-1.0.1.exe"}]});
         assert_eq!(pick_asset(&r).unwrap()["name"], "Lumi-Setup-1.0.1.exe");

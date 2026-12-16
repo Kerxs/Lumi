@@ -22,6 +22,10 @@ pub fn online(timeout: Duration) -> bool {
     if let Some(c) = CHECK_OVERRIDE.lock().clone() {
         return c();
     }
+    if crate::debugtools::offline() {
+        std::thread::sleep(timeout.min(Duration::from_secs(1)));
+        return false;
+    }
     for (host, port) in PROBE_HOSTS {
         let Ok(addrs) = (host, port).to_socket_addrs() else { continue };
         for addr in addrs {

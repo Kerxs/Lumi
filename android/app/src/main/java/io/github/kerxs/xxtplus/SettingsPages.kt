@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +37,8 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -115,9 +116,10 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
         },
         Section("data", "数据与隐私", Icons.Filled.Security) { "分享 / 清除日志、账号数据" },
         Section("update", "检查更新", Icons.Filled.SystemUpdate) {
-            "当前 ${Updater.currentVersion(ctx)}" + if (Updater.state == "available") " · 有新版本" else ""
+            "当前 ${Updater.displayVersion(ctx)}" + if (Updater.state == "available") " · 有新版本" else ""
         },
         Section("about", "关于", Icons.Filled.Info) { "Lumi 课光 ${HotLoader.label(ctx)}" },
+        Section("debug", "调试工具", Icons.Filled.Tune) { "断网、假上课、假更新（只在调试版）" },
     )
 
     fun leave() {
@@ -147,7 +149,8 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
                 PageHeader("设置", "修改后自动保存")
                 // heading → entries → the entry's page (which may open a further one, e.g. 选择服务商)
                 listOf("账号与运行" to listOf("account", "run"), "任务" to listOf("auto", "tiku", "answer", "notify"),
-                    "应用" to listOf("ui", "data", "update", "about")).forEach { (heading, ids) ->
+                    "应用" to listOf("ui", "data", "update", "about") + if (HotLoader.debuggable(ctx)) listOf("debug") else emptyList()
+                ).forEach { (heading, ids) ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(heading, Modifier.padding(start = 6.dp), color = X.colors.accent, fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold)
@@ -185,6 +188,7 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
                     "ui" -> InterfacePage()
                     "data" -> DataPage(snackbar)
                     "update" -> UpdatePage()
+                    "debug" -> DebugPage(snackbar)
                     else -> AboutPage(reopenGuide)
                 }
             }
@@ -310,6 +314,39 @@ private fun ConfirmDialog(title: String, message: String, confirm: String, onCon
 }
 
 @Composable
+private fun DebugPage(snackbar: SnackbarHostState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    if (!HotLoader.debuggable(ctx)) return
+    var state by remember { mutableStateOf(JSONObject()) }
+    LaunchedEffect(Unit) {
+        state = withContext(Dispatchers.IO) { runCatching { JSONObject(TaskBridge.debugState(ctx)) }.getOrDefault(JSONObject()) }
+    }
+    fun flip(name: String, on: Boolean, text: String) {
+        scope.launch {
+            state = withContext(Dispatchers.IO) {
+                TaskBridge.debugSet(ctx, name, on)
+                runCatching { JSONObject(TaskBridge.debugState(ctx)) }.getOrDefault(JSONObject())
+            }
+            snackbar.showSnackbar(text)
+        }
+    }
+    XCard(Modifier.fillMaxWidth(), title = "开关", subtitle = "只在调试版里有。开关存在数据文件夹里，任务下次开始时生效") {
+        SwitchRow("断网", "所有网络请求都按“连接失败”处理，用来看等网络、重试和提示", state.optBoolean("offline")) {
+            flip("offline", it, if (it) "调试：已断网" else "调试：网络已恢复")
+        }
+        SwitchRow("假上课", "开始任务时连手机里的模拟超星：两门调试课程、几段十几秒的视频，有一章要学完前一章才开放；登录总是成功，不改 cookies",
+            state.optBoolean("fakeClass")) {
+            flip("fakeClass", it, if (it) "调试：下次开始任务时进入假上课" else "调试：假上课已关闭")
+        }
+    }
+    XCard(Modifier.fillMaxWidth(), title = "演示", subtitle = "不联网、不改任何东西") {
+        XButton("假热更新：图标假装下载 2 秒，然后弹出公告", { scope.launch { HotLoader.demo(ctx) } }, Modifier.fillMaxWidth())
+        XButton("假应用更新：弹出新版本 9.9.9，下载是假的", { Updater.fake() }, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
 private fun DataPage(snackbar: SnackbarHostState) {
     val ctx = LocalContext.current
     val c = X.colors
@@ -333,9 +370,9 @@ private fun DataPage(snackbar: SnackbarHostState) {
     XCard(Modifier.fillMaxWidth(), title = "恢复默认设置", subtitle = "答题、推送等设置恢复默认，账号信息保留") {
         XButton("恢复默认设置", { confirm = "reset" }, Modifier.fillMaxWidth(), enabled = !RunState.running)
     }
-    // 匿名使用统计和一键反馈（打开 GitHub，由用户自己提交）
-    var feedbackText by remember { mutableStateOf("") }
-    var feedbackUrl by remember { mutableStateOf("") }
+    // 反馈问题：用户写下问题，附上版本、系统、答题设置和（可选）最近一次运行的警告和错误，打开 GitHub 由用户提交
+    var feedbackText by rememberSaveable { mutableStateOf("") }
+    var feedbackLog by rememberSaveable { mutableStateOf(true) }
     XCard(Modifier.fillMaxWidth(), title = "匿名使用统计",
         subtitle = "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、内存、版本），不含账号、课程、题目和日志；默认开启") {
         SwitchRow("发送匿名统计", "关闭后立即停止，并删除本机还没发送的数据", SettingsModel.values["common.telemetry"] != "false") {
@@ -346,14 +383,10 @@ private fun DataPage(snackbar: SnackbarHostState) {
                 if (!it) withContext(Dispatchers.IO) { runCatching { TaskBridge.clearStats(ctx) } }
             }
         }
-        XButton("预览并反馈", {
-            scope.launch {
-                val data = withContext(Dispatchers.IO) { runCatching { JSONObject(TaskBridge.feedback(ctx)) }.getOrNull() }
-                feedbackText = data?.optString("text").orEmpty()
-                feedbackUrl = data?.optString("url").orEmpty()
-                confirm = "feedback"
-            }
-        }, Modifier.fillMaxWidth())
+    }
+    XCard(Modifier.fillMaxWidth(), title = "反馈问题",
+        subtitle = "写下问题，自动附上版本、系统、答题设置和最近一次运行的错误，打开 GitHub 反馈页面由你提交") {
+        XButton("反馈问题", { confirm = "feedback" }, Modifier.fillMaxWidth())
     }
     if (RunState.running) Text("任务运行中，停止后才能清除账号数据或恢复默认设置。", color = c.muted, fontSize = 12.sp)
     if (confirm == "feedback") {
@@ -363,29 +396,43 @@ private fun DataPage(snackbar: SnackbarHostState) {
             shape = RoundedCornerShape(Dimens.radiusLarge),
             title = { Text("反馈问题") },
             text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (feedbackText.isEmpty()) "还没有统计数据。打开“记录匿名统计”并运行一次后，这里会出现可以反馈的内容。"
-                    else "将打开 GitHub 的新建反馈页面并填好下面的内容，你确认后再提交。只含计数，不含账号、课程、题目和日志。",
+                    Text("写下遇到的问题，会打开 GitHub 的反馈页面并填好，你在网页上看过、改好后再提交。",
                         color = c.muted, fontSize = 13.sp)
-                    if (feedbackText.isNotEmpty()) Text(feedbackText, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    OutlinedTextField(
+                        value = feedbackText, onValueChange = { feedbackText = it },
+                        placeholder = { Text("遇到了什么问题，在哪一步，原本希望怎样") },
+                        minLines = 4, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
+                    )
+                    Row(Modifier.fillMaxWidth().clickable { feedbackLog = !feedbackLog },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = feedbackLog, onCheckedChange = null, colors = checkboxColors())
+                        Spacer(Modifier.size(8.dp))
+                        Text("附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）", fontSize = 13.sp)
+                    }
+                    Text("还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。",
+                        color = c.muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                XButton("打开 GitHub 反馈", {
+                XButton("打开反馈页面", {
                     confirm = ""
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(feedbackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }, kind = Kind.Primary, enabled = feedbackUrl.isNotEmpty())
+                    scope.launch {
+                        val url = withContext(Dispatchers.IO) {
+                            runCatching {
+                                JSONObject(TaskBridge.feedback(ctx, SettingsModel.json(), feedbackText, feedbackLog)).optString("url")
+                            }.getOrDefault("")
+                        }
+                        if (url.isNotEmpty()) {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            feedbackText = ""
+                        }
+                    }
+                }, kind = Kind.Primary)
             },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (feedbackText.isNotEmpty()) XButton("清除统计", {
-                        confirm = ""
-                        scope.launch { withContext(Dispatchers.IO) { TaskBridge.clearStats(ctx) }; snackbar.showSnackbar("已清除匿名统计") }
-                    }, kind = Kind.Ghost)
-                    XButton("关闭", { confirm = "" }, kind = Kind.Ghost)
-                }
-            },
+            dismissButton = { XButton("取消", { confirm = "" }, kind = Kind.Ghost) },
         )
     }
 
@@ -453,7 +500,7 @@ private fun UpdatePage() {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${Updater.currentVersion(ctx)}", subtitle = "从 GitHub Releases 检查新版本，下载后校验 SHA-256 再安装") {
+    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${Updater.displayVersion(ctx)}", subtitle = "从 GitHub Releases 检查新版本，下载后校验 SHA-256 再安装") {
         SwitchRow("启动时自动检查更新", "有新版本时提示", UiPrefs.autoUpdate) { UiPrefs.autoUpdate = it; UiPrefs.save(ctx) }
         val status = when (Updater.state) {
             "checking" -> "正在检查…"

@@ -268,6 +268,11 @@ pub fn needs_register(installed: Option<&Installed>, uninstall_string: Option<&s
 /// install, a copied folder) must not block installing or uninstalling this one. A process whose
 /// path cannot be read (another user's, elevated) is counted, to stay on the safe side.
 pub fn running_app_processes(dir: &Path) -> Vec<String> {
+    app_processes(dir).into_iter().map(|(_, name, _)| name).collect()
+}
+
+/// (pid, exe name, whether its path is known to be in `dir`) of the app's processes there.
+fn app_processes(dir: &Path) -> Vec<(u32, String, bool)> {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut found = Vec::new();
     #[cfg(windows)]
@@ -289,9 +294,11 @@ pub fn running_app_processes(dir: &Path) -> Vec<String> {
                 && [APP_EXE, WORKER_EXE, legacy::APP_EXE]
                     .iter()
                     .any(|n| n.to_lowercase() == name.to_lowercase())
-                && process_path(e.th32ProcessID).is_none_or(|p| p.parent().is_some_and(|d| same_path(&d.to_string_lossy(), dir)))
             {
-                found.push(name);
+                let here = process_path(e.th32ProcessID).map(|p| p.parent().is_some_and(|d| same_path(&d.to_string_lossy(), dir)));
+                if here != Some(false) {
+                    found.push((e.th32ProcessID, name, here == Some(true)));
+                }
             }
             ok = Process32NextW(snap, &mut e) != 0;
         }
@@ -450,6 +457,34 @@ fn remove_with_retry(path: &Path, deadline: std::time::Instant) -> std::io::Resu
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(250)),
         }
     }
+}
+
+/// Close the app running from `dir` (its window and task processes) so it can be replaced: the
+/// installer does this instead of asking people to quit it themselves. Only processes whose path
+/// is known to be in `dir` are ended. Returns how many were.
+pub fn close_app(dir: &Path) -> usize {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut n = 0;
+    #[cfg(windows)]
+    for (pid, _, here) in app_processes(dir) {
+        if !here {
+            continue;
+        }
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !h.is_null() {
+                if TerminateProcess(h, 1) != 0 {
+                    n += 1;
+                }
+                CloseHandle(h);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+    n
 }
 
 /// Wait up to `patience` for the app's processes to end (an app that started the installer
@@ -665,9 +700,14 @@ mod tests {
         let mut here = run(d.path());
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(running_app_processes(d.path()).len(), 1);
-        let _ = here.kill();
+        // the installer closes the copy in its folder, never the one elsewhere
+        assert_eq!(close_app(d.path()), 1);
         let _ = here.wait();
         assert!(wait_for_app_exit(d.path(), std::time::Duration::from_secs(5)).is_empty());
+        assert!(
+            elsewhere.try_wait().unwrap().is_none(),
+            "the copy in another folder is still running"
+        );
         let _ = elsewhere.kill();
         let _ = elsewhere.wait();
     }

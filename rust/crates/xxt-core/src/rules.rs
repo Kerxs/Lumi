@@ -285,14 +285,25 @@ fn save_state(root: &Path, state: &Map<String, Value>) {
 }
 
 pub(crate) fn get(client: &Client, url: &str, timeout: f64, limit: usize) -> Option<Vec<u8>> {
-    let r = client
-        .send(
-            Request::get(url)
-                .header("User-Agent", "xxtplus-rules")
-                .timeout_all(timeout)
-                .no_retry(),
-        )
-        .ok()?;
+    get_with(client, url, timeout, limit, None)
+}
+
+/// [`get`], reporting the bytes read so far.
+pub(crate) fn get_with(
+    client: &Client,
+    url: &str,
+    timeout: f64,
+    limit: usize,
+    progress: Option<Box<dyn Fn(u64) + Send + Sync>>,
+) -> Option<Vec<u8>> {
+    let mut req = Request::get(url)
+        .header("User-Agent", "xxtplus-rules")
+        .timeout_all(timeout)
+        .no_retry();
+    if let Some(p) = progress {
+        req = req.on_progress(p);
+    }
+    let r = client.send(req).ok()?;
     (r.status == 200 && r.body.len() <= limit).then_some(r.body)
 }
 

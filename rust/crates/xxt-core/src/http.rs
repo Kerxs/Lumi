@@ -88,6 +88,16 @@ impl Response {
     }
 }
 
+/// Called with the bytes read so far while a response body arrives (the hot fix download bar).
+#[derive(Clone, Default)]
+pub struct Progress(pub Option<std::sync::Arc<dyn Fn(u64) + Send + Sync>>);
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Progress(..)" } else { "Progress(None)" })
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Request {
     pub method: String,
@@ -99,6 +109,7 @@ pub struct Request {
     pub no_redirects: bool,
     /// Retry connection failures / 502-504 (true for the 超星 session).
     pub retry: Option<bool>,
+    pub progress: Progress,
 }
 
 impl Request {
@@ -162,6 +173,12 @@ impl Request {
     }
     pub fn no_retry(mut self) -> Self {
         self.retry = Some(false);
+        self
+    }
+
+    /// Report the body's bytes as they arrive.
+    pub fn on_progress(mut self, f: impl Fn(u64) + Send + Sync + 'static) -> Self {
+        self.progress = Progress(Some(std::sync::Arc::new(f)));
         self
     }
 
@@ -398,6 +415,9 @@ impl Client {
     }
 
     fn once(&self, req: &Request) -> Result<Response, HttpError> {
+        if crate::debugtools::offline() {
+            return Err(HttpError::Network("connection failed（调试工具：已断网）".into()));
+        }
         let agent = self.agent.read().clone();
         let mut builder = http::Request::builder()
             .method(req.method.as_str())
@@ -454,12 +474,28 @@ impl Client {
                 })
                 .or_insert(val);
         }
-        let body = resp
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024 * 1024)
-            .read_to_vec()
-            .map_err(classify)?;
+        let body = match &req.progress.0 {
+            None => resp
+                .body_mut()
+                .with_config()
+                .limit(64 * 1024 * 1024)
+                .read_to_vec()
+                .map_err(classify)?,
+            Some(report) => {
+                use std::io::Read;
+                let mut reader = resp.body_mut().with_config().limit(64 * 1024 * 1024).reader();
+                let (mut out, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
+                loop {
+                    let n = reader.read(&mut buf).map_err(|e| HttpError::Network(e.to_string()))?;
+                    if n == 0 {
+                        break;
+                    }
+                    out.extend_from_slice(&buf[..n]);
+                    report(out.len() as u64);
+                }
+                out
+            }
+        };
         Ok(Response {
             status,
             url,

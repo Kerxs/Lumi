@@ -18,7 +18,9 @@ object NativeBridge {
     @JvmStatic external fun guideProblem(values: String): String
     @JvmStatic external fun sectionAlerts(values: String): String
     @JvmStatic external fun resetConfig(config: String, template: String): String
-    @JvmStatic external fun feedback(): String
+    @JvmStatic external fun feedback(values: String, description: String, withLog: String): String
+    @JvmStatic external fun debugState(): String
+    @JvmStatic external fun debugSet(name: String, on: String)
     @JvmStatic external fun clearStats()
     @JvmStatic external fun addCustomProvider(saved: String, name: String, endpoint: String): String
     @JvmStatic external fun removeCustomProvider(saved: String, endpoint: String): String
@@ -32,6 +34,10 @@ object NativeBridge {
     @JvmStatic external fun hotfixLoaded(n: String)
     @JvmStatic external fun hotfixCrashed(n: String)
     @JvmStatic external fun hotfixNotice(): String
+    /** The notice of the hot fix hotfixRefresh just downloaded ("" when none), once. */
+    @JvmStatic external fun hotfixReadyNotice(): String
+    /** The hot fix download in per mille, -1 when nothing downloads. */
+    @JvmStatic external fun hotfixProgress(): Int
     @JvmStatic external fun clearLogs(): Int
     @JvmStatic external fun exportLogs(outDir: String): String
     @JvmStatic external fun clearAccountData(config: String)
@@ -111,8 +117,12 @@ object TaskBridge {
     fun guideProblem(ctx: Context, valuesJson: String): String = ready(ctx).guideProblem(valuesJson)
     fun sectionAlerts(ctx: Context, valuesJson: String): Set<String> =
         ready(ctx).sectionAlerts(valuesJson).split(",").filter { it.isNotEmpty() }.toSet()
-    fun feedback(ctx: Context): String = ready(ctx).feedback()
+    fun feedback(ctx: Context, valuesJson: String, description: String, withLog: Boolean): String =
+        ready(ctx).feedback(valuesJson, description, if (withLog) "1" else "0")
     fun clearStats(ctx: Context) = ready(ctx).clearStats()
+    /// 调试工具 (debug builds): {"available", "offline", "fakeClass"}; set("offline" / "fakeClass", on).
+    fun debugState(ctx: Context): String = ready(ctx).debugState()
+    fun debugSet(ctx: Context, name: String, on: Boolean) = ready(ctx).debugSet(name, if (on) "1" else "0")
 
     fun addCustomProvider(ctx: Context, saved: String, name: String, endpoint: String): String =
         ready(ctx).addCustomProvider(saved, name, endpoint)
@@ -139,11 +149,18 @@ object TaskBridge {
     fun hotfixRefresh(ctx: Context): String = ready(ctx).hotfixRefresh(configFile(ctx).absolutePath)
 
     /** label to notes the first time this process runs a hot fix, else null. */
-    fun hotfixNotice(ctx: Context): Pair<String, String>? =
-        ready(ctx).hotfixNotice().takeIf { it.isNotEmpty() }?.let {
-            val j = org.json.JSONObject(it)
-            j.optString("label") to j.optString("notes")
-        }
+    fun hotfixNotice(ctx: Context): Pair<String, String>? = notice(ready(ctx).hotfixNotice())
+
+    /** label to notes of the hot fix the last hotfixRefresh made ready (shown at once), else null. */
+    fun hotfixReadyNotice(ctx: Context): Pair<String, String>? = notice(ready(ctx).hotfixReadyNotice())
+
+    /** 0..1 while a hot fix downloads, null otherwise. */
+    fun hotfixProgress(ctx: Context): Float? = ready(ctx).hotfixProgress().takeIf { it >= 0 }?.let { it / 1000f }
+
+    private fun notice(json: String): Pair<String, String>? = json.takeIf { it.isNotEmpty() }?.let {
+        val j = org.json.JSONObject(it)
+        j.optString("label") to j.optString("notes")
+    }
     fun clearLogs(ctx: Context): Int = ready(ctx).clearLogs()
 
     /** 分享日志: the newest logs zipped into cache/share/ (file_paths.xml); null when there are none. */
