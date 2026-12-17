@@ -110,8 +110,17 @@ pub fn hash_glyph_data(g: &[u8]) -> Option<String> {
     Some(hex::encode(Md5::digest(s.as_bytes())))
 }
 
-/// glyph name ("uni4E00") -> hash, for every "uni…" glyph of the font.
-pub fn font_to_map(ttf: &[u8]) -> Result<HashMap<String, String>> {
+/// The characters the font's glyph table covers: 超星's question text uses U+4E00–U+9FFF.
+fn is_cjk(c: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&c)
+}
+
+/// code point -> glyph hash, for every outline glyph of the font.
+///
+/// Found through the font's Unicode cmap (as browsers and the userscripts do). Glyphs named
+/// `uniXXXX` count for that code point too: older fonts had names, and fonts without names
+/// (post table format 3) used to give an empty map, so nothing was decoded (Kerxs/Lumi#5–#8).
+pub fn font_to_map(ttf: &[u8]) -> Result<HashMap<char, String>> {
     let face = ttf_parser::Face::parse(ttf, 0).map_err(|e| TaskError::FontDecode(format!("无法解析字体文件: {e}")))?;
     let raw = face.raw_face();
     let tag = |s: &[u8; 4]| ttf_parser::Tag::from_bytes(s);
@@ -125,7 +134,6 @@ pub fn font_to_map(ttf: &[u8]) -> Result<HashMap<String, String>> {
         .table(tag(b"glyf"))
         .ok_or_else(|| TaskError::FontDecode("字体缺少 glyf".into()))?;
     let long = be16(head, 50).unwrap_or(0) == 1;
-    let count = face.number_of_glyphs();
     let offset = |i: usize| -> Option<usize> {
         if long {
             be32(loca, 4 * i).map(|v| v as usize)
@@ -133,50 +141,71 @@ pub fn font_to_map(ttf: &[u8]) -> Result<HashMap<String, String>> {
             be16(loca, 2 * i).map(|v| v as usize * 2)
         }
     };
-    let mut out = HashMap::new();
-    for gid in 0..count {
-        let Some(name) = face.glyph_name(ttf_parser::GlyphId(gid)) else {
-            continue;
-        };
-        if !name.starts_with("uni") {
-            continue;
-        }
-        let (Some(a), Some(b)) = (offset(gid as usize), offset(gid as usize + 1)) else {
-            continue;
-        };
+    let hash = |gid: u16| -> Option<String> {
+        let (a, b) = (offset(gid as usize)?, offset(gid as usize + 1)?);
         if b <= a || b > glyf.len() {
-            continue;
+            return None;
         }
-        if let Some(h) = hash_glyph_data(&glyf[a..b]) {
-            if !h.is_empty() {
-                out.insert(name.to_string(), h);
+        hash_glyph_data(&glyf[a..b]).filter(|h| !h.is_empty())
+    };
+    let mut out = HashMap::new();
+    if let Some(cmap) = face.tables().cmap {
+        for sub in cmap.subtables.into_iter().filter(|s| s.is_unicode()) {
+            let mut codes = Vec::new();
+            sub.codepoints(|cp| codes.push(cp));
+            for cp in codes {
+                let (Some(c), Some(gid)) = (char::from_u32(cp), sub.glyph_index(cp)) else {
+                    continue;
+                };
+                if let (std::collections::hash_map::Entry::Vacant(e), Some(h)) = (out.entry(c), hash(gid.0)) {
+                    e.insert(h);
+                }
             }
+        }
+    }
+    for gid in 0..face.number_of_glyphs() {
+        let Some(c) = face
+            .glyph_name(ttf_parser::GlyphId(gid))
+            .and_then(|n| n.strip_prefix("uni"))
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .and_then(char::from_u32)
+        else {
+            continue;
+        };
+        if let (std::collections::hash_map::Entry::Vacant(e), Some(h)) = (out.entry(c), hash(gid)) {
+            e.insert(h);
         }
     }
     Ok(out)
 }
 
-pub fn decrypt(map: &HashMap<String, String>, text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        let code = format!("uni{:X}", c as u32);
-        match map.get(&code).and_then(|h| TABLE.get(h)) {
-            Some(real) => out.push(*real),
-            None => out.push(c),
-        }
-    }
+/// `text` with every character of the font replaced by the real one `table` knows.
+fn decrypt_with(table: &HashMap<String, char>, map: &HashMap<char, String>, text: &str) -> String {
+    let out: String = text
+        .chars()
+        .map(|c| map.get(&c).and_then(|h| table.get(h)).copied().unwrap_or(c))
+        .collect();
     translate_kx(&out)
 }
 
+pub fn decrypt(map: &HashMap<char, String>, text: &str) -> String {
+    decrypt_with(&TABLE, map, text)
+}
+
+/// Characters of the page's font that the table can't turn back into real ones.
+fn unknown_with(table: &HashMap<String, char>, map: &HashMap<char, String>) -> usize {
+    map.iter().filter(|(c, h)| is_cjk(**c) && !table.contains_key(*h)).count()
+}
+
 pub struct FontDecoder {
-    map: Option<HashMap<String, String>>,
+    map: Option<HashMap<char, String>>,
 }
 
 impl FontDecoder {
     /// From the page's `<style id="cxSecretStyle">` text.
     pub fn from_style(style_text: &str) -> Self {
         let re = regex::Regex::new(r"base64,([\w\W]+?)'").unwrap();
-        let map = (|| -> Result<HashMap<String, String>> {
+        let map = (|| -> Result<HashMap<char, String>> {
             let caps = re
                 .captures(style_text)
                 .ok_or_else(|| TaskError::FontDecode("无法从样式标签中提取字体数据".into()))?;
@@ -186,7 +215,10 @@ impl FontDecoder {
             font_to_map(&data)
         })();
         match map {
-            Ok(m) => FontDecoder { map: Some(m) },
+            Ok(m) => {
+                report(&m, unknown_with(&TABLE, &m));
+                FontDecoder { map: Some(m) }
+            }
             Err(e) => {
                 warn!("初始化字体映射失败: {}", e);
                 FontDecoder { map: None }
@@ -199,6 +231,18 @@ impl FontDecoder {
             Some(m) => Ok(decrypt(m, text)),
             None => Err(TaskError::FontDecode("字体映射未初始化，无法解码".into())),
         }
+    }
+}
+
+/// One line per page when the encrypted font can't be fully decoded (the text would stay garbled).
+fn report(map: &HashMap<char, String>, unknown: usize) {
+    let total = map.keys().filter(|c| is_cjk(**c)).count();
+    if total == 0 {
+        warn!("题目字体解密：加密字体里没有可用的字形映射，题目可能显示乱码");
+    } else if unknown > 0 {
+        warn!("题目字体解密：加密字体有 {} 个字，{} 个没能还原，题目可能显示乱码", total, unknown);
+    } else {
+        debug!("题目字体解密：加密字体有 {} 个字，全部还原", total);
     }
 }
 
@@ -246,6 +290,50 @@ mod tests {
         }
         assert_eq!(*TABLE, json);
         assert_eq!(table_to_bin(&TABLE), std::fs::read(root.join("font_map_table.bin")).unwrap());
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/font")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    /// 岎 屨 岄 (garbled text in the log of Kerxs/Lumi#8) drawn with the glyphs of 己 是 自.
+    fn test_table() -> HashMap<String, char> {
+        let named = font_to_map(&fixture("named.ttf")).unwrap();
+        ['岎', '屨', '岄']
+            .iter()
+            .zip(['己', '是', '自'])
+            .map(|(c, real)| (named[c].clone(), real))
+            .collect()
+    }
+
+    /// tools/gen_font_fixture.py: the same font with and without glyph names (post format 2 / 3).
+    #[test]
+    fn fonts_without_glyph_names_are_decoded_through_the_cmap() {
+        let table = test_table();
+        for name in ["named.ttf", "noname.ttf"] {
+            let map = font_to_map(&fixture(name)).unwrap();
+            assert_eq!(map.len(), 3, "{name}");
+            assert_eq!(
+                decrypt_with(&table, &map, "“知岎”就屨对岄身条件的分析"),
+                "“知己”就是对自身条件的分析",
+                "{name}"
+            );
+            assert_eq!(unknown_with(&table, &map), 0, "{name}");
+        }
+    }
+
+    #[test]
+    fn characters_the_table_lacks_stay_and_are_counted() {
+        let mut table = test_table();
+        table.retain(|_, c| *c != '自');
+        let map = font_to_map(&fixture("noname.ttf")).unwrap();
+        assert_eq!(decrypt_with(&table, &map, "知岎对岄身"), "知己对岄身");
+        assert_eq!(unknown_with(&table, &map), 1);
     }
 
     #[test]

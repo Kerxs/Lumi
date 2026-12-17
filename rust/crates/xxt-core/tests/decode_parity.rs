@@ -47,7 +47,8 @@ fn decoders_match_python() {
 fn font_hash_matches_python() {
     let fx: Value = serde_json::from_str(include_str!("fixtures/font.json")).unwrap();
     let map = xxt_core::font::font_to_map(include_bytes!("fixtures/font.ttf")).unwrap();
-    let got: serde_json::Map<String, Value> = map.into_iter().map(|(k, v)| (k, json!(v))).collect();
+    // the map is keyed by code point now; the Python fixture by glyph name (uniXXXX)
+    let got: serde_json::Map<String, Value> = map.into_iter().map(|(c, v)| (format!("uni{:04X}", c as u32), json!(v))).collect();
     let mut want = fx["map"].as_object().unwrap().clone();
     want.sort_keys();
     let mut got = got;

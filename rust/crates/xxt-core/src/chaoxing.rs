@@ -1461,6 +1461,12 @@ impl Chaoxing {
                 if matching::is_graded_work_page(&r.url, &text) {
                     return Ok(Fetch::Graded);
                 }
+                if r.status != 200 {
+                    // a 403 / 5xx page has no questions (and no question font): don't parse it
+                    warn!("无效响应 (Code: {}, 页面「{}」), 重试中...", r.status, decode::page_title(&text));
+                    last = (r.status, text, "RuntimeError".into());
+                    continue;
+                }
                 let form = decode::decode_questions_info(&text);
                 match form {
                     Ok(f) if r.status == 200 && !f.questions.is_empty() => return Ok(Fetch::Ok(text, f)),
