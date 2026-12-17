@@ -42,6 +42,7 @@ selector!(S_HOVER, "span.bntHoverTips");
 selector!(S_FORM, "form");
 selector!(S_INPUT, "input");
 selector!(S_SECRET_STYLE, "style#cxSecretStyle");
+selector!(S_TITLE_TAG, "title");
 selector!(S_QUESTION, "div.singleQuesId");
 selector!(S_TIMU, "div.TiMu");
 selector!(S_TITLE, "div.Zy_TItle");
@@ -637,6 +638,15 @@ impl QuestionForm {
     }
 }
 
+/// The page's `<title>` (trimmed, at most 40 characters), for log lines about odd pages.
+pub fn page_title(html: &str) -> String {
+    Html::parse_document(html)
+        .select(&S_TITLE_TAG)
+        .next()
+        .map(|t| text_of(t).trim().chars().take(40).collect())
+        .unwrap_or_default()
+}
+
 pub fn decode_questions_info(html: &str) -> Result<QuestionForm> {
     let doc = Html::parse_document(html);
     let form_el = doc.select(&S_FORM).next();
@@ -654,7 +664,7 @@ pub fn decode_questions_info(html: &str) -> Result<QuestionForm> {
     let decoder = match doc.select(&S_SECRET_STYLE).next() {
         Some(style) => Some(FontDecoder::from_style(&text_of(style))),
         None => {
-            warn!("未找到字体文件，可能是未加密的题目不进行解密");
+            debug!("页面没有加密字体，题目不用解密");
             None
         }
     };

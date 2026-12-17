@@ -303,3 +303,24 @@ fn same_failure_every_time_goes_to_the_user() {
     assert!(manual.iter().any(|(n, r, c)| n.contains("第一章检测") && !r && !c), "{manual:?}");
     assert!(m.to("/work/addStudentWorkNew").len() >= 2);
 }
+
+/// Kerxs/Lumi#8: a 403 work page was parsed like a question page, so every retry also logged
+/// "no font file, the questions may be unencrypted", which looked like a broken font decoder.
+/// Now the page is not parsed; the line says the status and the page title.
+#[test]
+fn forbidden_work_page_is_not_parsed_for_questions() {
+    let _g = SERIAL.lock();
+    let (_m, out) = scene::run(
+        fast(),
+        "",
+        TIKU,
+        work_chapter(
+            |_| (403, "<html><head><title>无权限访问</title></head><body>403</body></html>".into()),
+            ok_submit,
+        ),
+    );
+    let log = out.log_text();
+    assert!(out.has("无效响应 (Code: 403, 页面「无权限访问」), 重试中..."), "{log}");
+    assert!(!out.has("字体"), "{log}");
+    assert!(out.has("获取章节检测题目失败"), "{log}");
+}

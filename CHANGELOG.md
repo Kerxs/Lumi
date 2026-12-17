@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 修复（答题，热更新 Version 1.1.0-Hotfix 0.0.1，Kerxs/Lumi#5–#8）：章节检测和作业的题目字体解密失效，日志和预览里题目是乱码（如“知岎”就屨对岄身条件），题库命中不了，只能问 AI，token 用量大。原因：`font.rs` 只按字形名字 `uniXXXX` 找加密字体里的字，字体没有字形名字（post 表 format 3）时映射是空的，一个字都不换，也不记日志（旧的 Python 实现用 fontTools，会从 cmap 补出名字，所以以前正常）。现在按字体的 Unicode cmap 找字（和浏览器、油猴脚本一样），有名字的照旧兜底；映射的键改为字符。每页解密不全时记一行“题目字体解密：加密字体有 N 个字，M 个没能还原”，映射为空时也说明，以后能直接从日志看出来。另外章节检测页返回 403 等非 200 时不再按题目页解析（以前每次重试都多打一行“未找到字体文件”，看起来像解密坏了），“无效响应”那一行带上页面标题。测试：`fonts_without_glyph_names_are_decoded_through_the_cmap`、`characters_the_table_lacks_stay_and_are_counted`（测试字体由 `rust/tools/gen_font_fixture.py` 生成，没有名字的那个在修复前映射为空）、`forbidden_work_page_is_not_parsed_for_questions`（修复前失败）。兼容：设置不变。
+
 ## 1.1.0（2026-12-16）
 
 - 新增（答题，1.1.0）：多 AI 审题（设置 → 答题来源，AI 首屏答题模式下面，`tiku.ai_review`，默认关）。用户反馈答题正确率低（Kerxs/Lumi#3）。打开后每道选择 / 判断 / 填空题由两个 AI 服务商（首选和第一个能用的备用）分别作答，答案一致（选择题按选中的选项字母、判断题按对错、填空按去掉空格和标点的文字比较）才采用；不一致时请下一个备用服务商裁决、取多数；没有多数或没有第三个服务商时这题算没查到，最低覆盖率就会挡住提交，不会靠猜交上去。简答题没法比较，只问一个。日志写明每道有分歧的题和裁决结果，统计 `ai.review_agree` / `ai.review_judged` / `ai.review_split`。答案对到选项的逻辑抽成 `matching::choice_letters`，`fill_answers` 和审题共用。AI 费用约为 2～3 倍；只有一个服务商时提示去加备用服务商。测试：`review_two_answer_a_third_decides`、`review_with_two_services_leaves_disputes_open`、`review_off_asks_once`、`vote_keys`。兼容：新设置项，旧配置没有时为关。
