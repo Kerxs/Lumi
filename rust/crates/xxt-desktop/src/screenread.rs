@@ -1,8 +1,9 @@
-//! 屏幕读题 on the desktop: the hotkey / tray entry, the panel, and a thread that runs
-//! `xxt_core::screenread::run` against the window the user had in front.
+//! 屏幕读题 on the desktop: the hotkey / tray entry / the page's 读题, the panel, and a thread that
+//! runs `xxt_core::screenread::run` against the window the user had in front. The 屏幕读题 page of
+//! the main window shows the same reading as the panel.
 
 use crate::app::{self, App};
-use crate::{ScreenItem, ScreenPanel, Theme};
+use crate::{Ctl, ScreenItem, ScreenPanel, Theme};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,36 +55,67 @@ fn panel(a: &App) -> Option<ScreenPanel> {
     })
 }
 
-fn show(v: &serde_json::Value) {
+/// One report of the reading, on the panel and on the 屏幕读题 page.
+fn show(a: &App, v: &serde_json::Value) {
+    let c = a.w.global::<Ctl>();
+    let phase = v["phase"].as_str();
+    let message = slint::SharedString::from(v["message"].as_str().unwrap_or(""));
+    let items = v["items"].as_array().map(|items| {
+        let rows: Vec<ScreenItem> = items
+            .iter()
+            .map(|i| ScreenItem {
+                no: i["no"].as_i64().unwrap_or(0) as i32,
+                title: i["title"].as_str().unwrap_or("").into(),
+                answer: i["answer"].as_str().unwrap_or("").into(),
+                source: i["source"].as_str().unwrap_or("").into(),
+                state: i["state"].as_str().unwrap_or("").into(),
+            })
+            .collect();
+        ModelRc::new(VecModel::from(rows))
+    });
+    if let Some(phase) = phase {
+        c.set_screen_phase(phase.into());
+    }
+    c.set_screen_message(message.clone());
+    if let Some(items) = &items {
+        c.set_screen_items(items.clone());
+    }
     PANEL.with(|p| {
         let Some(w) = p.borrow().as_ref().map(|w| w.clone_strong()) else {
             return;
         };
-        if let Some(phase) = v["phase"].as_str() {
+        if let Some(phase) = phase {
             w.set_phase(phase.into());
         }
-        w.set_message(v["message"].as_str().unwrap_or("").into());
-        if let Some(items) = v["items"].as_array() {
-            let rows: Vec<ScreenItem> = items
-                .iter()
-                .map(|i| ScreenItem {
-                    no: i["no"].as_i64().unwrap_or(0) as i32,
-                    title: i["title"].as_str().unwrap_or("").into(),
-                    answer: i["answer"].as_str().unwrap_or("").into(),
-                    source: i["source"].as_str().unwrap_or("").into(),
-                    state: i["state"].as_str().unwrap_or("").into(),
-                })
-                .collect();
-            w.set_items(ModelRc::new(VecModel::from(rows)));
+        w.set_message(message);
+        if let Some(items) = items {
+            w.set_items(items);
         }
     })
+}
+
+fn set_busy(a: &App, busy: bool) {
+    a.w.global::<Ctl>().set_screen_busy(busy);
+    PANEL.with(|p| {
+        if let Some(w) = p.borrow().as_ref() {
+            w.set_busy(busy);
+        }
+    });
+}
+
+/// 读题 on the 屏幕读题 page: the page being read is behind Lumi, so Lumi goes to the taskbar first
+/// and reads the window that comes to the front.
+pub fn read_behind(a: &mut App) {
+    crate::window_minimize(a);
+    slint::Timer::single_shot(std::time::Duration::from_millis(900), || app::ui(start));
 }
 
 /// The hotkey, the tray entry and the panel's 重新读取.
 pub fn start(a: &mut App) {
     if !core::enabled(&a.config()) {
         crate::show_window(a);
-        a.toast("请先在 设置 → 屏幕读题 里打开屏幕读题");
+        a.ctl().set_page("screen".into());
+        a.toast("请先在“屏幕读题”页打开屏幕读题");
         return;
     }
     #[cfg(windows)]
@@ -115,9 +147,8 @@ pub fn start(a: &mut App) {
         BUSY.store(false, Ordering::SeqCst);
         return;
     };
-    w.set_busy(true);
-    w.set_items(ModelRc::default());
-    show(&serde_json::json!({"phase": "reading", "message": "正在读取页面…"}));
+    set_busy(a, true);
+    show(a, &serde_json::json!({"phase": "reading", "message": "正在读取页面…", "items": []}));
     let _ = w.show();
     let ini = a.config();
     std::thread::spawn(move || {
@@ -125,15 +156,11 @@ pub fn start(a: &mut App) {
         let opts = Options::from_ini(&ini);
         let result = read(target, &tiku, opts);
         BUSY.store(false, Ordering::SeqCst);
-        app::ui(move |_| {
-            PANEL.with(|p| {
-                if let Some(w) = p.borrow().as_ref() {
-                    w.set_busy(false);
-                }
-            });
+        app::ui(move |a| {
+            set_busy(a, false);
             if let Err(e) = result {
                 crate::gui_log(&format!("屏幕读题：{e}"));
-                show(&serde_json::json!({"phase": "error", "message": e}));
+                show(a, &serde_json::json!({"phase": "error", "message": e}));
             }
         });
     });
@@ -147,7 +174,7 @@ fn read(target: isize, tiku: &xxt_core::answer::Tiku, opts: Options) -> Result<(
             v["phase"].as_str().unwrap_or(""),
             v["message"].as_str().unwrap_or("")
         ));
-        app::ui(move |_| show(&v))
+        app::ui(move |a| show(a, &v))
     };
     #[cfg(windows)]
     {

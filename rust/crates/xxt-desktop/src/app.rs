@@ -389,6 +389,8 @@ pub struct App {
     // settings form rows (settings page, guide): updated in place, see fields::sync
     field_rows: Rc<VecModel<SettingField>>,
     guide_rows: Rc<VecModel<SettingField>>,
+    // the settings of the 屏幕读题 page
+    screen_rows: Rc<VecModel<SettingField>>,
     editing: String,
     prompt_timer: Timer,
     manual_timer: Timer,
@@ -425,6 +427,7 @@ impl App {
         let courses = Rc::new(VecModel::<CourseItem>::default());
         let field_rows = Rc::new(VecModel::<SettingField>::default());
         let guide_rows = Rc::new(VecModel::<SettingField>::default());
+        let screen_rows = Rc::new(VecModel::<SettingField>::default());
         {
             let c = w.global::<Ctl>();
             c.set_logs(ModelRc::from(log_view.clone()));
@@ -433,6 +436,7 @@ impl App {
             c.set_courses(ModelRc::from(courses.clone()));
             c.set_fields(ModelRc::from(field_rows.clone()));
             c.set_guide_fields(ModelRc::from(guide_rows.clone()));
+            c.set_screen_fields(ModelRc::from(screen_rows.clone()));
             c.set_menu(ModelRc::new(VecModel::from(fields::menu())));
             c.set_version(ss(xxt_core::display_version(APP_VERSION)));
             c.set_core_version(ss(xxt_core::hotpatch::label(APP_VERSION, 0)));
@@ -485,6 +489,7 @@ impl App {
             detect_gen: 0,
             field_rows,
             guide_rows,
+            screen_rows,
             editing: String::new(),
             prompt_timer: Timer::default(),
             manual_timer: Timer::default(),
@@ -759,6 +764,9 @@ impl App {
             vec![]
         };
         fields::sync(&self.field_rows, rows, &self.editing);
+        fields::sync(&self.screen_rows, fields::rows(&["screen"], &self.values, false), &self.editing);
+        c.set_screen_enabled(self.values.get("screen.enabled").is_some_and(|v| v == "true"));
+        c.set_screen_hotkey(ss(self.values.get("screen.hotkey").map(String::as_str).unwrap_or("Ctrl+Alt+Q")));
         c.set_provider_picks(ModelRc::new(VecModel::from(fields::provider_picks(&self.values))));
         let endpoint = self.values.get("tiku.endpoint").cloned().unwrap_or_default();
         let custom = self.values.get("tiku.custom_providers").cloned().unwrap_or_default();
@@ -2714,6 +2722,7 @@ fn connect() {
         on!(on_guide_later, || |a: &mut App| a.guide_later());
 
         on!(on_minimize, || |a: &mut App| crate::window_minimize(a));
+        on!(on_screen_read, || |a: &mut App| crate::screenread::read_behind(a));
         on!(on_toggle_maximize, || |a: &mut App| crate::window_toggle_maximize(a));
         on!(on_close_window, || |a: &mut App| crate::request_close(a));
         on!(on_drag_window, || |a: &mut App| crate::window_drag(a));

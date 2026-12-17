@@ -228,7 +228,7 @@ class PromoScript {
         pause(1.6)
         device.pressBack()
         pause(0.8)
-        tap(text("运行面板"), "nav-run")
+        tap(text("课程任务"), "nav-run")
         pause(0.6)
         tap(text("视频"), "tab-video-3")
         pause(3.5)

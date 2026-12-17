@@ -1,17 +1,121 @@
-// 屏幕读题 panel: a small window on top of the page being read. Lists every question with its
-// answer, where the answer came from, and whether it was filled in.
+// 屏幕读题: the panel (a small window on top of the page being read) and the 屏幕读题 page of
+// the main window. Both list every question with its answer, where the answer came from, and
+// whether it was filled in (ScreenResults).
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Label, Muted, AppButton, StatusPill } from "widgets.slint";
+import { Label, Muted, Glyph, AppButton, StatusPill, Card } from "widgets.slint";
+import { Ctl, ScreenItem } from "ctl.slint";
+import { FieldRow } from "settings.slint";
 
-export struct ScreenItem {
-    no: int,
-    title: string,
-    answer: string,
-    source: string,
-    // read / unsure / filled / unconfirmed / failed
-    state: string,
+// The state of a reading in two words, for a StatusPill.
+export global ScreenText {
+    pure public function status(phase: string, busy: bool) -> string {
+        return phase == "submitted" ? "已交卷" : phase == "error" ? "出错" : phase == "not_submitted" ? "未交卷"
+            : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在作答"
+            : phase == "reading" ? "正在读取" : "还没读过";
+    }
+    pure public function kind(phase: string, busy: bool) -> string {
+        return phase == "submitted" ? "done" : phase == "error" ? "error" : phase == "not_submitted" ? "waiting"
+            : busy ? "running" : "";
+    }
+}
+
+// The message of a reading and its questions.
+component ScreenResults inherits VerticalLayout {
+    in property <string> phase;
+    in property <string> message;
+    in property <[ScreenItem]> items;
+    spacing: 10px;
+    if root.message != "": Rectangle {
+        background: root.phase == "error" ? Theme.danger-soft : root.phase == "not_submitted" ? Theme.warning-soft : Theme.surface-alt;
+        border-radius: Theme.radius;
+        HorizontalLayout {
+            padding: 10px;
+            Muted {
+                text: root.message;
+                color: root.phase == "error" ? Theme.danger : root.phase == "not_submitted" ? Theme.warning : Theme.text;
+                font-size: 13px;
+            }
+        }
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            for it in root.items: Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: it.state == "failed" ? Theme.danger : it.state == "unsure" ? Theme.warning : Theme.border;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    Muted {
+                        text: it.no + ". " + it.title;
+                        color: Theme.text;
+                        font-size: 13px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Label {
+                            text: it.answer == "" ? "没查到答案" : "答案：" + it.answer;
+                            font-weight: it.answer == "" ? 400 : 700;
+                            color: it.answer == "" ? Theme.warning : Theme.text;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+                        Muted {
+                            text: (it.source == "ai" ? "AI" : it.source == "tiku" ? "题库" : it.source == "review" ? "多 AI" : "")
+                                + (it.state == "filled" ? " · 已填" : it.state == "failed" ? " · 没填上" : it.state == "unconfirmed" ? " · 已点（未确认）" : it.state == "unsure" ? " · 请自己作答" : "");
+                            color: it.state == "failed" ? Theme.danger : it.state == "filled" ? Theme.success : Theme.muted;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One step of how to use 屏幕读题: the cards of a row share its width evenly whatever their text.
+export component ScreenStep inherits Rectangle {
+    in property <string> n;
+    in property <string> title;
+    in property <string> text;
+    // smaller, for the update guide's card
+    in property <bool> compact;
+    horizontal-stretch: 1;
+    preferred-width: 1px;
+    border-radius: Theme.radius;
+    background: Theme.surface-alt;
+    VerticalLayout {
+        padding: root.compact ? 10px : 14px;
+        spacing: root.compact ? 4px : 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: root.compact ? 20px : 22px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.accent;
+                Label { text: root.n; font-size: root.compact ? 11px : 12px; color: Theme.surface; font-weight: 700; }
+            }
+            // no minimum from the longest word (Ctrl+Alt+Q): the three cards stay the same width
+            Label {
+                text: root.title;
+                font-size: root.compact ? 13px : 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                wrap: word-wrap;
+            }
+        }
+        Muted { text: root.text; font-size: 12px; min-width: 0px; }
+    }
 }
 
 export component ScreenPanel inherits Window {
@@ -45,61 +149,15 @@ export component ScreenPanel inherits Window {
                 horizontal-stretch: 1;
             }
             StatusPill {
-                text: phase == "submitted" ? "已交卷" : phase == "error" ? "出错" : phase == "not_submitted" ? "未交卷"
-                    : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在作答" : "正在读取";
-                kind: phase == "submitted" ? "done" : phase == "error" ? "error" : phase == "not_submitted" ? "waiting"
-                    : busy ? "running" : "";
+                text: ScreenText.status(phase, busy);
+                kind: ScreenText.kind(phase, busy);
             }
         }
-        if message != "": Rectangle {
-            background: phase == "error" ? Theme.danger-soft : phase == "not_submitted" ? Theme.warning-soft : Theme.surface-alt;
-            border-radius: Theme.radius;
-            HorizontalLayout {
-                padding: 10px;
-                Muted {
-                    text: message;
-                    color: phase == "error" ? Theme.danger : phase == "not_submitted" ? Theme.warning : Theme.text;
-                    font-size: 13px;
-                }
-            }
-        }
-        ScrollView {
+        ScreenResults {
             vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 8px;
-                for it in items: Rectangle {
-                    background: Theme.surface;
-                    border-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: it.state == "failed" ? Theme.danger : it.state == "unsure" ? Theme.warning : Theme.border;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
-                        Muted {
-                            text: it.no + ". " + it.title;
-                            color: Theme.text;
-                            font-size: 13px;
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Label {
-                                text: it.answer == "" ? "没查到答案" : "答案：" + it.answer;
-                                font-weight: it.answer == "" ? 400 : 700;
-                                color: it.answer == "" ? Theme.warning : Theme.text;
-                                horizontal-stretch: 1;
-                                wrap: word-wrap;
-                            }
-                            Muted {
-                                text: (it.source == "ai" ? "AI" : it.source == "tiku" ? "题库" : it.source == "review" ? "多 AI" : "")
-                                    + (it.state == "filled" ? " · 已填" : it.state == "failed" ? " · 没填上" : it.state == "unconfirmed" ? " · 已点（未确认）" : it.state == "unsure" ? " · 请自己作答" : "");
-                                color: it.state == "failed" ? Theme.danger : it.state == "filled" ? Theme.success : Theme.muted;
-                                vertical-alignment: center;
-                                wrap: no-wrap;
-                            }
-                        }
-                    }
-                }
-            }
+            phase: root.phase;
+            message: root.message;
+            items: root.items;
         }
         HorizontalLayout {
             spacing: 8px;
@@ -113,6 +171,125 @@ export component ScreenPanel inherits Window {
                 text: "关闭";
                 kind: "primary";
                 clicked => { root.close-panel(); }
+            }
+        }
+    }
+}
+
+// The 屏幕读题 page: how to use it and its settings on the left, the last reading on the right.
+export component ScreenPage inherits Rectangle {
+    property <length> left-w: clamp(root.width * 0.5, min(470px, root.width - 300px - Theme.gap), 680px);
+    HorizontalLayout {
+        spacing: Theme.gap;
+        ScrollView {
+            width: root.left-w;
+            VerticalLayout {
+                spacing: Theme.gap;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Label {
+                            text: "屏幕读题";
+                            font-size: 22px;
+                            font-weight: 600;
+                        }
+                        Muted {
+                            text: "随堂练习、课堂活动和考试：读出页面上的题，作答、填写，查到的够多就交卷。";
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        StatusPill {
+                            text: Ctl.screen-enabled ? "已打开" : "未打开";
+                            kind: Ctl.screen-enabled ? "done" : "";
+                        }
+                    }
+                }
+                Card {
+                    title: "怎么用";
+                    icon: Icons.quiz;
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        ScreenStep { n: "1"; title: "打开题目页面"; text: "在浏览器里打开随堂练习、课堂活动或考试"; }
+                        ScreenStep {
+                            n: "2";
+                            title: "按 " + (Ctl.screen-hotkey == "" ? "快捷键" : Ctl.screen-hotkey);
+                            text: "也可以点托盘菜单的“屏幕读题”，或下面的“读题”";
+                        }
+                        ScreenStep { n: "3"; title: "自动作答"; text: "读题、查答案、填写；查到的题够多才自动交卷"; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        AppButton {
+                            text: Ctl.screen-busy ? "正在读题…" : "读题";
+                            glyph: Icons.quiz;
+                            kind: "primary";
+                            enabled: Ctl.screen-enabled && !Ctl.screen-busy;
+                            clicked => { Ctl.screen-read(); }
+                        }
+                        Muted {
+                            text: Ctl.screen-enabled ? "Lumi 会先缩到任务栏，读它后面的那个窗口。" : "先在下面打开屏幕读题。";
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+                Card {
+                    title: "设置";
+                    icon: Icons.settings;
+                    spacing: 14px;
+                    for f in Ctl.screen-fields: FieldRow { f: f; }
+                }
+                Muted {
+                    text: "只在你按快捷键或点“读题”时读一次，不在后台读取屏幕；设置了防截屏的页面不会读取。答案来自“设置 → 答题来源”里的题库或 AI，和自动答题一样不靠猜。考试中使用可能违反学校规定，后果由你自行承担。";
+                }
+            }
+        }
+        Card {
+            horizontal-stretch: 1;
+            title: "上次读题";
+            spacing: 12px;
+            if Ctl.screen-phase == "": VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 52px;
+                        height: 52px;
+                        border-radius: 14px;
+                        background: Theme.accent-soft;
+                        Glyph { text: Icons.quiz; color: Theme.accent; font-size: 22px; }
+                    }
+                }
+                Label {
+                    text: "还没有读过题";
+                    font-size: 15px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Muted {
+                    text: "读过一次后，题目、答案和填写结果会列在这里。";
+                    horizontal-alignment: center;
+                }
+            }
+            if Ctl.screen-phase != "": HorizontalLayout {
+                alignment: start;
+                StatusPill {
+                    text: ScreenText.status(Ctl.screen-phase, Ctl.screen-busy);
+                    kind: ScreenText.kind(Ctl.screen-phase, Ctl.screen-busy);
+                }
+            }
+            if Ctl.screen-phase != "": ScreenResults {
+                vertical-stretch: 1;
+                phase: Ctl.screen-phase;
+                message: Ctl.screen-message;
+                items: Ctl.screen-items;
             }
         }
     }

@@ -6,6 +6,7 @@ import { Theme, Icons } from "theme.slint";
 import { AppButton, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, Card, ThreeModes } from "widgets.slint";
 import { Ctl } from "ctl.slint";
 import { FieldRow } from "settings.slint";
+import { ScreenStep } from "screenread.slint";
 import { ScrollView } from "std-widgets.slint";
 
 component Heading inherits VerticalLayout {
@@ -86,7 +87,7 @@ component WelcomePage inherits VerticalLayout {
     if !Ctl.need-disclaimer: VerticalLayout {
         spacing: 10px;
         padding-top: 6px;
-        Feature { glyph: Icons.list; text: "运行面板：课程、章节、任务进度和日志一目了然"; }
+        Feature { glyph: Icons.list; text: "课程任务页：课程、章节、任务进度和日志一目了然"; }
         Feature { glyph: Icons.video; text: "可视化面板：只读查看当前视频和章节检测内容"; }
         Feature { glyph: Icons.shield; text: "配置、cookies 和日志只保存在本机"; }
     }
@@ -202,7 +203,9 @@ component AutoPage inherits FieldsPage {
 component ReviewStep inherits Rectangle {
     in property <string> n;
     in property <string> text;
+    // the steps of a row share its width evenly whatever their text
     horizontal-stretch: 1;
+    preferred-width: 1px;
     border-radius: Theme.radius;
     background: Theme.surface-alt;
     HorizontalLayout {
@@ -251,18 +254,23 @@ component UpgradeScreenPage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
     Heading {
-        title: "Lumi 1.2.0 新功能";
-        text: "屏幕读题：随堂练习、课堂活动和考试，也能帮你读题、作答、填写。";
+        title: "Lumi 1.2.0 新功能：屏幕读题";
+        text: "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。";
     }
     HorizontalLayout {
         spacing: 8px;
-        ReviewStep { n: "1"; text: "打开题目页面"; }
-        ReviewStep { n: "2"; text: "按 Ctrl+Alt+Q，或托盘菜单“屏幕读题”"; }
-        ReviewStep { n: "3"; text: "读题、查答案、填写；查到的题够多才自动交卷"; }
+        ScreenStep { compact: true; n: "1"; title: "打开题目页面"; text: "在浏览器里打开随堂练习、课堂活动或考试"; }
+        ScreenStep { compact: true; n: "2"; title: "按 " + Ctl.screen-hotkey; text: "也可以点托盘菜单的“屏幕读题”"; }
+        ScreenStep { compact: true; n: "3"; title: "自动作答"; text: "读题、查答案、填写；查到的题够多才自动交卷"; }
     }
-    Feature { glyph: Icons.quiz; text: "答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。"; }
-    Feature { glyph: Icons.check; text: "只在你按快捷键时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。"; }
-    Muted { text: "默认关闭，在“设置 → 屏幕读题”里打开。考试中使用可能违反学校规定，后果由你自行承担。"; }
+    VerticalLayout {
+        spacing: 10px;
+        Feature { glyph: Icons.quiz; title: "答案不靠猜"; text: "用你在“答题来源”里设置的题库或 AI，和自动答题一样。"; }
+        Feature { glyph: Icons.check; title: "只在你按下时读一次"; text: "不会在后台读取屏幕；设置了防截屏的页面不会读取。"; }
+    }
+    Muted {
+        text: "默认关闭，在顶部新的“屏幕读题”页打开。考试中使用可能违反学校规定，后果由你自行承担。";
+    }
 }
 
 component UpgradeSettingsPage inherits VerticalLayout {
@@ -337,7 +345,7 @@ component StartPage inherits VerticalLayout {
         font-size: 13px;
         text: Ctl.guide-account-skipped
             ? "还没有填写登录信息。可以先进去看看，开始运行前到“设置 → 账号”里填写。"
-            : "点“开始使用”进入运行面板，选好课程后点“开始运行”。";
+            : "点“开始使用”进入“课程任务”页，选好课程后点“开始运行”。";
     }
     Rectangle {
         background: Theme.warning-soft;
@@ -429,20 +437,29 @@ export component Onboarding inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             vertical-stretch: 1;
-            // the 1.1.0 pages are short: their card fits them (centred) instead of filling the window
+            // the update pages are short: their card fits them (centred) instead of filling the window.
+            // In a short window (high display scaling) the card gets smaller and scrolls: it must
+            // never push the buttons below out of the window (issue #4).
             if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings" || Ctl.guide-step == "upgrade_screen": VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: min(640px, root.width - 48px);
+                    min-height: 120px;
+                    preferred-height: upgrade-content.preferred-height;
+                    max-height: upgrade-content.preferred-height;
                     background: Theme.surface;
                     border-radius: Theme.radius-large;
                     border-width: 1px;
                     border-color: Theme.border;
-                    VerticalLayout {
-                        padding: 28px;
-                        if Ctl.guide-step == "upgrade": UpgradePage { }
-                        if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
-                        if Ctl.guide-step == "upgrade_screen": UpgradeScreenPage { }
+                    ScrollView {
+                        width: parent.width;
+                        height: parent.height;
+                        upgrade-content := VerticalLayout {
+                            padding: 28px;
+                            if Ctl.guide-step == "upgrade": UpgradePage { }
+                            if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                            if Ctl.guide-step == "upgrade_screen": UpgradeScreenPage { }
+                        }
                     }
                 }
             }

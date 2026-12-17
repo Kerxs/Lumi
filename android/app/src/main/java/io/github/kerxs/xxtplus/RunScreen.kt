@@ -162,7 +162,7 @@ fun RunScreen(snackbar: SnackbarHostState, openSettings: () -> Unit, openKeepAli
         Spacer(Modifier.size(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("运行面板", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("课程任务", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("开始、暂停和查看任务进度", color = c.muted, fontSize = 12.sp)
             }
             // Same states as the desktop status: 正在运行 / 已暂停 / 已完成 / 已停止 / 已退出 / 未运行.

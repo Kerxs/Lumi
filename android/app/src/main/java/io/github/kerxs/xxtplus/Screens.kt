@@ -355,7 +355,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                         XProgress(done.toFloat() / target.length, color = if (canNext) c.success else c.accent)
                         Text("$done / ${target.length}", color = c.muted, fontSize = 12.sp)
                     }
-                    2 -> XCard(Modifier.fillMaxWidth(), title = "超星账号", subtitle = "课程可以在运行面板“识别课程”后选择，或开始运行时再选") {
+                    2 -> XCard(Modifier.fillMaxWidth(), title = "超星账号", subtitle = "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选") {
                         BasicFields(listOf("common.use_cookies", "common.username", "common.password"))
                         if (SettingsModel.values["common.use_cookies"] == "true") {
                             Text("请在“设置 → 账号”里导入 cookies.txt。", color = c.warning, fontSize = 12.sp)

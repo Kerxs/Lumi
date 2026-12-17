@@ -2,6 +2,16 @@
 
 import { Choice } from "widgets.slint";
 
+// One question of 屏幕读题 (screenread.rs): the panel and the 屏幕读题 page.
+export struct ScreenItem {
+    no: int,
+    title: string,
+    answer: string,
+    source: string,
+    // read / unsure / filled / unconfirmed / failed
+    state: string,
+}
+
 export struct TaskItem {
     name: string,
     // running | done | pending | failed | stopped
@@ -357,6 +367,19 @@ export global Ctl {
     callback drag-window();
     // n | s | e | w | ne | nw | se | sw
     callback resize-window(string);
+    // run | screen | settings
     in-out property <string> page: "run";
     in property <bool> settings-alert;
+
+    // ---- 屏幕读题 page (screenread.rs): its settings, and the last reading (same as the panel)
+    in property <[SettingField]> screen-fields;
+    in property <bool> screen-enabled;
+    in property <string> screen-hotkey;
+    // "" (nothing read yet) | reading / answering / filled / submitted / not_submitted / error
+    in property <string> screen-phase;
+    in property <string> screen-message;
+    in property <[ScreenItem]> screen-items;
+    in property <bool> screen-busy;
+    // 读题 on the page: Lumi goes to the taskbar and reads the window behind it
+    callback screen-read();
 }

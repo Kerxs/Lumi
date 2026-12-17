@@ -330,7 +330,7 @@ def demo(theme: str) -> None:
         time.sleep(1.0)
         app.press("深色" if theme == "light" else "浅色", "dark", dur=0.8)
         time.sleep(1.6)
-        app.press("运行", "nav-run", dur=0.9, where=lambda r: r[1] < 70)
+        app.press("课程任务", "nav-run", dur=0.9, where=lambda r: r[1] < 70)
         time.sleep(3.5)
         app.mark("end")
         app.stop()

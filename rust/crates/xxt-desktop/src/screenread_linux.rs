@@ -380,6 +380,15 @@ mod x11 {
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// The hotkey grabbed now, and the connection that holds the grab.
+struct Held {
+    keys: (u32, u32),
+    c: std::sync::Arc<x11rb::rust_connection::RustConnection>,
+    root: u32,
+}
+
+static HELD: parking_lot::Mutex<Option<Held>> = parking_lot::Mutex::new(None);
+
 /// Grab the hotkey on the X11 root window. `keys` is (modifiers, key) from `parse_hotkey`:
 /// Alt 1, Ctrl 2, Shift 4, Win 8; the key is an ASCII letter / digit or 0x70.. for F1..F12.
 pub fn set_hotkey(keys: Option<(u32, u32)>) -> Result<(), String> {
@@ -387,7 +396,18 @@ pub fn set_hotkey(keys: Option<(u32, u32)>) -> Result<(), String> {
     use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask};
     use x11rb::protocol::Event;
 
+    let mut held = HELD.lock();
+    // saving the settings registers again: the same key stays as it is
+    if held.as_ref().is_some_and(|h| Some(h.keys) == keys) {
+        return Ok(());
+    }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    // The old grab goes now, not when its thread next looks (up to 60 ms later): grabbing the same
+    // key again before that fails as if another program had it (CI, two registrations at start-up).
+    if let Some(old) = held.take() {
+        let _ = old.c.ungrab_key(x11rb::protocol::xproto::Grab::ANY, old.root, ModMask::ANY);
+        let _ = old.c.get_input_focus().map(|r| r.reply());
+    }
     let Some((mods, key)) = keys else { return Ok(()) };
     let keysym = match key {
         0x41..=0x5a => key + 0x20, // XK_a..XK_z
@@ -409,6 +429,7 @@ pub fn set_hotkey(keys: Option<(u32, u32)>) -> Result<(), String> {
         mask |= ModMask::M4;
     }
     let (c, screen) = x11rb::connect(None).map_err(|_| "这台电脑上没有全局快捷键（原生 Wayland），请用托盘菜单".to_string())?;
+    let c = std::sync::Arc::new(c);
     let root = c.setup().roots[screen].root;
     let setup = c.setup();
     let (min, max) = (setup.min_keycode, setup.max_keycode);
@@ -436,9 +457,15 @@ pub fn set_hotkey(keys: Option<(u32, u32)>) -> Result<(), String> {
             .grab_key(true, root, m, code, GrabMode::ASYNC, GrabMode::ASYNC)
             .map_err(|e| e.to_string())?;
         if r.check().is_err() {
+            let _ = c.ungrab_key(x11rb::protocol::xproto::Grab::ANY, root, ModMask::ANY);
             return Err("快捷键已被别的程序占用，请换一个".into());
         }
     }
+    *held = Some(Held {
+        keys: (mods, key),
+        c: c.clone(),
+        root,
+    });
     std::thread::spawn(move || {
         while GENERATION.load(Ordering::SeqCst) == generation {
             match c.poll_for_event() {

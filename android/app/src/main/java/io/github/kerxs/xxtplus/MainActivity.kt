@@ -361,7 +361,7 @@ private fun MainShell(brandHidden: Boolean, reopenGuide: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
                 NavigationBar(containerColor = c.pane) {
                     NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, colors = itemColors,
-                        icon = { Icon(Icons.Filled.PlayCircle, null) }, label = { Text("运行面板") })
+                        icon = { Icon(Icons.Filled.PlayCircle, null) }, label = { Text("课程任务") })
                     NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, colors = itemColors,
                         icon = {
                             BadgedBox(badge = { if (SettingsModel.alerts.isNotEmpty()) Badge(containerColor = c.danger) }) {

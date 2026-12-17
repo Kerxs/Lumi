@@ -37,6 +37,10 @@ pub fn menu() -> Vec<MenuEntry> {
         heading("任务"),
     ];
     for g in schema::groups() {
+        // 屏幕读题 has a page of its own (ui/screenread.slint)
+        if s(g, "id") == "screen" {
+            continue;
+        }
         out.push(item(&s(g, "id"), &s(g, "title"), &s(g, "icon")));
     }
     out.push(heading("应用"));
@@ -283,6 +287,16 @@ pub fn sync(model: &VecModel<SettingField>, new: Vec<SettingField>, editing: &st
 mod tests {
     use super::*;
     use slint::Model;
+
+    /// 屏幕读题 has a page of its own: not a section of 设置, but its rows are still there.
+    #[test]
+    fn screen_reading_is_not_in_the_settings_menu() {
+        let ids: Vec<String> = menu().iter().map(|m| m.id.to_string()).collect();
+        assert!(!ids.contains(&"screen".to_string()));
+        assert!(ids.contains(&"tiku".to_string()));
+        let rows = rows(&["screen"], &Values::new(), false);
+        assert!(rows.iter().any(|r| r.id == "screen.enabled"));
+    }
 
     fn row(id: &str, kind: &str, value: &str) -> SettingField {
         SettingField {
