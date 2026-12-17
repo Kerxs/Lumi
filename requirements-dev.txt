@@ -5,7 +5,6 @@
 # - ddddocr：只用它带的验证码模型 common_old.onnx（build_windows.ps1、安卓构建从 .venv 里取）
 # - onnxruntime / numpy：rust/crates/xxt-core/tests/fixtures/ocr_ort/make_fixtures.py
 # - Pillow / numpy：assets/render_icon.py、rust/tools/gen_ocr_fixtures.py、promo/ 的录制和剪辑
-# 规则包工具 packaging/rules.py 只用标准库。
 ddddocr==1.6.1
 onnxruntime
 numpy

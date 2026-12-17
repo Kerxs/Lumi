@@ -2,7 +2,7 @@
 //!
 //! The defaults are built in (`resource/rules.json`). A newer set can come from the signed channel
 //! (release `hotfix-channel` of [`REPO`]): `rules-manifest.json` and `xxtplus-rules-<id>.json`,
-//! built with packaging/rules.py. Trust and safety:
+//! built with `xxt-release` (`cargo run -p xxt-release -- rules …`). Trust and safety:
 //! * the manifest is signed with the developer's Ed25519 key (`PUBLIC_KEY`, same key);
 //! * `seq` never goes back (an old manifest cannot bring back a revoked pack);
 //! * a pack names the app versions it is for (`app_min`–`app_max`), and can be `revoked`;

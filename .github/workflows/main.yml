@@ -30,10 +30,6 @@ jobs:
       - name: rust\check.ps1
         shell: pwsh
         run: ./rust/check.ps1
-      - name: Rules pack tool (packaging/rules.py)
-        run: python -m unittest discover -s packaging -v
-        env:
-          PYTHONUTF8: '1'
 
   linux:
     name: Linux (clippy, test, package, screenshot)

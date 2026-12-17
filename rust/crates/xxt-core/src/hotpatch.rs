@@ -2,8 +2,8 @@
 //!
 //! The channel is the rules channel (`rules::channel_url`, release `hotfix-channel`), file
 //! [`MANIFEST`], signed with the same Ed25519 key (`rules::read_manifest`). Built and signed with
-//! packaging/hotfix.py. The manifest: `{format, seq, hotfixes: [...], revoked: [[app, n], ...]}`,
-//! each hot fix
+//! `cargo run -p xxt-release -- hotfix …`. The manifest:
+//! `{format, seq, hotfixes: [...], revoked: [[app, n], ...]}`, each hot fix
 //!
 //! ```text
 //! {"app": "1.0.2", "n": 1, "note": "…",
