@@ -7740,6 +7740,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "xxt-release"
+version = "1.2.0-Beta3"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "xxt-core",
+]
+
+[[package]]
 name = "xxt-setup"
 version = "1.2.0-Beta3"
 dependencies = [

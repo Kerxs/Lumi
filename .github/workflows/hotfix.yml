@@ -3,7 +3,7 @@ name: Hotfix build
 # Builds the task programs of a hot fix (rust/crates/xxt-core/src/hotpatch.rs) for every platform,
 # from a branch made from the app version's tag (e.g. hotfix/1.0.2). Nothing here signs or uploads:
 # download the artifact "hotfix-<version>", then on the developer's computer
-#   .venv\Scripts\python packaging\hotfix.py build --app <version> --artifacts <folder> --note "…"
+#   cargo run -p xxt-release -- hotfix build --app <version> --artifacts <folder> --note "…"
 # signs it with the private key (never in the repository) and prints the upload commands.
 on:
   workflow_dispatch:
