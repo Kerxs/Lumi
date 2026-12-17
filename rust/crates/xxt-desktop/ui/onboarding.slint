@@ -202,7 +202,9 @@ component AutoPage inherits FieldsPage {
 component ReviewStep inherits Rectangle {
     in property <string> n;
     in property <string> text;
+    // the steps of a row share its width evenly whatever their text
     horizontal-stretch: 1;
+    preferred-width: 1px;
     border-radius: Theme.radius;
     background: Theme.surface-alt;
     HorizontalLayout {
@@ -411,19 +413,28 @@ export component Onboarding inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             vertical-stretch: 1;
-            // the 1.1.0 pages are short: their card fits them (centred) instead of filling the window
+            // the update pages are short: their card fits them (centred) instead of filling the window.
+            // In a short window (high display scaling) the card gets smaller and scrolls: it must
+            // never push the buttons below out of the window (issue #4).
             if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings": VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: min(640px, root.width - 48px);
+                    min-height: 120px;
+                    preferred-height: upgrade-content.preferred-height;
+                    max-height: upgrade-content.preferred-height;
                     background: Theme.surface;
                     border-radius: Theme.radius-large;
                     border-width: 1px;
                     border-color: Theme.border;
-                    VerticalLayout {
-                        padding: 28px;
-                        if Ctl.guide-step == "upgrade": UpgradePage { }
-                        if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                    ScrollView {
+                        width: parent.width;
+                        height: parent.height;
+                        upgrade-content := VerticalLayout {
+                            padding: 28px;
+                            if Ctl.guide-step == "upgrade": UpgradePage { }
+                            if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                        }
                     }
                 }
             }
