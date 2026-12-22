@@ -133,7 +133,7 @@ class Reader:
     def _open(self, index: int) -> None:
         if self.proc:
             self.proc.kill()
-        self.proc = subprocess.Popen([ffmpeg(), "-v", "error", "-ss", f"{index / FPS:.4f}", "-i", str(self.path),
+        self.proc = subprocess.Popen([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, index - 0.5) / FPS:.4f}", "-i", str(self.path),
                                       "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         self.pos = index - 1
         self.frame = None
@@ -255,9 +255,8 @@ class Stage:
             part = src.resize((int(round(x1 - x0)), int(round(y1 - y0))), Image.BICUBIC,
                               box=(sx0, sy0, sx1, sy1), reducing_gap=2.0 if k < 0.7 else None)
             mask = Image.new("L", part.size, 0)
-            r = int(18 * k)
-            ImageDraw.Draw(mask).rounded_rectangle((wx - x0, wy - y0, wx - x0 + ww - 1, wy - y0 + wh - 1),
-                                                   radius=r, fill=255)
+            left, up = int(round(wx - x0)), int(round(wy - y0))
+            mask.paste(round_mask(int(round(wx - x0 + ww)) - left, int(round(wy - y0 + wh)) - up, int(18 * k)), (left, up))
             canvas.paste(part.convert("RGBA"), (int(round(x0)), int(round(y0))), mask)
         # cursor and clicks
         if show_cursor > 0:
@@ -295,7 +294,7 @@ class Stage:
                 im.alpha_composite(ring)
         if fx >= 0:                                 # footage.py: a recording without a cursor of its own has -1
             put(im, cursor_at(max(8, int(50 * k * (0.9 if pressed else 1.0)))), fx * k, fy * k)
-        im.putalpha(card(im.width, im.height, max(2, int(18 * k)), (0, 0, 0, 255)).getchannel("A"))
+        im.putalpha(card(im.width, im.height, max(2, int(self.meta.get("radius", 18) * k)), (0, 0, 0, 255)).getchannel("A"))
         return im
 
 
@@ -335,9 +334,30 @@ def end_card(canvas, t, t0, dark=0.0):
     star_light(canvas, u, W / 2, cy, sz, dark, name_size=int(sz * 0.5))
 
 
+@lru_cache(maxsize=64)
+def _corner(r: int) -> Image.Image:
+    m = Image.new("L", (r * 8, r * 8), 0)
+    ImageDraw.Draw(m).ellipse((0, 0, r * 16 - 1, r * 16 - 1), fill=255)
+    return m.resize((r, r), Image.BOX)
+
+
+def round_mask(w: int, h: int, r: int) -> Image.Image:
+    """A filled rectangle with smooth round corners (Pillow's own have hard, stepped edges)."""
+    m = Image.new("L", (w, h), 255)
+    r = min(r, w // 2, h // 2)
+    if r > 0:
+        q = _corner(r)
+        for dx, dy, how in ((0, 0, None), (w - r, 0, Image.FLIP_LEFT_RIGHT), (0, h - r, Image.FLIP_TOP_BOTTOM),
+                            (w - r, h - r, Image.ROTATE_180)):
+            m.paste(q if how is None else q.transpose(how), (dx, dy))
+    return m
+
+
 def pill(w: float, h: float, fill) -> Image.Image:
-    im = Image.new("RGBA", (max(2, int(w)), max(2, int(h))), (0, 0, 0, 0))
-    ImageDraw.Draw(im).rounded_rectangle((0, 0, im.width - 1, im.height - 1), radius=im.height // 2, fill=fill)
+    w, h = max(2, int(w)), max(2, int(h))
+    im = Image.new("RGBA", (w, h), tuple(fill[:3]) + (255,))
+    a = fill[3] if len(fill) > 3 else 255
+    im.putalpha(round_mask(w, h, h // 2).point(lambda v: v * a // 255))
     return im
 
 
@@ -599,11 +619,9 @@ class Phone:
 def _bezel_masks(w: int, h: int):
     r = int(w * 0.085)
     bez = int(w * 0.03)
-    body = Image.new("RGBA", (w + 2 * bez, h + 2 * bez), (0, 0, 0, 0))
-    ImageDraw.Draw(body).rounded_rectangle((0, 0, body.width - 1, body.height - 1), radius=r + bez, fill=(18, 18, 20, 255))
-    m = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
-    return body, m, bez
+    body = Image.new("RGBA", (w + 2 * bez, h + 2 * bez), (18, 18, 20, 255))
+    body.putalpha(round_mask(body.width, body.height, r + bez))
+    return body, round_mask(w, h, r), bez
 
 
 def bezel(scr: Image.Image) -> Image.Image:
@@ -655,10 +673,8 @@ def step_caption(img, t, t0, t1, step, title, sub, dark, k, x=64, bottom=56):
 
 @lru_cache(maxsize=64)
 def card(w: int, h: int, radius: int, fill: tuple) -> Image.Image:
-    m = Image.new("L", (w * 2, h * 2), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), radius=radius * 2, fill=255)
     im = Image.new("RGBA", (w, h), fill[:3] + (0,))
-    im.putalpha(m.resize((w, h), Image.LANCZOS))
+    im.putalpha(round_mask(w, h, radius))
     return im
 
 
@@ -1022,9 +1038,7 @@ def desk_still(width: int) -> Image.Image:
     fr = Image.fromarray(rd.get(int((mk(D, "panel-work") + 5.5) * FPS))).crop((980, 80, 2150, 1150))
     h = int(fr.height * width / fr.width)
     im = fr.resize((width, h), Image.LANCZOS).convert("RGBA")
-    m = Image.new("L", im.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, width - 1, h - 1), radius=int(width * 0.025), fill=255)
-    im.putalpha(m)
+    im.putalpha(round_mask(width, h, int(width * 0.025)))
     return im
 
 
@@ -1112,8 +1126,8 @@ class System(NamedTuple):
 
 SYSTEMS = [
     System("demo", 2, lambda: mk("demo", "start") - 1.0, "Windows", False, "10 和 11，安装不用管理员权限", False),
-    System("linux", 1, lambda: mk("linux", "panel-work") + 2.0, "Linux", False, "x86_64，也有命令行版", False),
-    System("macos", 1, lambda: mk("macos", "panel-work") + 2.0, "macOS", True, "Apple 芯片和 Intel", False),
+    System("linux", 1, lambda: mk("linux", "panel-work") + 9.0, "Linux", False, "x86_64，也有命令行版", False),
+    System("macos", 1, lambda: mk("macos", "panel-work") + 9.6, "macOS", True, "Apple 芯片和 Intel", False),
     System("phone-demo", 2, lambda: mk(PD, "tab-video") + 1.2, "Android", False, "7.0 及以上", True),
     System("ios", 1, lambda: mk("ios", "scene"), "iPhone / iPad", True, "iOS 17 及以上", True),
     System("harmony-phone", 1, lambda: mk("harmony-phone", "scene"), "鸿蒙手机、平板", True, "HarmonyOS 5.0 及以上", True),
@@ -1149,21 +1163,19 @@ def together(img, stages, u, k) -> None:
     W, H = img.size
     systems = filmed()
     windows, phones = [s for s in systems if not s.phone], [s for s in systems if s.phone]
-    n = len(windows)
-    for i, s in enumerate(sorted(windows, key=lambda s: s.rec == "demo")):          # Windows last: on top, in the middle
+    for i, s in enumerate(windows):                 # side by side, each a little over the one before
         rise = out_expo((u - 0.08 * i) / 0.6)
         if rise <= 0:
             continue
-        last = i == n - 1
-        size = int((900 if last else 660) * k)
-        x = W / 2 if last or n == 1 else W * (0.2 + 0.6 * i / max(1, n - 2)) if n > 2 else W * 0.25
-        body = device(stages, s, s.at() + 3.0 + u, size)
-        drop(img, body, x - body.width / 2, H * (0.40 if last else 0.32) - body.height / 2 + (1 - rise) * 80 * k, rise, False, k, False)
+        body = device(stages, s, s.at() + 3.0 + u, int(550 * k))
+        x = W / 2 + (i - (len(windows) - 1) / 2) * 440 * k
+        y = H * (0.235 if i % 2 else 0.275)
+        drop(img, body, x - body.width / 2, y - body.height / 2 + (1 - rise) * 80 * k, rise, False, k, False)
     for i, s in enumerate(phones):
         rise = out_expo((u - 0.3 - 0.08 * i) / 0.6)
         if rise <= 0:
             continue
-        body = device(stages, s, s.at() + 1.0 + u, int(228 * k), touches=False)
+        body = device(stages, s, s.at() + 0.3 + 0.75 * u, int(228 * k), touches=False)   # not past its scene
         x = W * (0.5 if len(phones) == 1 else 0.2 + 0.6 * i / (len(phones) - 1))
         drop(img, body, x - body.width / 2, H * 0.34 + (1 - rise) * 120 * k, rise, False, k, True)
 
@@ -1179,7 +1191,7 @@ def pl_frame(t: float, stages: dict, ow: int) -> Image.Image:
         a = 1 - clamp((t - 2.0) / 0.25)
         if a > 0:
             star_light(img, t - 0.05, W / 2, H / 2, int(150 * k), 0.0, name_size=int(68 * k), alpha=a)
-        b = min(out_expo((t - 2.2) / 0.35), 1 - clamp((t - start + 0.3) / 0.25))
+        b = min(out_expo((t - 2.28) / 0.35), 1 - clamp((t - start + 0.3) / 0.25))
         if b > 0:
             lay = text_layer(PL_SLOGAN, int(96 * k), 700, ink(0))
             put(img, lay, (W - lay.width) / 2, H / 2 - lay.height / 2 + (1 - b) * 16 * k, b)
