@@ -1,6 +1,6 @@
 //! 自动检测本机模型: ask 127.0.0.1:<port>/v1/models on the usual ports, the
 //! port of the current address and every listening port (Windows: netstat + Get-NetTCPConnection;
-//! Linux: /proc/net/tcp and tcp6).
+//! Linux: /proc/net/tcp and tcp6; macOS: lsof).
 
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -24,7 +24,33 @@ fn run(exe: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-#[cfg(not(windows))]
+/// Ports in `lsof -Fn` output listening on this computer: lines like `n127.0.0.1:8080`,
+/// `n*:5000`, `n[::1]:11434`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn lsof_listening_ports(out: &str) -> Vec<u16> {
+    let mut ports: Vec<u16> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix('n')?.rsplit_once(':'))
+        .filter(|(host, _)| matches!(*host, "127.0.0.1" | "*" | "[::1]" | "[::]" | "0.0.0.0"))
+        .filter_map(|(_, port)| port.parse().ok())
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+#[cfg(target_os = "macos")]
+pub fn listening_ports() -> Vec<u16> {
+    let lsof = "/usr/sbin/lsof";
+    std::process::Command::new(lsof)
+        .args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fn"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| lsof_listening_ports(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
 pub fn listening_ports() -> Vec<u16> {
     let mut ports = Vec::new();
     for f in ["/proc/net/tcp", "/proc/net/tcp6"] {
@@ -37,7 +63,7 @@ pub fn listening_ports() -> Vec<u16> {
 
 /// Ports listening on this computer (127.0.0.1 / ::1 / any address) in a /proc/net/tcp[6] table:
 /// `sl local_address rem_address st …`, addresses as hex `IP:PORT`, state 0A = LISTEN.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn proc_listening_ports(table: &str) -> Vec<u16> {
     const LOCAL: [&str; 4] = [
         "0100007F",                         // 127.0.0.1
@@ -183,6 +209,12 @@ mod tests {
    0: 00000000000000000000000001000000:04D2 00000000000000000000000000000000:0000 0A 0
 ";
         assert_eq!(proc_listening_ports(tcp6), vec![1234]);
+    }
+
+    #[test]
+    fn macos_listening_ports() {
+        let out = "p512\nf7\nn127.0.0.1:11434\nf8\nn*:8080\nn[::1]:8080\np9\nn192.168.1.5:9000\n";
+        assert_eq!(lsof_listening_ports(out), vec![8080, 11434], "another interface does not count");
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>网课，交给它。</b><br>
-  自动化客户端，Windows、Linux 和 Android：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
+  自动化客户端，Windows、Linux 和 Android（macOS、iOS、鸿蒙测试中）：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
 </p>
 
 <p align="center">
@@ -66,7 +66,17 @@
 | --- | --- | --- |
 | Windows 10 / 11 | [安装程序](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Setup-*.exe`） | 按当前用户安装，不需要管理员权限；可以在应用内更新 |
 | Linux x86_64 | [压缩包](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Linux-x86_64-*.tar.xz`） | 解压后运行 `sh install.sh`，按当前用户安装，不需要管理员权限；可以在应用内更新。Ubuntu 22.04、Debian 12 及更新的发行版；没有屏幕的电脑用命令行（见下） |
-| Android 7.0 及以上 | [APK](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Android-*.apk`） | 正式版。需要允许“安装未知应用”；纯血鸿蒙不能安装 |
+| Android 7.0 及以上 | [APK](https://github.com/Kerxs/Lumi/releases/latest)（`Lumi-Android-*.apk`） | 正式版。需要允许“安装未知应用”；纯血鸿蒙请用下面的鸿蒙测试版 |
+
+**测试版**（1.2.0 Beta，在 [Releases](https://github.com/Kerxs/Lumi/releases) 里标着 Pre-release 的版本中下载；还没有在真机上验证过，欢迎反馈）：
+
+| 系统 | 文件 | 说明 |
+| --- | --- | --- |
+| macOS 11 及以上（Apple 芯片和 Intel） | `Lumi-macOS-universal-*.dmg` | 拖进“应用程序”。没有 Apple 公证，第一次打开会被拦下：到“系统设置 → 隐私与安全性”里点“仍要打开” |
+| iPhone / iPad（iOS 17 及以上） | `Lumi-iOS-*-unsigned.ipa` | 用自己的 Apple ID 签名安装，免费账号通常 7 天要重签一次，步骤见 [ios/README.md](ios/README.md)。切到后台可能暂停，回来自动继续 |
+| 鸿蒙手机、平板和电脑（HarmonyOS 5.0 及以上） | `Lumi-HarmonyOS-*-unsigned.hap` | 用自己的华为账号签名安装，步骤见 [harmony/README.md](harmony/README.md) |
+
+这三个平台暂时没有屏幕读题；iOS 和鸿蒙版不能在应用内更新，只提示有新版本。
 
 视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装。Linux 上视频预览需要 WebKitGTK（`libwebkit2gtk-4.1`）和 X11 / XWayland，`install.sh` 会检查并告诉你缺什么；没有它只是不显示画面，任务照常。
 
@@ -143,6 +153,8 @@ pwsh rust\check.ps1
 
 - Linux 版：在 Ubuntu 22.04 上运行 `sh build_linux.sh <common_old.onnx>`（需要 `libwebkit2gtk-4.1-dev libgtk-3-dev`），生成 `dist/Lumi-Linux-x86_64-<版本>.tar.xz`。
 - 安卓版：见 [android/README.md](android/README.md)。
+- macOS 版：在 Mac 上运行 `sh build_macos.sh <common_old.onnx>`，生成 `dist/Lumi-macOS-universal-<版本>.dmg`。
+- iOS 版：见 [ios/README.md](ios/README.md)；鸿蒙版：见 [harmony/README.md](harmony/README.md)。
 - 统计后台（自建服务器，华为云；也可部署为 Cloudflare Worker）：见 [server/telemetry/README.md](server/telemetry/README.md)。
 - 网站：[`site/`](site/)（GitHub Pages）；介绍视频、教程和截图的录制与剪辑：[`promo/`](promo/)。
 - 开发说明：[CLAUDE.md](CLAUDE.md)；开发用的 Python 工具（验证码模型、图标、宣传素材、规则包）：[requirements-dev.txt](requirements-dev.txt)。

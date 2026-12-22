@@ -61,7 +61,7 @@ fn channel() -> (String, Files) {
 }
 
 fn publish(files: &Files, key: &SigningKey, program: &[u8]) {
-    let platform = if cfg!(windows) { "windows-x86_64" } else { "linux-x86_64" };
+    let platform = xxt_core::hotpatch::platform();
     let name = format!("lumi-hotfix-{VERSION}-1-{platform}");
     let manifest = serde_json::json!({"format": 1, "seq": 1, "revoked": [], "hotfixes": [{
         "app": VERSION, "n": 1, "note": "修复测试",

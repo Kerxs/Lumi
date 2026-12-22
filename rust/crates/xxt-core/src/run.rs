@@ -274,6 +274,10 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
         return Err(RunEnd::Stopped(crate::chaoxing::no_courses_reason(cx.closed_courses())));
     }
     let courses = filter_courses(&all, &common.course_list).map_err(RunEnd::Stopped)?;
+    // stopped while the course question was open: no answer must not mean every course
+    if stop::requested() {
+        return Err(RunEnd::Stopped("运行已停止".into()));
+    }
     info!("课程列表过滤完毕, 当前课程任务数量: {}", courses.len());
 
     let tasks = chapter_tasks(&cx, &courses).map_err(RunEnd::from)?;

@@ -373,6 +373,8 @@ export global Ctl {
 
     // ---- 屏幕读题 page (screenread.rs): its settings, and the last reading (same as the panel)
     in property <[SettingField]> screen-fields;
+    // false on macOS: no 屏幕读题 there, its tab is not shown
+    in property <bool> screen-available: true;
     in property <bool> screen-enabled;
     in property <string> screen-hotkey;
     // "" (nothing read yet) | reading / answering / filled / submitted / not_submitted / error

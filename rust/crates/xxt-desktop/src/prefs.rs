@@ -186,9 +186,13 @@ mod reg {
     static FILE: Mutex<Option<(PathBuf, Map<String, Value>)>> = Mutex::new(None);
 
     fn file() -> PathBuf {
-        xxt_core::paths::xdg_home("XDG_CONFIG_HOME", ".config")
-            .join(super::org())
-            .join("prefs.json")
+        // XDG_CONFIG_HOME is asked on macOS too: tests point it at a folder of their own
+        let config = if cfg!(target_os = "macos") && std::env::var_os("XDG_CONFIG_HOME").is_none() {
+            xxt_core::paths::mac_library("Preferences")
+        } else {
+            xxt_core::paths::xdg_home("XDG_CONFIG_HOME", ".config")
+        };
+        config.join(super::org()).join("prefs.json")
     }
 
     fn with<T>(f: impl FnOnce(&mut Map<String, Value>) -> (T, bool)) -> T {
@@ -303,11 +307,10 @@ pub fn system_dark() -> bool {
     reg::get(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme").is_some_and(|v| v.trim() == "0")
 }
 
-/// The desktop prefers dark (Linux).
-#[cfg(not(windows))]
-pub fn system_dark() -> bool {
-    crate::unixsys::system_dark()
-}
+#[cfg(target_os = "macos")]
+pub use crate::macsys::system_dark;
+#[cfg(target_os = "linux")]
+pub use crate::unixsys::system_dark;
 
 /// Linux: the preferences file keeps keys across starts and the tree operations work on it.
 #[cfg(all(test, not(windows)))]

@@ -12,29 +12,9 @@ use slint::{ComponentHandle, SharedString};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
+pub use xxt_core::release::{is_newer, REPO};
 
-pub const REPO: &str = "Kerxs/Lumi";
 const TIMEOUT: u64 = 15;
-
-pub fn parse_version(text: &str) -> Vec<u64> {
-    let re = regex::Regex::new(r"\d+").unwrap();
-    let mut n: Vec<u64> = re.find_iter(text).take(3).filter_map(|m| m.as_str().parse().ok()).collect();
-    if n.is_empty() {
-        return vec![0];
-    }
-    n.resize(3, 0);
-    n
-}
-
-/// A test build (`1.1.0-Beta1`) is older than the release of the same number, so it updates to it.
-fn beta(text: &str) -> u64 {
-    let re = regex::Regex::new(r"(?i)beta\.?(\d+)").unwrap();
-    re.captures(text).and_then(|c| c[1].parse().ok()).unwrap_or(u64::MAX)
-}
-
-pub fn is_newer(remote: &str, local: &str) -> bool {
-    (parse_version(remote), beta(remote)) > (parse_version(local), beta(local))
-}
 
 pub fn trusted_download(url: &str) -> bool {
     url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
@@ -43,7 +23,9 @@ pub fn trusted_download(url: &str) -> bool {
 /// The release file this system installs from.
 #[cfg(windows)]
 const ASSET_RULE: &str = r"(?i)^[\w.\-]*setup[\w.\-]*\.exe$";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const ASSET_RULE: &str = r"(?i)^Lumi-macOS-universal-[\w.\-]*\.dmg$";
+#[cfg(not(any(windows, target_os = "macos")))]
 const ASSET_RULE: &str = r"(?i)^Lumi-Linux-x86_64-[\w.\-]*\.tar\.xz$";
 
 fn asset_ok(name: &str) -> bool {
@@ -252,14 +234,15 @@ fn download(url: &str, name: &str, size: u64, digest: &str, progress: impl Fn(f3
 }
 
 /// Hand the downloaded file over and quit: Windows runs the setup program; Linux unpacks the
-/// archive next to it and starts its install.sh, which waits for this process to end.
+/// archive next to it and starts its install.sh, which waits for this process to end; macOS opens the
+/// disk image, the user drags Lumi over the old one.
 fn launch(file: &std::path::Path) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         crate::winsys::open_path(file);
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         let script = unpack(file)?;
         std::process::Command::new("sh") // Linux: PATH only
@@ -275,7 +258,7 @@ fn launch(file: &std::path::Path) -> Result<(), String> {
 }
 
 /// Unpack the archive into a fresh folder beside it; returns the install.sh inside.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn unpack(file: &std::path::Path) -> Result<PathBuf, String> {
     let dir = file.with_extension("").with_extension("unpacked");
     let _ = std::fs::remove_dir_all(&dir);
@@ -295,7 +278,7 @@ fn unpack(file: &std::path::Path) -> Result<PathBuf, String> {
 }
 
 /// `install.sh` at the top of the archive or in its single top folder.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn find_install_script(dir: &std::path::Path) -> Option<PathBuf> {
     let direct = dir.join("install.sh");
     if direct.is_file() {
@@ -390,7 +373,19 @@ mod tests {
     use serde_json::json;
 
     /// Linux: the archive of this architecture, never the Windows or Android files.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_picks_its_disk_image() {
+        let r = json!({"assets": [
+            {"name": "Lumi-iOS-1.3.0-unsigned.ipa"},
+            {"name": "Lumi-Linux-x86_64-1.3.0.tar.xz"},
+            {"name": "Lumi-macOS-universal-1.3.0.dmg"}
+        ]});
+        assert_eq!(pick_asset(&r).unwrap()["name"], "Lumi-macOS-universal-1.3.0.dmg");
+        assert!(pick_asset(&json!({"assets": [{"name": "Lumi-Setup-1.3.0.exe"}]})).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn linux_picks_its_archive() {
         let r = json!({"assets": [
@@ -476,7 +471,6 @@ mod tests {
         assert!(!is_newer("1.1.0-Beta1", "1.1.0"));
         assert!(!is_newer("1.0.2", "1.1.0-Beta1"));
         assert!(is_newer("1.1.0-Beta1", "1.0.2"));
-        assert_eq!(parse_version("x"), vec![0]);
         let r = json!({"assets": [{"name": "Lumi-Windows-1.0.1.zip"}, {"name": "Lumi-Setup-1.0.1.exe"}]});
         assert_eq!(pick_asset(&r).unwrap()["name"], "Lumi-Setup-1.0.1.exe");
         assert!(trusted_download("https://github.com/Kerxs/Lumi/releases/download/v1.0.1/a.exe"));

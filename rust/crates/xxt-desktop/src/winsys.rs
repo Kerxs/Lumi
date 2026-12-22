@@ -1,6 +1,6 @@
 //! Small Windows helpers: single instance (a named pipe, the same as old installs), keep-awake, rounded
 //! corners, opening folders / links, full paths of system programs. On Linux the same functions
-//! come from `unixsys.rs`.
+//! come from `unixsys.rs`, on macOS from `macsys.rs`.
 
 use std::path::Path;
 #[cfg(windows)]
@@ -85,8 +85,8 @@ pub fn serve_instance_pipe(on_show: impl Fn() + Send + 'static) {
     });
 }
 
-#[cfg(target_os = "linux")]
-pub use crate::unixsys::{activate_running_instance, serve_instance_pipe};
+#[cfg(unix)]
+pub use crate::unixsock::{activate_running_instance, serve_instance_pipe};
 
 /// Work area of the monitor under the mouse (where the app was just started from), in logical
 /// pixels: (x, y, width, height, scale). None when it cannot be read.
@@ -134,6 +134,8 @@ pub fn keep_awake(on: bool) -> bool {
     }
     #[cfg(target_os = "linux")]
     return crate::unixsys::keep_awake(on);
+    #[cfg(target_os = "macos")]
+    return crate::macsys::keep_awake(on);
     #[allow(unreachable_code)]
     {
         let _ = on;
@@ -141,8 +143,8 @@ pub fn keep_awake(on: bool) -> bool {
     }
 }
 
-/// Windows 11: round (or square while maximized) a frameless window's corners. Returns the radius
-/// (0 on Windows 10, which has no rounded corners).
+/// Windows 11 and macOS: round (or square while maximized) a frameless window's corners. Returns the
+/// radius (0 on Windows 10, which has no rounded corners).
 pub fn round_corners(hwnd: isize, rounded: bool) -> f32 {
     #[cfg(windows)]
     unsafe {
@@ -152,6 +154,8 @@ pub fn round_corners(hwnd: isize, rounded: bool) -> f32 {
         let ok = DwmSetWindowAttribute(hwnd as _, DWMWA_WINDOW_CORNER_PREFERENCE, &value as *const u32 as _, 4) == 0;
         return if ok && rounded { 8.0 } else { 0.0 };
     }
+    #[cfg(target_os = "macos")]
+    return crate::macsys::round_corners(hwnd, rounded);
     #[allow(unreachable_code)]
     {
         let _ = (hwnd, rounded);
@@ -176,6 +180,8 @@ pub fn open(target: &str) {
     }
     #[cfg(target_os = "linux")]
     crate::unixsys::open(target);
+    #[cfg(target_os = "macos")]
+    crate::macsys::open(target);
 }
 
 pub fn open_url(url: &str) {
@@ -200,13 +206,17 @@ pub fn system_exe(name: &str) -> PathBuf {
 /// Shown in logs and settings instead of the real path (screenshots would show the user name).
 #[cfg(windows)]
 pub const DATA_DIR_TEXT: &str = r"%APPDATA%\Lumi";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub const DATA_DIR_TEXT: &str = "~/Library/Application Support/Lumi";
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const DATA_DIR_TEXT: &str = "~/.local/share/Lumi";
 
 /// Who can read the saved account (settings page, disclaimer).
 #[cfg(windows)]
 pub const SECRET_NOTE: &str = "账号信息加密保存在本机（只有当前 Windows 用户能解密）";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub const SECRET_NOTE: &str = "账号信息加密保存在本机（密钥在只有你能读的密钥文件里）";
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const SECRET_NOTE: &str = "账号信息加密保存在本机（密钥在系统密钥环或只有你能读的密钥文件里）";
 
 /// Put text on the clipboard (日志面板“复制当前日志”). False when the clipboard is busy.
@@ -248,5 +258,7 @@ pub fn set_clipboard(text: &str) -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::macsys::set_clipboard;
 #[cfg(target_os = "linux")]
 pub use crate::unixsys::set_clipboard;

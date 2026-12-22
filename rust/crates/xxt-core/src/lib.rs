@@ -34,6 +34,7 @@ pub mod pause;
 #[cfg(feature = "promo")]
 pub mod promo;
 pub mod protocol;
+pub mod release;
 pub mod rules;
 pub mod run;
 pub mod scheduler;

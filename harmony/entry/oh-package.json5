@@ -1,0 +1,8 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "The app",
+  "main": "",
+  "license": "GPL-3.0-only",
+  "dependencies": { "liblumi.so": "file:./src/main/cpp/types/liblumi" }
+}

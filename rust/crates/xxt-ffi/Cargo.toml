@@ -1,0 +1,26 @@
+[package]
+name = "xxt-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "liblumi_core: the task core for the iOS and HarmonyOS apps, called through a small C interface"
+
+[lib]
+name = "lumi_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# bridge.rs: what a phone app asks of the core (its JNI exports are built for Android only)
+xxt-android = { path = "../xxt-android" }
+xxt-core = { workspace = true, features = ["ocr"] }
+parking_lot.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+# the mock 超星 of xxt-core (tests/common/mock.rs)
+url.workspace = true
+
+[lints]
+workspace = true

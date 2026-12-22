@@ -206,7 +206,7 @@ export component AppWindow inherits Window {
                         current: Ctl.page == "run";
                         clicked => { Ctl.page = "run"; }
                     }
-                    NavTab {
+                    if Ctl.screen-available: NavTab {
                         text: "屏幕读题";
                         glyph: Icons.quiz;
                         current: Ctl.page == "screen";

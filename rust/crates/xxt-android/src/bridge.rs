@@ -554,9 +554,11 @@ pub fn run(config: &str, data_dir: &str, pause_file: &str, sink: Arc<dyn JsonSin
     code
 }
 
-/// Ask a running run to stop (it winds down at the next check).
+/// Ask a running run to stop (it winds down at the next check). A question that waits for an answer
+/// is let go: nobody will answer it any more.
 pub fn stop() {
     xxt_core::stop::request();
+    *ANSWERS.lock() = None;
 }
 
 /// 屏幕读题 on the phone: the accessibility service (ScreenReadService.kt) is the screen.
