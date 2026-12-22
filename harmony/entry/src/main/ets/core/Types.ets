@@ -1,4 +1,8 @@
-/** The JSON of rust/crates/xxt-ffi (view.rs, form.rs). */
+/** The JSON of rust/crates/xxt-ffi (view.rs, form.rs).
+ *
+ * In a list (`Repeat`) a row whose key is still there keeps the item it was made with. So a row that
+ * changes in place looks its item up in the traced state by that key (`live`), and does not show
+ * `r.item` itself; where a new row is as good, the key holds everything the row shows. */
 export interface Row {
   name: string;
   percent: number;

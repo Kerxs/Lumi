@@ -10,7 +10,10 @@ param(
     # only the core and the resources: then build, sign and run from DevEco Studio
     [switch]$CoreOnly,
     # a debug build that also runs in the emulator of an x86 computer
-    [switch]$Emulator
+    [switch]$Emulator,
+    # hvigor refuses a path with other characters than letters, digits and - _ . ( ) @ and spaces (it
+    # sees through folder links): the app is then copied here and built here
+    [string]$WorkDir = $(if ($env:LUMI_HARMONY_WORK) { $env:LUMI_HARMONY_WORK } else { Join-Path ([IO.Path]::GetTempPath()) 'lumi-harmony' })
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -87,9 +90,19 @@ if ($CoreOnly) {
 }
 
 # ---- the app
+if ($onWindows -and $app -match '[^A-Za-z0-9_.()@ :\\-]') {
+    # the same layout: the C++ part takes its header from rust/crates/xxt-ffi/include
+    $robocopy = Join-Path $env:SystemRoot 'System32\robocopy.exe'
+    $staged = Join-Path $WorkDir 'harmony'
+    & $robocopy $app $staged /MIR /XD .hvigor .cxx build oh_modules .idea /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "copying the app failed ($LASTEXITCODE)" }
+    & $robocopy (Join-Path $rust 'crates/xxt-ffi/include') (Join-Path $WorkDir 'rust/crates/xxt-ffi/include') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "copying the header failed ($LASTEXITCODE)" }
+    $app = $staged
+}
 if ($DevEco) {
     if (-not $env:DEVECO_SDK_HOME) { $env:DEVECO_SDK_HOME = Join-Path $DevEco 'sdk' }
-    $tools = @('tools/ohpm/bin', 'tools/hvigor/bin', 'tools/node', 'bin') | ForEach-Object { Join-Path $DevEco $_ } | Where-Object { Test-Path $_ }
+    $tools = @('tools/ohpm/bin', 'tools/hvigor/bin', 'tools/node', 'jbr/bin', 'bin') | ForEach-Object { Join-Path $DevEco $_ } | Where-Object { Test-Path $_ }
     $env:PATH = ($tools + $env:PATH) -join [IO.Path]::PathSeparator
 } elseif (-not $env:DEVECO_SDK_HOME -and $env:HOS_SDK_HOME) {
     $env:DEVECO_SDK_HOME = $env:HOS_SDK_HOME

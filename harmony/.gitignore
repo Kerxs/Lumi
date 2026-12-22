@@ -1,12 +1,12 @@
 /.hvigor/
 /oh_modules/
-/oh-package-lock.json5
+oh-package-lock.json5
 /local.properties
 /build/
 /entry/build/
 /entry/oh_modules/
 /entry/.cxx/
 /entry/.preview/
-# put there by build_harmony.sh
+# put there by build_harmony.ps1
 /entry/rust/
 /entry/src/main/resources/rawfile/

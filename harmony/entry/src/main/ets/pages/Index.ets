@@ -60,10 +60,11 @@ struct Index {
   }
 
   @Builder
-  tab(id: string, label: string, sign: string) {
+  tab(id: string, label: string, sign: Resource) {
     Column({ space: 2 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        Text(sign).fontSize(20).fontColor(nav.tab === id ? theme.c.accent : theme.c.faint).width(28).textAlign(TextAlign.Center)
+        // a system symbol: characters like ▶ and ⚙ come out as coloured emoji
+        SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : theme.c.faint]).margin({ left: 4, right: 4 })
         if (id === 'settings' && settings.alerts.length > 0) {
           Circle({ width: 7, height: 7 }).fill(theme.c.danger)
         }
@@ -120,8 +121,8 @@ struct Index {
         Row() {
           Column({ space: 6 }) {
             Image($r('app.media.brand_icon')).width(40).height(40).margin({ top: 16, bottom: 10 })
-            this.tab('run', '课程任务', '▶')
-            this.tab('settings', '设置', '⚙')
+            this.tab('run', '课程任务', $r('sys.symbol.house'))
+            this.tab('settings', '设置', $r('sys.symbol.gearshape'))
           }.width(92).height('100%').backgroundColor(theme.c.pane)
 
           this.body()
@@ -130,9 +131,10 @@ struct Index {
         Column() {
           this.body()
           Row() {
-            this.tab('run', '课程任务', '▶')
-            this.tab('settings', '设置', '⚙')
+            this.tab('run', '课程任务', $r('sys.symbol.house'))
+            this.tab('settings', '设置', $r('sys.symbol.gearshape'))
           }.width('100%').backgroundColor(theme.c.surface).border({ width: { top: 1 }, color: theme.c.border })
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         }.width('100%').height('100%')
       }
       if (this.ready && !nav.guide) {

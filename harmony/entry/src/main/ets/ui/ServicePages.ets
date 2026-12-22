@@ -76,7 +76,7 @@ export struct ServicesPage {
         Card({ inner: 6 }) {
           Repeat<Region>(settings.form.regions).each((r: RepeatItem<Region>) => {
             MenuLine({ title: r.item.label, text: this.inUse(r.item), press: () => nav.open('services:' + r.item.id) })
-          }).key((r: Region) => r.id)
+          }).key((r: Region) => JSON.stringify(r))
           if (nav.pickFor === 'primary') {
             MenuLine({
               title: '局域网模型', text: '同一 Wi-Fi 电脑上的 llama.cpp、Ollama、LM Studio', press: () => nav.open('lan')
@@ -109,7 +109,7 @@ export struct ServicesPage {
                   })
                 }
               }.width('100%')
-            }).key((s: Service) => s.endpoint)
+            }).key((s: Service) => s.endpoint + '\n' + s.name)
           }
         }
         if (this.region === 'custom') {
@@ -204,7 +204,7 @@ export struct LanPage {
             MenuLine({ title: m.item, text: s.item.endpoint, press: () => this.use(s.item, m.item) })
           }).key((m: string) => m)
         }
-      }).key((s: LanServer) => s.endpoint)
+      }).key((s: LanServer) => JSON.stringify(s))
     }
   }
 }

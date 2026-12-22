@@ -336,6 +336,7 @@ export struct Modal {
     .padding(20)
     .justifyContent(FlexAlign.Center)
     .backgroundColor('#73000000')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .transition(TransitionEffect.OPACITY.animation(theme.motion(240)))
     .onClick(() => {})
   }

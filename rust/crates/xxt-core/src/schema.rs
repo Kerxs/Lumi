@@ -513,7 +513,6 @@ mod tests {
             "common.password",
             "common.use_cookies",
             "common.course_list",
-            "common.speed",
             "common.jobs",
             "common.notopen_action",
             "common.retry_interval",

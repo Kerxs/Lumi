@@ -178,6 +178,10 @@ struct Controls {
 
 @ComponentV2
 struct TaskPane {
+  private live(r: TaskRow): TaskRow {
+    return run.progress.find((x: TaskRow) => x.name === r.name) ?? r;
+  }
+
   private text(r: TaskRow): string {
     switch (r.state) {
       case 'done':
@@ -210,10 +214,10 @@ struct TaskPane {
                 Row({ space: 8 }) {
                   Text(r.item.name).fontSize(13).fontColor(theme.c.text).layoutWeight(1).maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(this.text(r.item)).fontSize(12).fontColor(theme.c.muted)
+                  Text(this.text(this.live(r.item))).fontSize(12).fontColor(theme.c.muted)
                 }.width('100%')
 
-                Bar({ percent: r.item.percent, color: this.color(r.item) })
+                Bar({ percent: this.live(r.item).percent, color: this.color(this.live(r.item)) })
               }
             }
           }).key((r: TaskRow) => r.name)
@@ -293,6 +297,10 @@ struct Pager {
 
 @ComponentV2
 struct VideoPane {
+  private live(v: VideoItem): VideoItem {
+    return run.videos.find((x: VideoItem) => x.title === v.title) ?? v;
+  }
+
   build() {
     Column({ space: 8 }) {
       Segmented({
@@ -312,7 +320,7 @@ struct VideoPane {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
             Repeat<VideoItem>(run.videos).each((v: RepeatItem<VideoItem>) => {
               Column({ space: 2 }) {
-                VideoTile({ item: v.item })
+                VideoTile({ item: this.live(v.item) })
                 Text(v.item.title).fontSize(11).fontColor(theme.c.faint).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
               }.width('49%').margin({ bottom: 6 })
@@ -323,7 +331,7 @@ struct VideoPane {
         // Repeat with one item: another video gets a player of its own
         Repeat<VideoItem>(run.videos.filter((v: VideoItem) => v.title === run.video)).each((v: RepeatItem<VideoItem>) => {
           Card({ title: v.item.title.length > 0 ? v.item.title : '超星视频', subtitle: '静音预览，不可操作' }) {
-            VideoTile({ item: v.item })
+            VideoTile({ item: this.live(v.item) })
             Row() {
               Text('与任务进度同步，1 倍速播放。').fontSize(12).fontColor(theme.c.faint).layoutWeight(1)
               Pager({
@@ -340,6 +348,10 @@ struct VideoPane {
 
 @ComponentV2
 struct WorkPane {
+  private live(q: Question): Question {
+    return run.shownWork()?.questions.find((x: Question) => x.index === q.index) ?? q;
+  }
+
   private phase(p: string): string {
     switch (p) {
       case 'questions':
@@ -385,7 +397,7 @@ struct WorkPane {
         List({ space: 8 }) {
           Repeat<Question>(run.shownWork()?.questions ?? []).each((q: RepeatItem<Question>) => {
             ListItem() {
-              QuestionCard({ q: q.item, searching: run.shownWork()?.phase === 'questions' })
+              QuestionCard({ q: this.live(q.item), searching: run.shownWork()?.phase === 'questions' })
             }
           }).key((q: Question) => run.work + '/' + q.index)
         }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)

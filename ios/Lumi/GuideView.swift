@@ -5,7 +5,7 @@ struct GuideView: View {
     private enum Page: String { case statement = "欢迎与声明", account = "账号", tiku = "答题来源", ready = "开始使用" }
 
     @State private var at = 0
-    @State private var typed = Typed()
+    @State private var typed = Core.read(Typed.self, Core.call("disclaimerTyped", [""])) ?? Typed()
     @State private var text = ""
     @State private var pages: [Page] = Prefs.shared.statement < GuideVersion.statement
         ? [.statement, .account, .tiku, .ready] : [.account, .tiku, .ready]

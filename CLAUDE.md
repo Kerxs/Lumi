@@ -66,7 +66,7 @@
 
 这些规则都有原因（多数来自真实日志和用户反馈），改之前先读这里和对应模块的测试。
 
-- 视频：倍速已失效，固定 1 倍速（设置里显示“已失效”）。每个视频都看到结尾，平台确认 `isPassed` 才结束。进度上报的 `isdrag` 与超星播放器一致：开头 3、播放中 0、到结尾 4（全程 3 时结尾常不被确认）。到结尾只上报一次 `isdrag=4`；没确认就只读任务点卡片（3 / 6 / 12 秒后各一次），再上报**一次**（距第一次 ≥ 20 秒）并再读一次卡片（`chaoxing.rs` 的 `confirm_end`）。不要改回连发结尾上报：连发是验证码的主要来源；结尾上报遇到验证码不重启章节，记“待确认”。无论怎么结束都输出 `任务完成:` / `任务待确认:` / `任务未完成:` 一行，界面据此结束进度行。
+- 视频：固定 1 倍速，没有倍速设置（对超星已失效，1.2.0 移除；旧配置里的 `speed` 忽略）。每个视频都看到结尾，平台确认 `isPassed` 才结束。进度上报的 `isdrag` 与超星播放器一致：开头 3、播放中 0、到结尾 4（全程 3 时结尾常不被确认）。到结尾只上报一次 `isdrag=4`；没确认就只读任务点卡片（3 / 6 / 12 秒后各一次），再上报**一次**（距第一次 ≥ 20 秒）并再读一次卡片（`chaoxing.rs` 的 `confirm_end`）。不要改回连发结尾上报：连发是验证码的主要来源；结尾上报遇到验证码不重启章节，记“待确认”。无论怎么结束都输出 `任务完成:` / `任务待确认:` / `任务未完成:` 一行，界面据此结束进度行。
 - 视频一次一个：同时播放多个视频会被超星“回溯”（清掉已看进度，上游 #588 / #641）。视频 / 音频 / 直播拿全局 `MEDIA_LOCK`，一章里的非音视频任务排在前面先做；设置 `common.parallel_media`（默认关）打开后恢复并行。
 - 上报容错：进度上报失败时没网就等网络，有网则重试，连续 4 次才失败。网络断开时章节等网络恢复再重试，不占重试次数；读取课程 / 章节列表遇到网络错误也等网络（`net::retry`）。网络恢复后丢弃连接池里的旧连接，但保留没有过期时间的 cookie（登录会话）。
 - 章节重试（`scheduler.rs`）：一个章节失败 5 次后重新登录（一分钟内只登录一次）、重新读取章节列表，再试 5 次；仍失败就停止整次运行并说明原因（退出码 1）。最近 5 次失败特征完全相同、且都是带原因的章节检测失败时（`same_work_failure`），这一章交给用户手动完成、运行继续（不要再重新登录反复重试）。
@@ -124,7 +124,7 @@
 - Rust 把鸿蒙算作 `target_os = "linux"`（`target_env = "ohos"`）：写 Linux 分支时想一下鸿蒙，不该进的用 `not(target_env = "ohos")` 排除。`hotpatch::platform()` 是 `harmony` / `ios` / `macos-aarch64` / `macos-x86_64`。
 - **macOS**：`xxt-desktop` 本身。`macsys.rs`（防睡眠、打开链接、剪贴板、通知）、`unixsock.rs`（单实例套接字，与 Linux 共用）、`tray.rs`（菜单栏）、`preview.rs`（wry 子视图）。数据在 `~/Library/Application Support/Lumi`；账号密钥用 `data.key`，不用钥匙串（临时签名的程序每次更新都会反复弹授权）。`build_macos.sh` 打 dmg，应用内更新是下载校验后打开 dmg、由用户拖入替换。屏幕读题的入口隐藏。
 - **iOS**（`ios/`，见其 README）：SwiftUI。数据密钥在钥匙串；运行时屏幕常亮；`Background.swift` 在 iOS 26 起申请 `BGContinuedProcessingTask`；没有许可就在进后台时 `suspend`、回来时 `networkChanged` + 解除。`build_ios.sh` 生成未签名 ipa，`--test` 跑模拟器界面测试。
-- **鸿蒙**（`harmony/`，见其 README）：ArkUI 状态管理 V2，手机、平板、电脑一个包，840 vp 起两栏。长时任务手机用 `dataTransfer`（10 分钟内必须更新进度）、电脑用 `taskKeeping`。`build_harmony.ps1` 生成未签名 hap。DevEco 自动签名会改 `build-profile.json5`，**不要提交**。
+- **鸿蒙**（`harmony/`，见其 README）：ArkUI 状态管理 V2，手机、平板、电脑一个包，840 vp 起两栏。长时任务手机用 `dataTransfer`（10 分钟内必须更新进度）、电脑用 `taskKeeping`。`build_harmony.ps1` 生成未签名 hap。hvigor 不接受中文路径（会看穿文件夹联接），这时脚本把工程复制到 `-WorkDir`（或 `LUMI_HARMONY_WORK`，默认临时文件夹）再构建。`Repeat` 列表里键没变的行不会换成新数据：会就地变化的行要按键从状态里取（`live`），或把显示的内容都放进键里。图标用 `SymbolGlyph`，不要用 ▶ ⚙ 这类字符（会显示成彩色表情）。实测用 DevEco 的模拟器（`tools\emulator\Emulator.exe`，HarmonyOS 6.1.1 的手机 `LumiPhone` 和电脑 `LumiPC`，在 `D:\DevTools\harmony-emulator`）：`LUMI_HARMONY_DEBUG_CORE=1` 加 `-Emulator` 构建，`hdc install` 可以直接装未签名包，`hdc file send -b <包名>` 往应用的 `files/data` 放 `debug-fakeclass.flag` 就能跑假上课。DevEco 自动签名会改 `build-profile.json5`，**不要提交**。
 - iOS 和鸿蒙的任务在应用进程里：停止是协作式的（`xxt_core::stop`），同时只有一次运行；没有“20 分钟无输出自动重启”。不许用静音音频等办法骗取后台时间。
 - 版本号还写在 `ios/Lumi.xcodeproj/project.pbxproj`（`LUMI_VERSION`、`MARKETING_VERSION`）和 `harmony/AppScope/app.json5`（`versionCode` 规则与安卓相同），构建脚本会核对。图标用 `assets/render_mobile_icon.py` 生成。
 - 改了安卓的界面文字或流程，同步改这两个应用。

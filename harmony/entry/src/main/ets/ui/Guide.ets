@@ -17,7 +17,7 @@ const TITLES: Record<string, string> = {
 @ComponentV2
 export struct Guide {
   @Local at: number = 0;
-  @Local typed: Typed = { done: 0, total: 1, ok: false };
+  @Local typed: Typed = JSON.parse(core.call('disclaimerTyped', [''])) as Typed;
   private pages: string[] = prefs.statement < STATEMENT ? ['statement', 'account', 'tiku', 'ready'] : ['account', 'tiku', 'ready'];
   private statement: string = core.call('disclaimer');
 

@@ -16,10 +16,14 @@ export function fieldKey(f: Field): string {
 export struct Fields {
   @Param fields: Field[] = [];
 
+  private live(f: Field): Field {
+    return this.fields.find((x: Field) => fieldKey(x) === fieldKey(f)) ?? f;
+  }
+
   build() {
     Column({ space: 12 }) {
       Repeat<Field>(this.fields.filter((f: Field) => f.more !== true || settings.moreOpen)).each((f: RepeatItem<Field>) => {
-        FieldView({ f: f.item })
+        FieldView({ f: this.live(f.item) })
       }).key((f: Field) => fieldKey(f))
     }.width('100%')
   }
@@ -200,6 +204,10 @@ struct Providers {
     return (this.f.modes ?? []).find((m: Option) => m.value === this.f.mode)?.hint ?? '';
   }
 
+  private order(c: Option): number {
+    return (this.f.choices ?? []).find((x: Option) => x.value === c.value)?.order ?? 0;
+  }
+
   private ticked(): number {
     return (this.f.choices ?? []).filter((c: Option) => (c.order ?? 0) > 0).length;
   }
@@ -215,12 +223,12 @@ struct Providers {
       Repeat<Option>(this.f.choices ?? []).each((o: RepeatItem<Option>) => {
         Row({ space: 8 }) {
           Checkbox()
-            .select((o.item.order ?? 0) > 0)
+            .select(this.order(o.item) > 0)
             .selectedColor(theme.c.accent)
             .focusable(false)
             .hitTestBehavior(HitTestMode.None)
           Column({ space: 1 }) {
-            Text(o.item.label + ((o.item.order ?? 0) > 0 && this.ticked() > 1 ? '（第 ' + o.item.order + ' 个查询）' : ''))
+            Text(o.item.label + (this.order(o.item) > 0 && this.ticked() > 1 ? '（第 ' + this.order(o.item) + ' 个查询）' : ''))
               .fontSize(14).fontColor(theme.c.text)
             Hint({ text: o.item.hint ?? '' })
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -265,7 +273,7 @@ struct ServiceRow {
         nav.open('services');
       })
       if ((settings.form.service.console ?? '').length > 0) {
-        Text('获取 API Key ↗').fontSize(13).fontColor(theme.c.accent).padding({ top: 4, bottom: 4 })
+        Text('获取 API Key ›').fontSize(13).fontColor(theme.c.accent).padding({ top: 4, bottom: 4 })
           .onClick(() => {
             core.open(settings.form.service.console ?? '');
           })
@@ -438,7 +446,7 @@ struct Backups {
         .width('100%')
         .padding({ left: 12, right: 4, top: 10, bottom: 2 })
         .border({ width: 1, color: b.item.problem.length > 0 ? theme.c.warning : theme.c.border, radius: RADIUS })
-      }).key((b: Backup) => b.endpoint + '/' + b.model)
+      }).key((b: Backup) => [b.endpoint, b.model, b.name, b.problem].join('\n'))
       if (settings.form.backups.length === 0) {
         Hint({ text: '还没有备用服务商：上面的服务商出错时，AI 答不了的题会随机作答或留空。', color: theme.c.faint })
       }
@@ -453,7 +461,7 @@ struct MoreRow {
 
   build() {
     Row({ space: 8 }) {
-      Text(settings.moreOpen ? '⌃' : '⌄').fontSize(16).fontColor(theme.c.muted)
+      SymbolGlyph(settings.moreOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16).fontColor([theme.c.muted])
       Column({ space: 2 }) {
         Text(this.label).fontSize(14).fontColor(theme.c.text)
         if (!settings.moreOpen) {
