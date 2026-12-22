@@ -3,6 +3,7 @@
 #   sh build_ios.sh path/to/common_old.onnx          dist/Lumi-iOS-<version>-unsigned.ipa
 #   sh build_ios.sh path/to/common_old.onnx --core   only the core: then use Xcode (ios/README.md)
 #   sh build_ios.sh path/to/common_old.onnx --test   UI tests in a simulator, against the mock server
+#   sh build_ios.sh path/to/common_old.onnx --promo  a video of the made-up run in a simulator (promo videos)
 # The package is not signed: the user signs it with their own Apple ID.
 set -eu
 
@@ -18,9 +19,10 @@ MODE="${2:-}"
 
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$RUST=xxtplus"
+FEATURES=
 core() { # <Rust target> <folder>
     rustup target add "$1"
-    cargo build --release --manifest-path "$RUST/Cargo.toml" -p xxt-ffi --target "$1"
+    cargo build --release --manifest-path "$RUST/Cargo.toml" -p xxt-ffi --target "$1" ${FEATURES:+--features "$FEATURES"}
     mkdir -p "$IOS/core/$2"
     cp "$RUST/target/$1/release/liblumi_core.a" "$IOS/core/$2/"
 }
@@ -50,6 +52,36 @@ if [ "$MODE" = "--test" ]; then
         -resultBundlePath "$W/result.xcresult" ARCHS=arm64
     exec 3>&-
     exit 0
+fi
+
+if [ "$MODE" = "--promo" ]; then
+    # simulator only: this core never goes into a package
+    FEATURES=promo CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true
+    export CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS
+    core aarch64-apple-ios-sim iphonesimulator
+    W="$IOS/build/promo"
+    rm -rf "$W"
+    mkdir -p "$W"
+    DEVICE="${LUMI_SIMULATOR:-$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*[^( ]\) (.*/\1/p' | tail -n 1)}"
+    echo "simulator: $DEVICE"
+    xcrun simctl boot "$DEVICE" || true
+    xcrun simctl bootstatus "$DEVICE"
+    xcrun simctl status_bar "$DEVICE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    run() { # <xcodebuild action>
+        TEST_RUNNER_LUMI_PROMO=1 xcodebuild "$1" -project "$IOS/Lumi.xcodeproj" -scheme Lumi \
+            -destination "platform=iOS Simulator,name=$DEVICE" -derivedDataPath "$IOS/build/derived" \
+            -parallel-testing-enabled NO -only-testing:LumiUITests/LumiUITests/testPromoRun ARCHS=arm64
+    }
+    run build-for-testing
+    xcrun simctl io "$DEVICE" recordVideo --codec h264 --force "$W/ios.mov" &
+    REC=$!
+    sleep 3
+    OK=0
+    run test-without-building || OK=1
+    kill -INT "$REC"
+    wait "$REC" || true
+    ls -l "$W"
+    exit "$OK"
 fi
 
 core aarch64-apple-ios iphoneos

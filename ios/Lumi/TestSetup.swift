@@ -15,6 +15,7 @@ enum TestSetup {
             "common.use_cookies": "true", "common.telemetry": "false", "common.hot_update": "false",
             "common.auto_homework": "false", "common.watch_activities": "false",
         ])
+        if env["LUMI_PROMO"] == "1" { Settings.shared.set(["common.username": "13800000000"]) }
         Settings.shared.save()
         try? Data("_uid=42;fid=1024;UID=42".utf8).write(to: Core.paths.cookies)
     }

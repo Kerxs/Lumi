@@ -2583,8 +2583,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-winit"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d170c0918bd38f3afd3dcced2056f8741b8652867ab2554d58a47ad870eab09"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2752,8 +2750,6 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-femtovg"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f4efddbd0a02cc8f0ea1b9bb308e3ec7fe2feefdcf1bc43fb17d450e8285573"
 dependencies = [
  "const-field-offset",
  "femtovg",
@@ -7810,12 +7806,7 @@ dependencies = [
 name = "xxt-setup"
 version = "1.2.0-Beta4"
 dependencies = [
- "i-slint-backend-testing",
  "liblzma",
- "png",
- "serde_json",
- "slint",
- "slint-build",
  "windows-sys 0.60.2",
  "winresource",
  "xxt-winsetup",

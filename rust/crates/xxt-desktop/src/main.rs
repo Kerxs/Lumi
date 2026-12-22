@@ -1,6 +1,7 @@
 //! Lumi 课光 desktop app (Slint). `--uninstall` (or the name 卸载Lumi.exe) is the
 //! uninstaller; the 卸载Lumi.exe in the install folder is xxt-uninstall, which starts this exe with
-//! `--uninstall`. `--worker` / `--list-courses` / `--selftest` make it the task
+//! `--uninstall`; `--setup` is the setup program (setup.rs, started by Lumi-Setup-*.exe).
+//! `--worker` / `--list-courses` / `--selftest` make it the task
 //! process (xxt_worker). On Linux the program is `lumi` (installed by install.sh), `--cli` runs
 //! it without a window.
 
@@ -24,6 +25,8 @@ mod screenread;
 mod screenread_linux;
 #[cfg(windows)]
 mod screenread_win;
+#[cfg(windows)]
+mod setup;
 mod tray;
 mod uiscript;
 #[cfg(windows)]
@@ -298,6 +301,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(code) = xxt_worker::dispatch(&args) {
         std::process::exit(code);
+    }
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "--setup") {
+        std::process::exit(setup::entry(&args));
     }
     let exe_name = std::env::current_exe()
         .ok()

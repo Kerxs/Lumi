@@ -45,7 +45,7 @@ ORG = "XxtplusPromo"
 APP_NAME = "Lumi"
 TEST_KEY = "LumiPromo"
 INSTALL_DIR = Path("D:/Programs") / APP_NAME          # LOCALAPPDATA=D:\ while recording the installer
-ONBOARDING_VERSION = 5                                 # xxt-desktop/src/app.rs
+ONBOARDING_VERSION = 7                                 # xxt-desktop/src/app.rs
 DISCLAIMER_VERSION = 1
 NO_WINDOW = 0x08000000
 
@@ -56,8 +56,8 @@ def ffmpeg() -> str:
 
 
 def build() -> None:
-    subprocess.run(["cargo", "build", "--profile", "promo", "-p", "xxt-desktop", "-p", "xxt-setup",
-                    "--features", "xxt-desktop/promo xxt-setup/promo"], cwd=RUST, check=True)
+    subprocess.run(["cargo", "build", "--profile", "promo", "-p", "xxt-desktop",
+                    "--features", "xxt-desktop/promo"], cwd=RUST, check=True)
 
 
 # ---------- the made-up lectures (video preview) ----------
@@ -452,7 +452,7 @@ def setup() -> None:
     box = Sandbox("light")
     env = dict(box.env, LOCALAPPDATA="D:\\")
     payload = next((ROOT / "dist").glob("Lumi-Setup-*.exe"))
-    app = App(BIN / "xxt-setup.exe", env, ["--payload", str(payload)])
+    app = App(BIN / "xxt-desktop.exe", env, ["--setup", "--payload", str(payload)])
     try:
         time.sleep(1.5)
         app.glide((app.size[0] * 0.6, app.size[1] * 0.8), 0.01)

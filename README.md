@@ -1,25 +1,26 @@
 <p align="center">
-  <img src="assets/lumi.png" width="112" alt="Lumi 课光 图标">
+  <img src="assets/lumi-animated.svg" width="128" alt="Lumi 课光 图标">
 </p>
 
 <h1 align="center">Lumi 课光</h1>
 
 <p align="center">
   <b>网课，交给它。</b><br>
-  自动化客户端，Windows、Linux 和 Android（macOS、iOS、鸿蒙测试中）：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
+  自动化客户端，支持 Windows、Linux、Android，以及 macOS、iOS、鸿蒙（测试版）：视频、章节检测、课件、直播、作业，自动完成。开源、免费、无广告。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kerxs/Lumi/releases/latest"><img src="https://img.shields.io/github/v/release/Kerxs/Lumi?label=release&color=f97316" alt="最新版本"></a>
-  <a href="https://github.com/Kerxs/Lumi/releases"><img src="https://img.shields.io/github/downloads/Kerxs/Lumi/total?label=downloads&color=22c55e&logo=github" alt="下载量"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-f97316" alt="GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%20%C2%B7%20Android%207%2B-2563eb" alt="Windows · Linux · Android">
+  <a href="https://github.com/Kerxs/Lumi/releases/latest"><img src="https://img.shields.io/github/v/release/Kerxs/Lumi?label=release&color=111111" alt="最新版本"></a>
+  <a href="https://github.com/Kerxs/Lumi/releases"><img src="https://img.shields.io/github/downloads/Kerxs/Lumi/total?label=downloads&color=111111&logo=github" alt="下载量"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-111111" alt="GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20macOS%20%C2%B7%20iOS%20%C2%B7%20HarmonyOS-111111" alt="Windows · Linux · Android · macOS · iOS · HarmonyOS">
 </p>
 
 <p align="center">
   <a href="https://github.com/Kerxs/Lumi/releases/latest"><b>下载</b></a> ·
   <a href="https://kerxs.github.io/Lumi/">网站</a> ·
   <a href="https://kerxs.github.io/Lumi/media/intro.mp4">介绍视频</a> ·
+  <a href="https://kerxs.github.io/Lumi/media/platforms.mp4">全平台视频</a> ·
   <a href="https://kerxs.github.io/Lumi/media/tutorial.mp4">电脑教程</a> ·
   <a href="https://kerxs.github.io/Lumi/media/tutorial-phone.mp4">手机教程</a> ·
   <a href="https://github.com/Kerxs/Lumi/releases">更新说明</a> ·
@@ -35,8 +36,8 @@
 <table>
   <tr>
     <td width="33%" valign="top"><b>选好课程，点开始</b><br>视频看到最后一秒，章节检测、课件、直播和作业自动完成；需要你自己做的会单独提醒。</td>
-    <td width="33%" valign="top"><b>电脑和手机</b><br>Windows 和 Android 用同一套任务核心，验证码用同一个模型识别；手机也能用局域网里的模型。</td>
-    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序 12.5 MB，Linux 压缩包 13.2 MB，手机 APK 14.3 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
+    <td width="33%" valign="top"><b>全平台</b><br>电脑、手机、平板用同一套任务核心，验证码用同一个模型识别。macOS、iOS 和鸿蒙是测试版。</td>
+    <td width="33%" valign="top"><b>小巧、开源</b><br>安装程序约 12 MB，手机 APK 约 14 MB。开源、免费、无广告，账号只保存在你的设备上。</td>
   </tr>
 </table>
 

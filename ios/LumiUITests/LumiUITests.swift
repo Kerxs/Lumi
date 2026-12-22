@@ -7,6 +7,7 @@ final class LumiUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["LUMI_TEST_ORIGIN"] = ProcessInfo.processInfo.environment["LUMI_TEST_ORIGIN"] ?? "http://127.0.0.1:9"
         app.launchEnvironment["XXTPLUS_TELEMETRY_URL"] = "off"
+        app.launchEnvironment["LUMI_PROMO"] = ProcessInfo.processInfo.environment["LUMI_PROMO"]
         // the launch arguments are read before the saved preferences
         app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide ? "0" : "1", "-autoUpdate", "NO"]
         app.launch()
@@ -53,6 +54,24 @@ final class LumiUITests: XCTestCase {
         app.buttons["日志"].tap()
         picture("log")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '共 100%'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// Not a test: what build_ios.sh --promo films (a core built with the feature `promo`).
+    func testPromoRun() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMI_PROMO"] == "1", "only for build_ios.sh --promo")
+        let app = app(guide: false)
+        let start = app.buttons["开始运行"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        sleep(2)
+        start.tap()
+        sleep(6)
+        let answers = app.buttons["答题"].firstMatch
+        if answers.exists { answers.tap() }
+        sleep(12)
+        app.buttons["日志"].firstMatch.tap()
+        sleep(4)
+        app.buttons["任务"].firstMatch.tap()
+        sleep(4)
     }
 
     func testEverySettingsPageOpens() {

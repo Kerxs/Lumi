@@ -35,6 +35,7 @@ def main():
     page = open(PAGE, "rb").read()
     answers = dict(list(ANSWERS.items())[:2]) if args.partial else ANSWERS
     submitted, asked = [], []
+    opened = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -49,6 +50,8 @@ def main():
 
         def do_GET(self):
             self.send(page, "text/html; charset=utf-8")
+            if self.path.startswith("/exam.html"):
+                opened.set()
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
@@ -111,6 +114,9 @@ provider =
             browser = next(b for b in ("google-chrome", "chromium", "chromium-browser") if shutil.which(b))  # Linux: PATH only
             flags += ["--force-renderer-accessibility", "--no-sandbox", "--password-store=basic"]
         procs.append(subprocess.Popen([browser] + flags, env=dict(os.environ)))
+        # a browser's first start on a CI machine can take longer than the 10 s the page needs to show
+        if not opened.wait(90):
+            return fail("the browser did not open the page")
         time.sleep(10)
         front = hotkey(title)
         deadline = time.time() + 90

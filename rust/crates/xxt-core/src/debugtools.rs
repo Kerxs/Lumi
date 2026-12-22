@@ -16,9 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const OFFLINE: &str = "debug-offline.flag";
 pub const FAKE_CLASS: &str = "debug-fakeclass.flag";
 
-/// The debug tools exist (debug builds).
+/// The debug tools exist (debug builds; not the recordings' `promo` build, whose pictures show
+/// what users have).
 pub const fn available() -> bool {
-    cfg!(debug_assertions)
+    cfg!(debug_assertions) && !cfg!(feature = "promo")
 }
 
 pub fn is_on(data_dir: &Path, flag: &str) -> bool {

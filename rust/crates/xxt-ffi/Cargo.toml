@@ -10,6 +10,10 @@ description = "liblumi_core: the task core for the iOS and HarmonyOS apps, calle
 name = "lumi_core"
 crate-type = ["staticlib", "rlib"]
 
+[features]
+# promo videos: a made-up run (xxt-core/src/promo.rs); never in a release
+promo = ["xxt-android/promo"]
+
 [dependencies]
 # bridge.rs: what a phone app asks of the core (its JNI exports are built for Android only)
 xxt-android = { path = "../xxt-android" }

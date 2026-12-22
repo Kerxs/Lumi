@@ -23,6 +23,7 @@
 use i_slint_backend_testing::ElementQuery;
 use serde_json::{json, Value};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
+#[cfg(windows)]
 use slint::winit_030::{winit, WinitWindowAccessor};
 use slint::{ComponentHandle, LogicalPosition};
 use std::cell::RefCell;
@@ -435,15 +436,19 @@ fn rec_stop(w: &slint::Window, h: &Hooks) -> Result<String, String> {
     Ok(format!("{} frames", meta["frames"].as_array().map_or(0, Vec::len)))
 }
 
-/// The window as RGBA: Slint's own rendering with the WebView2 children painted on top.
+/// The window as RGBA: Slint's own rendering with the WebView2 children painted on top (Windows;
+/// promo/ci_footage.py on Linux and macOS shows the answers, which need no web view).
 fn grab(win: &slint::Window) -> Option<(u32, u32, Vec<u8>)> {
     let buf = win.take_snapshot().ok()?;
     let (w, h) = (buf.width(), buf.height());
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut px = buf.as_bytes().to_vec();
+    #[cfg(windows)]
     paint_children(hwnd_of(win), w, h, &mut px);
     Some((w, h, px))
 }
 
+#[cfg(windows)]
 fn paint_children(parent: isize, w: u32, h: u32, px: &mut [u8]) {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -517,6 +522,7 @@ fn save_png(path: &PathBuf, w: u32, h: u32, px: &[u8]) -> Result<(), String> {
     wr.write_image_data(px).map_err(|e| e.to_string())
 }
 
+#[cfg(windows)]
 fn hwnd_of(w: &slint::Window) -> isize {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     w.with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {

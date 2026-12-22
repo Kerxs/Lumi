@@ -63,6 +63,11 @@ try {
         ) -join [char]0x1f
         $cargo = @('build', '-p', 'xxt-ffi', '--release', '--target', $t.rust, '--manifest-path', "$rust/Cargo.toml")
         if ($env:LUMI_HARMONY_DEBUG_CORE -eq '1') { $env:CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS = 'true' }
+        # promo videos only: the made-up run instead of a real one (never for a package anyone installs)
+        if ($env:LUMI_HARMONY_PROMO -eq '1') {
+            if (-not $Emulator) { throw 'LUMI_HARMONY_PROMO is for the emulator build only' }
+            $cargo += '--features', 'promo'
+        }
         Invoke-Tool 'cargo' { cargo @cargo }
         $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $rust 'target' }
         $to = New-Item -ItemType Directory -Force (Join-Path $app "entry/rust/$($t.abi)")

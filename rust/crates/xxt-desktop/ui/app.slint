@@ -6,13 +6,14 @@ import { Glyph, Label, Muted } from "widgets.slint";
 import { Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider, ScreenItem } from "ctl.slint";
 import { ScreenPage } from "screenread.slint";
 import { DashboardPage } from "dashboard.slint";
+import { SetupWindow } from "setup.slint";
 import { UninstallWindow } from "uninstall.slint";
 import { SettingsPage } from "settings.slint";
 import { Onboarding } from "onboarding.slint";
 import { Splash } from "splash.slint";
 import { CourseDialog, PromptDialog, ManualDialog, CloseDialog, UpdateDialog, HotfixDialog, ConfirmDialog, FeedbackDialog, ProviderPicker, BackupEditor } from "dialogs.slint";
 
-export { UninstallWindow }
+export { SetupWindow, UninstallWindow }
 export { ScreenPanel } from "screenread.slint";
 export { Theme, Icons, Ctl, ScreenItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
 
@@ -160,13 +161,13 @@ export component AppWindow inherits Window {
                         source: @image-url("assets/icon256.png");
                         width: 24px;
                         height: 24px;
-                        visible: !Ctl.hotfix-badge;
                     }
-                    // a hot fix downloading: the same tile, its star turning into a ring that fills
+                    // a hot fix downloading: the ring of light turns into a ring that fills
                     if Ctl.hotfix-badge: Rectangle {
+                        opacity: Ctl.hotfix-morph;
                         transform-origin: { x: self.width / 2, y: self.height / 2 };
                         transform-scale: Ctl.hotfix-scale;
-                        background: #111111;
+                        background: #0c0d1c;
                         border-radius: 5.25px;
                         Path {
                             width: 24px;
@@ -174,9 +175,8 @@ export component AppWindow inherits Window {
                             viewbox-width: 128;
                             viewbox-height: 128;
                             commands: Ctl.hotfix-shape;
-                            fill: Colors.rgba(255, 255, 255, 1 - Ctl.hotfix-morph);
                             stroke: #4a4a4a;
-                            stroke-width: 10px * Ctl.hotfix-morph * 24 / 128;
+                            stroke-width: 10px * 24 / 128;
                         }
                         Path {
                             width: 24px;

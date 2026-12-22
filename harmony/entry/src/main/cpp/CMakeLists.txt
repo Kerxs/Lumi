@@ -9,6 +9,7 @@ set_target_properties(lumi_core PROPERTIES IMPORTED_LOCATION ${CORE})
 
 add_library(lumi SHARED napi_init.cpp)
 target_include_directories(lumi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../rust/crates/xxt-ffi/include)
-target_link_options(lumi PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+# icf: identical functions once
+target_link_options(lumi PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--icf=all)
 # time_service_ndk: the core asks for the time zone (iana-time-zone)
 target_link_libraries(lumi PRIVATE lumi_core libace_napi.z.so time_service_ndk unwind)

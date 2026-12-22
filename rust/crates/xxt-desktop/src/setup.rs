@@ -1,20 +1,18 @@
-//! Lumi 课光 setup program. The files to install are appended to the end of
-//! this exe (xxt_winsetup::payload); for development pass `--payload <release folder>`.
+//! The setup program: `Lumi.exe --setup --payload <Lumi-Setup-*.exe>`, started by that file's small
+//! launcher (xxt-setup-stub), which unpacks Lumi.exe for it. Part of the app like the uninstaller,
+//! so the download holds the program once. For development `--payload` can be a release folder.
 //!
 //! `--silent [--dir PATH] [--no-shortcuts] [--no-deps]` installs without UI (exit code 0 on
 //! success); `--extract PATH` only unpacks the program's files (no registry entry, no shortcuts,
 //! no check for a running copy) — to verify a built setup program.
 //! Log: %TEMP%\xxtplus-setup.log.
 
-#![windows_subsystem = "windows"]
-
+use crate::{SetupWindow, Theme};
 use slint::{ComponentHandle, SharedString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use xxt_winsetup as ws;
-
-slint::include_modules!();
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -179,16 +177,6 @@ fn extract_only(args: &[String]) -> i32 {
     }
 }
 
-fn system_dark() -> bool {
-    ws::reg::get_str(
-        ws::reg::Root::User,
-        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme",
-    )
-    .is_some_and(|v| v.trim() == "0")
-}
-
-#[cfg(windows)]
 fn hwnd_of(w: &SetupWindow) -> isize {
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::WinitWindowAccessor;
@@ -200,17 +188,7 @@ fn hwnd_of(w: &SetupWindow) -> isize {
         .unwrap_or(0)
 }
 
-#[cfg(windows)]
-fn round_corners(hwnd: isize) {
-    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-    let pref: u32 = 2; // DWMWCP_ROUND
-    unsafe {
-        DwmSetWindowAttribute(hwnd as _, 33, &pref as *const u32 as _, 4);
-    }
-}
-
 /// The folder picker (SHBrowseForFolder, new style).
-#[cfg(windows)]
 fn pick_folder(owner: isize) -> Option<String> {
     use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::UI::Shell::*;
@@ -234,7 +212,6 @@ fn pick_folder(owner: isize) -> Option<String> {
 
 /// Open a web page in the default browser.
 fn open(target: &str) {
-    #[cfg(windows)]
     unsafe {
         let w: Vec<u16> = target.encode_utf16().chain([0]).collect();
         let verb: Vec<u16> = "open".encode_utf16().chain([0]).collect();
@@ -249,22 +226,17 @@ fn open(target: &str) {
     }
 }
 
-#[cfg(feature = "promo")]
-#[path = "../../xxt-desktop/src/promo.rs"]
-mod promo;
-
-fn main() {
+pub fn entry(args: &[String]) -> i32 {
     let log_path = std::env::temp_dir().join("xxtplus-setup.log");
     *LOG.lock().unwrap() = std::fs::File::create(&log_path).ok();
     log(&format!("{} 安装程序 {VERSION}", ws::DISPLAY_NAME));
-    let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--extract") {
-        std::process::exit(extract_only(&args));
+        return extract_only(args);
     }
     if args.iter().any(|a| a == "--silent") {
-        std::process::exit(silent(&args));
+        return silent(args);
     }
-    std::process::exit(gui(&args));
+    gui(args)
 }
 
 fn gui(args: &[String]) -> i32 {
@@ -279,7 +251,7 @@ fn gui(args: &[String]) -> i32 {
             return 1;
         }
     };
-    w.global::<Theme>().set_dark(system_dark());
+    w.global::<Theme>().set_dark(crate::prefs::system_dark());
     let dir = default_target(installed.as_ref()).display().to_string();
     w.set_version(VERSION.replacen('-', " ", 1).into()); // 1.1.0-Beta1 -> 1.1.0 Beta1
     w.set_installed_version(installed.map(|i| i.version).or_else(old_version).unwrap_or_default().into());
@@ -295,18 +267,15 @@ fn gui(args: &[String]) -> i32 {
         w.set_target_dir(t.clone());
         w.set_free_text(ws::free_space_text(Path::new(t.as_str())).into());
     });
-    #[cfg(windows)]
-    {
-        let ww = w.as_weak();
-        w.on_browse(move || {
-            let w = ww.unwrap();
-            if let Some(p) = pick_folder(hwnd_of(&w)) {
-                let d = ws::normalize_dir(&p);
-                w.set_free_text(ws::free_space_text(Path::new(&d)).into());
-                w.set_target_dir(d.into());
-            }
-        });
-    }
+    let ww = w.as_weak();
+    w.on_browse(move || {
+        let w = ww.unwrap();
+        if let Some(p) = pick_folder(hwnd_of(&w)) {
+            let d = ws::normalize_dir(&p);
+            w.set_free_text(ws::free_space_text(Path::new(&d)).into());
+            w.set_target_dir(d.into());
+        }
+    });
     let ww = w.as_weak();
     w.on_minimize(move || {
         use slint::winit_030::WinitWindowAccessor;
@@ -411,14 +380,13 @@ fn gui(args: &[String]) -> i32 {
         w.window().set_position(slint::PhysicalPosition::new(x, y));
     }
     let _ = w.show();
-    #[cfg(windows)]
-    round_corners(hwnd_of(&w));
+    crate::winsys::round_corners(hwnd_of(&w), true);
     #[cfg(feature = "promo")]
     {
         let (a, b) = (w.as_weak(), w.as_weak());
-        promo::start(
+        crate::promo::start(
             &w,
-            promo::Hooks {
+            crate::promo::Hooks {
                 ui: Box::new(move |step: &str| {
                     if let (Some(w), Some(v)) = (a.upgrade(), step.strip_prefix("theme=")) {
                         w.global::<Theme>().set_dark(v == "dark");

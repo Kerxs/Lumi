@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/xxt-core", "crates/xxt-onnx", "crates/xxt-worker", "crates/xxt-desktop", "crates/xxt-preview", "crates/xxt-winsetup", "crates/xxt-setup", "crates/xxt-uninstall", "crates/xxt-android", "crates/xxt-ffi", "crates/xxt-release"]
-exclude = ["patches/parley_engine"]
+exclude = ["patches/parley_engine", "patches/i-slint-backend-winit", "patches/i-slint-renderer-femtovg"]
 
 [workspace.package]
 version = "1.2.0-Beta4"
@@ -72,3 +72,7 @@ type_complexity = "allow"
 # the only change from crates.io 0.12.0 is in src/analysis.rs, see patches/README.md.
 [patch.crates-io]
 parley_engine = { path = "patches/parley_engine" }
+# Slint's window backend and renderer without the SVG decoder (the app only has PNG images); the only
+# change from crates.io 1.19.1 is that feature in their Cargo.toml.
+i-slint-backend-winit = { path = "patches/i-slint-backend-winit" }
+i-slint-renderer-femtovg = { path = "patches/i-slint-renderer-femtovg" }

@@ -1,5 +1,6 @@
 package io.github.kerxs.xxtplus
 
+import android.app.Activity
 import android.content.Context
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -13,15 +14,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 /** Same tokens as the desktop theme.slint (light / dark). */
 @Immutable
@@ -121,6 +125,16 @@ fun AppTheme(content: @Composable () -> Unit) {
         "light" -> false
         "dark" -> true
         else -> isSystemInDarkTheme()
+    }
+    // enableEdgeToEdge only follows the system: with the theme fixed here, the time and the battery
+    // were dark on dark (or light on light).
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
     val c = if (dark) DarkColors else LightColors
     val base = if (dark) darkColorScheme() else lightColorScheme()

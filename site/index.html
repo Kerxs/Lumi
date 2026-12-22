@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumi 课光</title>
-  <meta name="description" content="自动化客户端：视频、章节检测、课件、直播和作业自动完成。Windows、Linux 和 Android，开源免费。">
+  <meta name="description" content="自动化客户端：视频、章节检测、课件、直播和作业自动完成。Windows、Linux、Android，以及 macOS、iOS、鸿蒙测试版，开源免费。">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
@@ -22,7 +22,7 @@
         <a href="#features">功能</a>
         <a href="#ai">AI 答题</a>
         <a href="#screen">屏幕读题</a>
-        <a href="#android">Android</a>
+        <a href="#platforms">全平台</a>
         <a href="#new">特点</a>
         <a href="#video">视频</a>
         <a href="#tutorial">教程</a>
@@ -37,6 +37,10 @@
 
   <main id="top">
     <section class="hero wrap">
+      <picture class="hero-icon">
+        <source srcset="media/icon.png" media="(prefers-reduced-motion: reduce)">
+        <img src="media/lumi-intro.svg" alt="" width="96" height="96">
+      </picture>
       <a class="release" href="https://github.com/Kerxs/Lumi/releases/latest">
         <span data-tag>最新版本</span><span class="dot" aria-hidden="true"></span><span>查看更新说明</span><span aria-hidden="true">→</span>
       </a>
@@ -46,7 +50,7 @@
         <a class="btn" data-asset="setup" href="https://github.com/Kerxs/Lumi/releases/latest">下载 Windows 版</a>
         <a class="btn ghost" data-asset="apk" href="https://github.com/Kerxs/Lumi/releases/latest">下载 Android 版</a>
         <a class="textlink" href="#video">观看介绍视频 →</a>
-        <a class="textlink" href="#tutorial">视频教程 →</a>
+        <a class="textlink" href="#platforms">全部平台 →</a>
       </div>
       <p class="fine">Windows 10 / 11 · Linux x86_64 · Android 7.0 及以上 · macOS、iOS、鸿蒙测试中 · GPL-3.0</p>
     </section>
@@ -118,12 +122,33 @@
       </div>
     </section>
 
+    <section class="block wrap" id="platforms">
+      <div class="head2 reveal">
+        <h2>电脑、手机、平板</h2>
+        <p>每个系统上都是同一套任务核心，设置和界面也一致。iPhone、鸿蒙和安卓各自用系统原生的界面写成。</p>
+      </div>
+      <div class="video reveal">
+        <video class="v-any" controls playsinline preload="none" poster="media/poster-platforms.jpg" aria-label="Lumi 课光 在各个平台上运行">
+          <source src="media/platforms.mp4" type="video/mp4">
+        </video>
+      </div>
+      <ul class="plats reveal">
+        <li><b>Windows</b><em>正式版</em><span>Windows 10 / 11</span></li>
+        <li><b>Linux</b><em>正式版</em><span>x86_64，有命令行版</span></li>
+        <li><b>Android</b><em>正式版</em><span>7.0 及以上</span></li>
+        <li><b>macOS</b><em class="beta">测试版</em><span>11 及以上，Apple 芯片和 Intel</span></li>
+        <li><b>iPhone / iPad</b><em class="beta">测试版</em><span>iOS 17 及以上，自己签名安装</span></li>
+        <li><b>鸿蒙</b><em class="beta">测试版</em><span>HarmonyOS 5.0 及以上，手机、平板和电脑</span></li>
+      </ul>
+      <p class="fine">测试版还没有在真机上验证过，欢迎反馈。屏幕读题目前只有 Windows、Linux 和 Android 有。</p>
+    </section>
+
     <section class="block band" id="android">
       <div class="wrap split">
         <div class="reveal">
           <h2>Android 版</h2>
           <p class="body">和电脑版是同一套任务核心，界面也一致。开始前检查电池优化和流量节省，让任务在后台能联网；被系统结束后会自动重新开始。验证码识别用的是和电脑版相同的模型。</p>
-          <p class="fine">Android 7.0 及以上 · 纯血鸿蒙不能安装</p>
+          <p class="fine">Android 7.0 及以上 · 鸿蒙手机请用鸿蒙测试版</p>
         </div>
         <div class="phones reveal">
           <picture class="phone">
@@ -223,7 +248,7 @@
     <section class="block wrap" id="new">
       <div class="head2 reveal">
         <h2>小而完整</h2>
-        <p>电脑和手机用的是同一套任务核心。下载只有十几 MB，验证码识别、视频预览和全部任务功能都在里面，不用另外安装什么。</p>
+        <p>电脑和手机用的是同一套任务核心。安装包只有十几 MB，验证码识别、视频预览和全部任务功能都在里面，不用另外安装什么。</p>
       </div>
       <div class="cols3 ruled reveal">
         <div>

@@ -1,11 +1,9 @@
 // Lumi setup wizard: 欢迎 > 许可协议 > 安装选项 > 正在安装 > 完成
 
-import { Theme, Icons } from "../../xxt-desktop/ui/theme.slint";
-import { Glyph, Label, Muted, AppButton, AppSwitch, AppCheckBox, AppTextField } from "../../xxt-desktop/ui/widgets.slint";
-import { WizardFrame, WizardPage, Bullet, ResultBadge } from "../../xxt-desktop/ui/wizard.slint";
+import { Theme, Icons } from "theme.slint";
+import { Glyph, Label, Muted, AppButton, AppSwitch, AppCheckBox, AppTextField } from "widgets.slint";
+import { WizardFrame, WizardPage, Bullet, ResultBadge } from "wizard.slint";
 import { ScrollView } from "std-widgets.slint";
-
-export { Theme }
 
 export component SetupWindow inherits Window {
     in property <string> version;
@@ -38,7 +36,7 @@ export component SetupWindow inherits Window {
     callback drag();
 
     title: "Lumi 课光 安装程序";
-    icon: @image-url("../../xxt-desktop/ui/assets/icon256.png");
+    icon: @image-url("assets/icon256.png");
     no-frame: true;
     width: 820px;
     height: 560px;

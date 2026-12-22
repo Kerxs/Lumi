@@ -11,3 +11,10 @@
   - 文本框里双击选词、Ctrl+方向键按词移动，中日文从“按词典分词”变为“逐字”。parley 自带这种情况的处理（UAX #29 WB999），wasm 版 Slint 一直是这样。
   - 泰、老、高棉、缅文（词之间没有空格）在长行里不会按词断行。本应用的界面没有这些文字。
 - **验证**：在打包版里截图检查引导页长段声明、运行面板和设置页的中文换行。上游测试依赖 parley 仓库里的字体文件，副本里跑不了，所以 `rust/Cargo.toml` 用 `exclude` 把它排除在工作区之外。
+
+## i-slint-backend-winit 1.19.1、i-slint-renderer-femtovg 1.19.1（Slint 的窗口后端和 GPU 渲染）
+
+- **改动**：两个 `Cargo.toml` 里对 `i-slint-core` 的依赖都去掉 `svg` 特性。源码没有改。
+- **原因**：两者无条件打开 `svg`，会把 resvg / usvg / tiny-skia、WebP 和 GIF 解码器链接进程序。界面的图片全是编译进去的 PNG，图形用 Slint 的 `Path` 画。
+- **影响**：`@image-url` 不能用 SVG 文件（会显示不出来），需要时先转成 PNG 或改用 `Path`。
+- **验证**：`cargo tree -p xxt-desktop -e normal,no-proc-macro -i resvg` 没有结果；打包版里图标、启动动画、设置页照常显示。

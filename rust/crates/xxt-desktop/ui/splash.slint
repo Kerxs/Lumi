@@ -1,18 +1,28 @@
-// Start-up splash: the star lights up. A spark at the centre spins open into the four-pointed star,
-// flashes once, the rounded tile grows behind it (now it is the icon), then the icon moves left and
-// "Lumi 课光" slides out from behind it. After a short hold the icon and each letter (60 ms apart)
-// fly to the title bar's brand, where the real one takes over (app.slint).
+// Start-up splash: the light goes round. The dark tile grows; the ring of light is drawn once
+// round it; when it has closed, the four-pointed star lights up where the ends met and the glow
+// comes up (now it is the icon), then the icon moves left and "Lumi 课光" slides out from
+// behind it. After a short hold the icon and each letter (60 ms apart) fly to the title bar's brand,
+// where the real one takes over (app.slint). The same movement as assets/make_icon_svg.py.
 // Shown once per start when 启动动画 and 界面动画 are on (Ctl.splash-run, decided in main.rs).
 // A click skips it. Timers run only while it is on screen. The phone's Splash.kt does the same.
 
 import { Theme } from "theme.slint";
 
-// The icon's star (assets/render_icon.py star_points(38, 10)) in its 128-unit grid.
+// The icon's star on the 128-unit grid (`python assets/render_icon.py outline`), bent with the ring.
 component Star inherits Path {
     viewbox-width: 128;
     viewbox-height: 128;
-    commands: "M 64 26 C 66.5 37.78 74 61.5 102 64 C 74 66.5 66.5 90.22 64 102 C 61.5 90.22 54 66.5 26 64 C 54 61.5 61.5 37.78 64 26 Z";
+    commands: "M 101.5 26.5 L 100.4 27.6 L 98.1 30.8 L 96.1 35.9 L 95.6 42.2 L 96.4 49.4 L 97.5 56.6 L 98.0 62.2 L 98.0 64.3 L 97.9 62.2 L 96.9 56.7 L 93.6 50.7 L 88.4 47.2 L 83.0 47.3 L 78.6 49.7 L 75.7 52.3 L 74.6 53.4 L 75.7 52.3 L 78.3 49.4 L 80.7 45.0 L 80.8 39.6 L 77.3 34.4 L 71.3 31.1 L 65.8 30.1 L 63.7 30.0 L 65.8 30.0 L 71.4 30.5 L 78.6 31.6 L 85.8 32.4 L 92.1 31.9 L 97.2 29.9 L 100.4 27.6 Z";
     stroke-width: 0;
+}
+
+// The ring from the star's place (upper right) clockwise, `sweep` degrees of it.
+component Ring inherits Path {
+    in property <float> sweep;
+    property <angle> end: (root.sweep - 45) * 1deg;
+    viewbox-width: 128;
+    viewbox-height: 128;
+    commands: "M 88.04 39.96 A 34 34 0 " + (root.sweep > 180 ? "1" : "0") + " 1 " + (64 + 34 * cos(root.end)) + " " + (64 + 34 * sin(root.end));
 }
 
 export component Splash inherits Rectangle {
@@ -28,8 +38,11 @@ export component Splash inherits Rectangle {
     out property <int> phase: 0;
     callback finished();
 
-    // the intro's steps: 0 spark opens into the star, 1 flash, 2 tile grows, 3 name slides out
+    // the intro's steps: 0 the tile grows, 1 the ring is drawn round, 2 the star lights up on the closed ring,
+    // 3 the name slides out
     property <int> step: -1;
+    property <float> run: step >= 1 ? 359.9 : 0;
+    animate run { duration: 640ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
     property <[string]> letters: ["L", "u", "m", "i", " ", "课", "光"];
     property <length> big-font: 34px;
     property <float> s: brand-font / big-font;
@@ -55,7 +68,7 @@ export component Splash inherits Rectangle {
         clicked => { root.phase = 3; root.finished(); }
     }
 
-    // the icon: tile + star, drawn from the same shapes as the icon file
+    // the icon: the bare tile, the ring and star drawn on it, at the end the icon's own picture
     icon := Rectangle {
         x: root.fly ? root.brand-icon-x : root.icon-x;
         y: root.fly ? root.brand-icon-y : root.icon-y;
@@ -66,44 +79,48 @@ export component Splash inherits Rectangle {
         animate y, width { duration: 560ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         animate opacity { duration: 260ms; easing: ease-out; }
 
-        tile := Rectangle {
-            border-radius: self.width * 28 / 128;
-            background: #111111;
-            border-width: Theme.dark ? max(1px, self.width / 128) : 0;
-            border-color: #2a2a2a;
-            opacity: root.step >= 2 ? 1 : 0;
-            transform-origin: { x: self.width / 2, y: self.height / 2 };
-            transform-scale: root.step >= 2 ? 1 : 0.55;
-            animate opacity { duration: 180ms; easing: ease-out; }
-            animate transform-scale { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        }
-        // the flash: a copy of the star that opens with it (hidden underneath), then grows and fades
-        Star {
+        Image {
+            source: @image-url("assets/icon_tile.png");
             width: parent.width;
             height: parent.height;
-            fill: Theme.text;
-            opacity: root.step >= 1 ? 0 : 0.5;
+            opacity: root.step >= 0 ? 1 : 0;
             transform-origin: { x: self.width / 2, y: self.height / 2 };
-            transform-rotation: root.step >= 0 ? 0deg : -90deg;
-            transform-scale: root.step < 0 ? 0.05 : root.step >= 1 ? 1.9 : 1;
-            animate opacity { duration: 380ms; easing: ease-out; }
-            animate transform-rotation { duration: 340ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            animate transform-scale {
-                duration: root.step >= 1 ? 380ms : 300ms;
-                easing: root.step >= 1 ? ease-out : cubic-bezier(0.34, 1.56, 0.64, 1);
-            }
-        }
-        Star {
-            width: parent.width;
-            height: parent.height;
-            // dark on the light background until the tile is behind it
-            fill: root.step >= 2 ? #ffffff : Theme.text;
-            transform-origin: { x: self.width / 2, y: self.height / 2 };
-            transform-rotation: root.step >= 0 ? 0deg : -90deg;
-            transform-scale: root.step < 0 ? 0.05 : root.step == 1 ? 1.1 : 1;
-            animate fill { duration: 200ms; }
-            animate transform-rotation { duration: 340ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            transform-scale: root.step >= 0 ? 1 : 0.55;
+            animate opacity { duration: 160ms; easing: ease-out; }
             animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        if root.run > 1 && root.phase < 2: Ring {
+            width: parent.width;
+            height: parent.height;
+            sweep: root.run;
+            stroke: #8c9cff40;
+            stroke-width: 9px * self.width / 128px;
+        }
+        if root.run > 1 && root.phase < 2: Ring {
+            width: parent.width;
+            height: parent.height;
+            sweep: root.run;
+            stroke: #e2dcff;
+            stroke-width: 3.6px * self.width / 128px;
+        }
+        Star {
+            width: parent.width;
+            height: parent.height;
+            fill: #ffffff;
+            opacity: root.step >= 2 && root.phase < 2 ? 1 : 0;
+            // opens from its own middle, on the ring
+            transform-origin: { x: self.width * 88.04 / 128, y: self.height * 39.96 / 128 };
+            transform-scale: root.step >= 2 ? 1 : 0.05;
+            animate opacity { duration: 80ms; }
+            animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        // the icon itself: its soft light comes up over the drawn one; this picture is what lands
+        Image {
+            source: @image-url("assets/icon256.png");
+            width: parent.width;
+            height: parent.height;
+            opacity: root.step >= 2 ? 1 : 0;
+            animate opacity { duration: 260ms; delay: 120ms; easing: ease-out; }
         }
     }
 
@@ -145,9 +162,9 @@ export component Splash inherits Rectangle {
         }
     }
 
-    // the intro's clock: spark 320 ms, flash 240 ms, tile 260 ms, name 480 ms, hold 220 ms
+    // the intro's clock: tile 200 ms, round 660 ms, star 380 ms, name 480 ms, hold 220 ms
     Timer {
-        interval: root.step == 0 ? 320ms : root.step == 1 ? 240ms : root.step == 2 ? 260ms : 480ms;
+        interval: root.step == 0 ? 200ms : root.step == 1 ? 660ms : root.step == 2 ? 380ms : 480ms;
         running: root.phase == 0 && root.step >= 0;
         triggered => {
             if (root.step < 3) {

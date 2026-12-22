@@ -1,10 +1,8 @@
 //! `Lumi-Setup-<版本>.exe` itself: a small launcher with the payload appended
-//! (xxt_winsetup::payload). The setup program (xxt-setup.exe, Slint) is the payload's first entry:
-//! it is unpacked to a new folder in %TEMP%, run with `--payload <this exe>` and the arguments this
-//! exe got (`--silent`, `--dir`, `--extract`, …), and its exit code is returned; the folder is
-//! removed afterwards. Inno Setup works the same way. Inside the solid stream the setup program
-//! costs well under 1 MB, as it shares its code with Lumi.exe; appended uncompressed it was
-//! 12.5 MB of the setup exe.
+//! (xxt_winsetup::payload). Its first entry, Lumi.exe, is also the setup program: it is unpacked to a
+//! new folder in %TEMP%, run with `--setup --payload <this exe>` and the arguments this exe got
+//! (`--silent`, `--dir`, `--extract`, …), and its exit code is returned; the folder is removed
+//! afterwards. Inno Setup works the same way.
 
 #![windows_subsystem = "windows"]
 
@@ -72,6 +70,7 @@ fn run(args: &[String]) -> Result<i32, String> {
         .map_err(|e| format!("{e}\n请重新下载安装程序。"))
         .and_then(|()| {
             Command::new(&exe)
+                .arg("--setup")
                 .arg("--payload")
                 .arg(&me)
                 .args(args)

@@ -1,19 +1,22 @@
 """Edits the promo videos from the screen recordings (record.py) and the phone screenshots.
 
-  python edit.py demo            [draft|final|sheet|web]   16:9, ~52 s: the star lights up, then the running panel, one short line at a time
+  python edit.py demo            [draft|final|sheet|web]   16:9, ~52 s: the light goes round, then the running panel, one short line at a time
   python edit.py tutorial        [draft|final|sheet|web]   16:9, ~88 s: installer, the four guide steps, 识别课程, 开始运行, settings
   python edit.py phone-tutorial  [draft|final|sheet|web]   9:16, ~76 s: the phone guide, 识别课程, 开始运行, the notification
   python edit.py vertical        [draft|final|sheet|web]   9:16, ~22 s: the star and the phone running, cut on the beat
+  python edit.py platforms       [draft|final|sheet|web]   16:9, ~32 s: the same run on every system, then all of them together
 
 Recordings: shots/rec/<name>.mp4 + .json from record.py (desktop: demo, tutorial, setup) and
 phone_record.py (phone-demo, phone-tutorial); cuts and captions follow the marks the scripts wrote.
+platforms also needs linux and macos (ci_footage.py), ios (build_ios.sh --promo), harmony-phone and
+harmony-pc; footage.py brings those into shots/rec. A sheet can be made without some of them, a video not.
 web: a small copy and a poster in site/media (after final).
 
-Picture: black and white like the icon. The recorded window (or phone) on a plain #f5f5f5 / #111111
-background, a camera that pushes in and pulls back, the recorded cursor. Openings and end cards light the
-star up like the app's splash (star_light: same timeline as splash.slint / Splash.kt). The two intros:
-one short line at a time on a black pill with a small star, no version numbers, no comparisons with
-older versions. The tutorials: a step pill and one line of help at the bottom left, a title card with
+Picture: black and white; the only colour is the icon. The recorded window (or phone) on a plain #f5f5f5 / #111111
+background, a camera that pushes in and pulls back, the recorded cursor. Openings and end cards play the
+app's splash (star_light: the ring is drawn round, then the star lights up; splash.slint / Splash.kt). The two intros:
+one short line at a time on a black pill with a small mark of the icon, no version numbers, no comparisons with
+older versions. The tutorials: a card with the step and one line of help at the bottom left, a title card with
 the star between stages.
 Sound: Mixkit free-licence music (promo/assets, not in the repository); the sound effects are synthesized here (`synth`),
 placed on what happens on screen (clicks, key presses, the quiz being submitted, …).
@@ -30,6 +33,7 @@ import sys
 from functools import lru_cache
 from multiprocessing import Pool
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -43,6 +47,7 @@ MONO = r"C:\Windows\Fonts\CascadiaMono.ttf"
 ICON = HERE.parent / "assets" / "lumi.png"
 FPS = 30
 SR = 48000
+POSTER = False              # drawing a poster: no card where the website's player puts its controls
 
 
 def ffmpeg() -> str:
@@ -193,10 +198,16 @@ def shadow_for(w: int, h: int, radius: int) -> Image.Image:
 def no_version(frame: np.ndarray) -> np.ndarray:
     """The installer's sidebar says “版本 x · 安装程序” under the name: keep “安装程序” (its own pixels,
     moved to the start of the line). The welcome page (which names the version too) is cut."""
+    line = frame[203:228, 36:285]
+    ink_at = np.where((np.abs(line.astype(int) - line[0, 0].astype(int)).sum(2) > 60).any(0))[0]
+    gaps = np.where(np.diff(ink_at) > 5)[0]
+    if not len(gaps):
+        return frame
+    x0, x1 = 36 + ink_at[gaps[-1] + 1] - 1, 36 + ink_at[-1] + 2      # after the last wide gap: behind the “·”
     out = frame.copy()
-    word = frame[203:228, 134:210].copy()
-    out[203:228, 36:215] = frame[203, 36]
-    out[203:228, 37:113] = word
+    word = frame[203:228, x0:x1].copy()
+    out[203:228, 36:285] = frame[203, 36]
+    out[203:228, 37:37 + x1 - x0] = word
     return out
 
 
@@ -265,6 +276,27 @@ class Stage:
             cur = cursor_at(max(8, hgt))
             put(canvas, cur, wx + fx * k - cur.width * 0.09, wy + fy * k - cur.height * 0.05, show_cursor)
         return canvas, dark
+
+    def window(self, src_t: float, width: int) -> Image.Image:
+        """The whole window as a picture with round corners, with its cursor and clicks."""
+        idx = max(0, min(int(round(src_t * FPS)), len(self.meta["frames"]) - 1))
+        frame = self.reader.get(idx)
+        k = width / self.sw
+        im = Image.fromarray(frame).resize((width, int(self.sh * k)), Image.LANCZOS).convert("RGBA")
+        fx, fy, pressed = self.meta["frames"][idx]
+        for c in self.clicks:
+            age = (idx - c["f"]) / FPS
+            if 0 <= age < 0.45:
+                rr = (10 + 34 * out_cubic(age / 0.45)) * k * 1.6
+                ring = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                col = ((255, 255, 255) if self.darkness(frame) > 0.5 else (17, 17, 17)) + (int(110 * (1 - age / 0.45)),)
+                ImageDraw.Draw(ring).ellipse((c["x"] * k - rr, c["y"] * k - rr, c["x"] * k + rr, c["y"] * k + rr),
+                                             outline=col, width=max(2, int(4 * k)))
+                im.alpha_composite(ring)
+        if fx >= 0:                                 # footage.py: a recording without a cursor of its own has -1
+            put(im, cursor_at(max(8, int(50 * k * (0.9 if pressed else 1.0)))), fx * k, fy * k)
+        im.putalpha(card(im.width, im.height, max(2, int(18 * k)), (0, 0, 0, 255)).getchannel("A"))
+        return im
 
 
 # ---------- captions ----------
@@ -423,7 +455,7 @@ def mk(rec: str, name: str, i: int = -1) -> float:
 
 # ---------- the brand: the star lights up (the same timeline as the app's splash) ----------
 sys.path.insert(0, str(HERE.parent / "assets"))
-from render_icon import star_points  # noqa: E402
+from render_icon import draw_glyph, draw_icon  # noqa: E402
 
 SLOGAN = "网课，交给它。"      # README's line
 
@@ -445,19 +477,16 @@ def out_back(u, s=1.70158):
     return 1 + (s + 1) * (u - 1) ** 3 + s * (u - 1) ** 2
 
 
-@lru_cache(maxsize=4)
-def _star_master(rgba: tuple) -> Image.Image:
-    big = 1024
-    k = big / 128
-    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    ImageDraw.Draw(im).polygon([(x * k, y * k) for x, y in star_points(38.0, 10.0)], fill=rgba)
-    return im
+@lru_cache(maxsize=512)
+def star_img(size: int, rgba: tuple) -> Image.Image:
+    """The icon as one solid mark (ring and star), `size` px square."""
+    return draw_glyph(max(2, size), tuple(rgba))
 
 
 @lru_cache(maxsize=512)
-def star_img(size: int, rgba: tuple) -> Image.Image:
-    """The icon's star alone (assets/render_icon.py, tips at 26 and 102 of 128), `size` px square."""
-    return _star_master(tuple(rgba)).resize((max(2, size), max(2, size)), Image.LANCZOS)
+def icon_moment(sz: int, drawn: int, star: int) -> Image.Image:
+    """The icon while its light goes round (thousandths of the ring and of the star's size)."""
+    return draw_icon(max(2, sz), drawn=drawn / 1000, star=star / 1000, fast=True)
 
 
 @lru_cache(maxsize=1)
@@ -471,34 +500,21 @@ def rounded_icon(sz: int) -> Image.Image:
 
 
 def star_light(img, u, cx, cy, sz, dark, name_size=None, name=True, alpha=1.0) -> float:
-    """The splash at `u` s: a spark turns and opens into the star (0-0.32), flashes (0.32-0.7), the
-    dark tile grows behind it (0.56-0.86), the name slides out from behind the icon (0.82-1.16).
-    (cx, cy) is the centre of the whole row; returns the icon's centre x."""
+    """The splash at `u` s: the dark tile grows (0-0.3), the ring of light is drawn once round
+    (0.2-0.86), only when it has closed the star lights up (0.86-1.2), the name slides out from
+    behind the icon (1.24-1.58). (cx, cy) is the centre of the whole row; returns the icon's centre x."""
     gap = sz * 0.23
     lay = text_layer("Lumi 课光", name_size or int(sz * 0.42), 650, ink(dark)) if name else None
-    word = out_cubic((u - 0.82) / 0.34) if name else 0.0
+    word = out_cubic((u - 1.24) / 0.34) if name else 0.0
     row = sz + gap + lay.getchannel("A").getbbox()[2] if name else sz
     icx = cx - (row / 2 - sz / 2) * word
     if u < 0 or alpha <= 0:
         return icx
-    col = ink(dark)
-    spark = out_back(u / 0.32)
-    turn = -90 * (1 - min(1.0, spark))
-    flash = out_cubic((u - 0.32) / 0.38)
-    tile_a = clamp((u - 0.56) / 0.22)
-    tile = out_back((u - 0.56) / 0.3)
-    if 0.32 <= u and flash < 1:
-        s = max(2, int(sz * (1 + 0.9 * flash)))
-        put(img, star_img(s, col), icx - s / 2, cy - s / 2, alpha * 0.5 * (1 - flash))
-    if tile_a > 0:
-        s = max(2, int(sz * (0.55 + 0.45 * tile)))
-        put(img, rounded_icon(s), icx - s / 2, cy - s / 2, alpha * tile_a)
-    if tile_a < 1:
-        s = max(2, int(sz * (0.05 + 0.95 * spark) * (1 + 0.4 * flash * (1 - flash))))
-        st = star_img(s, col)
-        if abs(turn) > 0.5:
-            st = st.rotate(turn, Image.BICUBIC)
-        put(img, st, icx - s / 2, cy - s / 2, alpha * (1 - tile_a) * clamp(u / 0.08))
+    drawn = smooth((u - 0.2) / 0.66)
+    star = out_back((u - 0.86) / 0.34, 1.25) if u > 0.86 else 0.0
+    s = max(2, int(sz * (0.55 + 0.45 * out_back(u / 0.3))))
+    icon = rounded_icon(s) if u > 1.24 else icon_moment(s, round(drawn * 1000), round(max(0.0, star) * 1000))
+    put(img, icon, icx - s / 2, cy - s / 2, alpha * clamp(u / 0.16))
     if name and word > 0:
         bb = lay.getchannel("A").getbbox()
         x_final = icx + sz / 2 + gap - bb[0]
@@ -511,28 +527,17 @@ def star_light(img, u, cx, cy, sz, dark, name_size=None, name=True, alpha=1.0) -
     return icx
 
 
-def star_twinkle(img, u, cx, cy, sz, col, alpha=1.0, length=0.6):
-    """A star that turns in, glints and goes."""
-    if not 0 <= u <= length:
-        return
-    grow = out_back(u / (length * 0.45))
-    fade = clamp((u - length * 0.55) / (length * 0.45))
-    s = max(2, int(sz * max(0.02, grow * (1 - 0.6 * fade))))
-    st = star_img(s, col).rotate(-90 * (1 - min(1.0, grow)) + 30 * fade, Image.BICUBIC)
-    put(img, st, cx - s / 2, cy - s / 2, alpha * (1 - fade))
-
-
-OPEN = 3.6
+OPEN = 4.0
 
 
 def opener(img, t, dark=0.0):
     """OPEN seconds: the star lights up with the name (the app's splash), then the slogan alone."""
     W, H = img.size
     k = W / 1920 if W > H else W / 1080
-    a = 1 - clamp((t - 1.95) / 0.3)
+    a = 1 - clamp((t - 2.3) / 0.3)
     if a > 0:
         star_light(img, t - 0.15, W / 2, H / 2 - 10 * k, int(150 * k), dark, name_size=int(68 * k), alpha=a)
-    s = min(out_cubic((t - 2.15) / 0.45), 1 - clamp((t - (OPEN - 0.45)) / 0.4))
+    s = min(out_cubic((t - 2.5) / 0.45), 1 - clamp((t - (OPEN - 0.45)) / 0.4))
     if s > 0:
         line = text_layer(SLOGAN, int(100 * k), 700, ink(dark))
         put(img, line, (W - line.width) / 2, H / 2 - line.height / 2 - 10 * k + (1 - s) * 14 * k, s)
@@ -576,7 +581,7 @@ class Phone:
 
     def body(self, src_t: float, width: int, touches=True, top=1.0) -> tuple[Image.Image, float]:
         """The screen in a phone body; `top` < 1 keeps only that share of the screen from the top
-        (the notification shade, zoomed: the emulator's own notices below it stay out)."""
+        (the notification shade, zoomed; phone_record.py keeps the emulator's own notices out of it)."""
         fr, idx = self.frame(src_t)
         dark = self.dark(fr)
         h = int(self.sh * width / self.sw)
@@ -626,11 +631,35 @@ def fade_black(img, t, length, head=0.5, tail=0.6):
     return img
 
 
-def step_caption(img, t, t0, t1, step, title, sub, dark, k, x=96, bottom=92):
-    if t0 <= t <= t1 + 0.5 and step:
-        a = min(out_cubic((t - t0) / 0.4), 1 - clamp((t - t1) / 0.35))
-        chip(img, x * k, img.height - bottom * k - 30 * k * 1.6 - 44 * k * 1.35 - 56 * k, step, dark, k, a)
-    caption(img, t, t0, t1, title, sub, dark, x=x * k, bottom=bottom * k, s1=int(44 * k), s2=int(30 * k))
+def step_caption(img, t, t0, t1, step, title, sub, dark, k, x=64, bottom=56):
+    """The tutorials' help: step, title and one line on a card of its own at the bottom left (on the
+    picture itself the text ran into the window's)."""
+    a = min(out_cubic((t - t0) / 0.4), 1 - clamp((t - t1) / 0.3)) if t0 <= t <= t1 + 0.3 else 0
+    if a <= 0 or POSTER:
+        return
+    l1, l2 = text_layer(title, int(42 * k), 650, ink(dark)), text_layer(sub, int(29 * k), 420, mute(dark))
+    b1, b2 = l1.getchannel("A").getbbox(), l2.getchannel("A").getbbox()
+    pad, chip_h = 34 * k, int(25 * k) * 1.7
+    w = int(max(b1[2] - b1[0], b2[2] - b2[0], 330 * k) + 2 * pad)
+    h = int(pad + chip_h + 74 * k + 46 * k + pad * 0.8)
+    y = img.height - bottom * k - h + (1 - a) * 14 * k
+    blur = max(2, int(22 * k))
+    put(img, soft_shadow((w, h), int(26 * k), blur=blur, alpha=0.2 if dark < 0.5 else 0.5), x * k - 2 * blur, y - 2 * blur, a)
+    put(img, card(w, h, int(26 * k), (255, 255, 255, 255) if dark < 0.5 else (34, 34, 36, 255)), x * k, y, a)
+    cx = x * k + pad
+    chip(img, cx, y + pad, step, dark, k, a)
+    top = y + pad + chip_h + 24 * k
+    put(img, l1, cx - b1[0], top - b1[1], a)
+    put(img, l2, cx - b2[0], top + 58 * k - b2[1], a)
+
+
+@lru_cache(maxsize=64)
+def card(w: int, h: int, radius: int, fill: tuple) -> Image.Image:
+    m = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, w * 2 - 1, h * 2 - 1), radius=radius * 2, fill=255)
+    im = Image.new("RGBA", (w, h), fill[:3] + (0,))
+    im.putalpha(m.resize((w, h), Image.LANCZOS))
+    return im
 
 
 # =====================================================================
@@ -720,7 +749,7 @@ def demo_audio():
     music = load_audio(ASSETS / "music" / "1167.mp3")
     drop = find_rise(music, 24.0, 34.0)
     start = drop - o(mk(D, "panel-work") + 3.6)        # the quiz is filled in on the drop
-    sfx = [(0.2, "chime", 0.3), (1.9, "swish", 0.25)]
+    sfx = [(0.35, "swish", 0.16), (1.0, "chime", 0.3), (2.35, "swish", 0.25)]
     for e in meta["events"]:
         if e["kind"] == "click":
             sfx.append((o(e["f"] / FPS), "tap", 0.4))
@@ -771,7 +800,8 @@ TUT_CAM = [
     (p(mk(T, "account-user") - 0.6), CARD), (p(mk(T, "account-user") + 0.1), (1080, 470, 1500)),
     (p(mk(T, "next-2") - 0.7), (1080, 470, 1500)), (p(mk(T, "next-2") + 0.2), CARD),
     (p(mk(T, "answer-ai") - 0.4), CARD), (p(mk(T, "answer-ai") + 0.4), (1080, 660, 1500)),
-    (p(mk(T, "next-3") - 0.6), (1080, 660, 1500)), (p(mk(T, "next-3") + 0.2), CARD),
+    (p(mk(T, "model") - 1.0), (1080, 660, 1500)), (p(mk(T, "model") - 0.2), (1080, 850, 1500)),   # above the help card
+    (p(mk(T, "next-3") - 0.6), (1080, 850, 1500)), (p(mk(T, "next-3") + 0.2), CARD),
     (p(mk(T, "finish") - 0.1), CARD), (p(mk(T, "finish") + 0.8), WIDE),
     (p(mk(T, "detect") - 0.9), WIDE), (p(mk(T, "detect") - 0.1), DETECT),
     (p(mk(T, "courses") - 0.3), DETECT), (p(mk(T, "courses") + 0.4), DIALOG),
@@ -784,7 +814,8 @@ TUT_CAM = [
 DETECT_LINE = "点识别课程，勾选要刷的课；不选就全部运行"
 SET_STEPS = [
     (TUT_INTRO + 0.6, ps(mk(SET, "next-2") - 0.2), "安装", "安装：一路“下一步”", "装在当前用户的文件夹里，不需要管理员权限"),
-    (ps(mk(SET, "next-2") + 0.2), ps(SET_SEG[1]) - 0.2, "安装", "安装选项", "可以创建桌面和开始菜单快捷方式"),
+    (ps(mk(SET, "next-2") + 0.2), ps(mk(SET, "install")) + 0.1, "安装", "安装选项", "可以创建桌面和开始菜单快捷方式"),
+    (ps(mk(SET, "done")), ps(SET_SEG[1]) - 0.2, "安装", "装好了", "点“完成并启动”，接着做四步设置"),
 ]
 TUT_STEPS = [
     (p(1.8), p(mk(T, "next-1") - 0.2), "1 / 4", "欢迎与声明", "先读一遍声明，再照着完整写一遍"),
@@ -806,8 +837,8 @@ def tut_frame(t: float, stages: dict, ow: int) -> Image.Image:
     if t < TUT_INTRO - 0.3:
         img = Image.new("RGBA", (ow, H), LIGHT_BG + (255,))
         a = out_cubic((t - 0.15) / 0.45) * (1 - clamp((t - (TUT_INTRO - 0.7)) / 0.4))
-        star_twinkle(img, t - 0.05, 150 * k + 30 * k, H / 2 - 40 * k, int(70 * k), ink(0), length=0.9)
-        put(img, rounded_icon(int(64 * k)), 150 * k, H / 2 - 72 * k, a * clamp((t - 0.6) / 0.2))
+        star_light(img, t - 0.05, 150 * k + 32 * k, H / 2 - 40 * k, int(64 * k), 0.0, name=False,
+                   alpha=1 - clamp((t - (TUT_INTRO - 0.7)) / 0.4))
         put(img, text_layer("第一次使用 Lumi 课光", int(60 * k), 650, ink(0)), 236 * k, H / 2 - 92 * k, a)
         put(img, text_layer("安装、四步设置、识别课程，然后开始运行", int(34 * k), 420, mute(0)),
             150 * k, H / 2 + 20 * k, a * out_cubic((t - 0.4) / 0.4))
@@ -837,7 +868,7 @@ def tut_frame(t: float, stages: dict, ow: int) -> Image.Image:
 
 def tut_audio():
     music = load_audio(ASSETS / "music" / "175.mp3")
-    sfx = [(0.1, "chime", 0.3)] + [(t0 + 0.05, "swish", 0.22) for t0, _ in TUT_CARDS]
+    sfx = [(0.9, "chime", 0.3)] + [(t0 + 0.05, "swish", 0.22) for t0, _ in TUT_CARDS]
     for e in recording(SET)["events"]:
         s = e["f"] / FPS
         if e["kind"] == "click" and SET_SEG[0] <= s <= SET_SEG[1]:
@@ -872,7 +903,7 @@ PT_MAP, PT_REC_LEN = time_map(PT_SEG)
 PT_END = PT_INTRO + PT_REC_LEN
 PT_LEN = PT_END + 3.4
 PT_SHADE = (mk(PT, "notify") - 0.1, mk(PT, "end") - 1.0)       # source times the shade is zoomed in
-SHADE_TOP = 0.445            # the shade down to the app's notification (the emulator's notices are below)
+SHADE_TOP = 0.585            # the shade with the app's whole notification, its buttons included, and 管理 below it
 
 
 def pp(s):
@@ -913,7 +944,8 @@ def pt_frame(t: float, stages: dict, ow: int) -> Image.Image:
     img = Image.new("RGBA", (W, H), PHONE_BG + (255,))
     if t < PT_INTRO - 0.3:
         a = out_cubic((t - 0.1) / 0.4) * (1 - clamp((t - (PT_INTRO - 0.7)) / 0.4))
-        star_light(img, t - 0.05, 90 * k + 70 * k, H * 0.34 + 70 * k, int(140 * k), 0.0, name=False, alpha=a)
+        star_light(img, t - 0.05, 90 * k + 70 * k, H * 0.34 + 70 * k, int(140 * k), 0.0, name=False,
+                   alpha=1 - clamp((t - (PT_INTRO - 0.7)) / 0.4))
         put(img, text_layer("手机版第一次使用", int(80 * k), 700, ink(0)), 86 * k, H * 0.34 + 180 * k, a)
         put(img, text_layer("四步设置，再识别课程", int(42 * k), 430, mute(0)),
             90 * k, H * 0.34 + 300 * k, a * out_cubic((t - 0.4) / 0.4))
@@ -950,7 +982,7 @@ def pt_frame(t: float, stages: dict, ow: int) -> Image.Image:
 
 def pt_audio():
     music = load_audio(ASSETS / "music" / "175.mp3")
-    sfx = [(0.1, "chime", 0.3)] + [(t0 + 0.05, "swish", 0.22) for t0, _ in PT_CARDS]
+    sfx = [(0.9, "chime", 0.3)] + [(t0 + 0.05, "swish", 0.22) for t0, _ in PT_CARDS]
     for e in recording(PT)["events"]:
         s = e["f"] / FPS
         if e["kind"] == "click" and PT_SEG[0][0] <= s <= PT_SEG[-1][1]:
@@ -1022,14 +1054,14 @@ def vert_frame(t: float, stages: dict, ow: int) -> Image.Image:
 
     if kind == "title":
         # the star lights up with the name, then the slogan on top and the phone rises
-        a = 1 - clamp((u - 1.9) / 0.25)
+        a = 1 - clamp((u - 2.0) / 0.25)
         if a > 0:
             star_light(img, u - 0.05, W / 2, H * 0.42, int(190 * k), 0.0, name_size=int(84 * k), alpha=a)
-        if u >= 2.1:
-            line_a = out_expo((u - 2.1) / 0.3)
+        if u >= 2.2:
+            line_a = out_expo((u - 2.2) / 0.3)
             lay = text_layer(line, int(96 * k), 700, ink(0))
             put(img, lay, (W - lay.width) / 2, 230 * k + (1 - line_a) * 26 * k, line_a)
-            rise = out_expo((u - 2.4) / 0.6)
+            rise = out_expo((u - 2.5) / 0.6)
             if rise > 0:
                 ph, _ = phone.body(mk(PD, "tab-video") + 4.0, int(640 * k), touches=False)
                 sh = soft_shadow(ph.size, int(ph.width * 0.09), blur=int(36 * k), alpha=0.22)
@@ -1055,7 +1087,7 @@ def vert_frame(t: float, stages: dict, ow: int) -> Image.Image:
 
 def vert_audio():
     music = load_audio(ASSETS / "music" / "440.mp3")
-    sfx = [(0.05, "chime", 0.3)]
+    sfx = [(0.9, "chime", 0.3)]
     t = 0.0
     for bars, kind, *_ in V_SCENES:
         if kind not in ("title", "end"):
@@ -1063,6 +1095,134 @@ def vert_audio():
         t += bars * V_BAR
     sfx.append((V_LEN - V_SCENES[-1][0] * V_BAR + 0.05, "end", 0.32))
     return mix(music, V_MUSIC_START, V_LEN, sfx, music_db=-16, fade_in=0.02, fade_out=1.2)
+
+
+# =====================================================================
+# 5. platforms (16:9): the same run on every system, cut on the bar
+# =====================================================================
+class System(NamedTuple):
+    rec: str
+    bars: float
+    at: Callable[[], float]             # where in the recording its scene starts
+    name: str
+    beta: bool
+    line: str
+    phone: bool
+
+
+SYSTEMS = [
+    System("demo", 2, lambda: mk("demo", "start") - 1.0, "Windows", False, "10 和 11，安装不用管理员权限", False),
+    System("linux", 1, lambda: mk("linux", "panel-work") + 2.0, "Linux", False, "x86_64，也有命令行版", False),
+    System("macos", 1, lambda: mk("macos", "panel-work") + 2.0, "macOS", True, "Apple 芯片和 Intel", False),
+    System("phone-demo", 2, lambda: mk(PD, "tab-video") + 1.2, "Android", False, "7.0 及以上", True),
+    System("ios", 1, lambda: mk("ios", "scene"), "iPhone / iPad", True, "iOS 17 及以上", True),
+    System("harmony-phone", 1, lambda: mk("harmony-phone", "scene"), "鸿蒙手机、平板", True, "HarmonyOS 5.0 及以上", True),
+    System("harmony-pc", 1, lambda: mk("harmony-pc", "scene"), "鸿蒙电脑", True, "HarmonyOS 5.0 及以上", False),
+]
+PL_TITLE, PL_ALL, PL_END = 2, 2.5, 1.25         # bars
+PL_SLOGAN = "每块屏幕，都能交给它。"
+
+
+def filmed() -> list:
+    return [s for s in SYSTEMS if (REC / f"{s.rec}.json").exists()]
+
+
+def pl_len() -> float:
+    return (PL_TITLE + sum(s.bars for s in filmed()) + PL_ALL + PL_END) * V_BAR
+
+
+def device(stages: dict, s: System, src_t: float, size: int, touches=True) -> Image.Image:
+    """A phone (`size` wide) or a window (`size` wide) as a picture of its own."""
+    st = stages[s.rec]
+    return st.body(src_t, size, touches=touches)[0] if s.phone else st.window(src_t, size)
+
+
+def drop(img, body, x, y, a, dark, k, phone) -> None:
+    blur = int(36 * k)
+    sh = soft_shadow(body.size, int(body.width * 0.09) if phone else int(16 * k), blur=blur, alpha=0.5 if dark else 0.22)
+    put(img, sh, x - 2 * blur, y - 2 * blur, a)
+    put(img, body, x, y, a)
+
+
+def together(img, stages, u, k) -> None:
+    """All of them on one picture: the windows behind, the phones in front."""
+    W, H = img.size
+    systems = filmed()
+    windows, phones = [s for s in systems if not s.phone], [s for s in systems if s.phone]
+    n = len(windows)
+    for i, s in enumerate(sorted(windows, key=lambda s: s.rec == "demo")):          # Windows last: on top, in the middle
+        rise = out_expo((u - 0.08 * i) / 0.6)
+        if rise <= 0:
+            continue
+        last = i == n - 1
+        size = int((900 if last else 660) * k)
+        x = W / 2 if last or n == 1 else W * (0.2 + 0.6 * i / max(1, n - 2)) if n > 2 else W * 0.25
+        body = device(stages, s, s.at() + 3.0 + u, size)
+        drop(img, body, x - body.width / 2, H * (0.40 if last else 0.32) - body.height / 2 + (1 - rise) * 80 * k, rise, False, k, False)
+    for i, s in enumerate(phones):
+        rise = out_expo((u - 0.3 - 0.08 * i) / 0.6)
+        if rise <= 0:
+            continue
+        body = device(stages, s, s.at() + 1.0 + u, int(228 * k), touches=False)
+        x = W * (0.5 if len(phones) == 1 else 0.2 + 0.6 * i / (len(phones) - 1))
+        drop(img, body, x - body.width / 2, H * 0.34 + (1 - rise) * 120 * k, rise, False, k, True)
+
+
+def pl_frame(t: float, stages: dict, ow: int) -> Image.Image:
+    W, H = ow, int(ow * 9 / 16)
+    k = W / 1920
+    L = pl_len()
+    systems = filmed()
+    img = Image.new("RGBA", (W, H), LIGHT_BG + (255,))
+    start = PL_TITLE * V_BAR
+    if t < start:
+        a = 1 - clamp((t - 2.0) / 0.25)
+        if a > 0:
+            star_light(img, t - 0.05, W / 2, H / 2, int(150 * k), 0.0, name_size=int(68 * k), alpha=a)
+        b = min(out_expo((t - 2.2) / 0.35), 1 - clamp((t - start + 0.3) / 0.25))
+        if b > 0:
+            lay = text_layer(PL_SLOGAN, int(96 * k), 700, ink(0))
+            put(img, lay, (W - lay.width) / 2, H / 2 - lay.height / 2 + (1 - b) * 16 * k, b)
+        return fade_black(img, t, L, head=0.15)
+    for s in systems:
+        dur = s.bars * V_BAR
+        if t < start + dur:
+            u = t - start
+            enter = out_expo(u / 0.4)
+            grow = 1 + 0.02 * u / dur
+            body = device(stages, s, s.at() + u, int((400 if s.phone else 1180) * k * grow))
+            drop(img, body, W * 0.665 - body.width / 2 + (1 - enter) * 90 * k, (H - body.height) / 2, enter, False, k, s.phone)
+            rise = (1 - enter) * 18 * k
+            x = 110 * k
+            chip(img, x, H * 0.36 + rise, "测试版" if s.beta else "正式版", 0.0, k, enter)
+            size = 92 if len(s.name) <= 7 else 62
+            name = text_layer(s.name, int(size * k), 700, ink(0))
+            bb = name.getchannel("A").getbbox()
+            put(img, name, x - bb[0], H * 0.5 - (bb[1] + bb[3]) / 2 + rise, enter)
+            line = text_layer(s.line, int(32 * k), 420, mute(0))
+            bb = line.getchannel("A").getbbox()
+            put(img, line, x - bb[0], H * 0.5 + 84 * k - bb[1] + rise, enter)
+            return img
+        start += dur
+    if t < start + PL_ALL * V_BAR:
+        u = t - start
+        together(img, stages, u, k)
+        hero_line(img, u, 0.7, 1e9, "同一套任务核心，进度都看得见。", 0.0, size=int(54 * k))
+        fade = clamp((u - PL_ALL * V_BAR + 0.3) / 0.3)
+        return Image.blend(img, Image.new("RGBA", img.size, LIGHT_BG + (255,)), fade) if fade > 0 else img
+    end_card(img, t, start + PL_ALL * V_BAR)
+    return fade_black(img, t, L)
+
+
+def pl_audio():
+    music = load_audio(ASSETS / "music" / "440.mp3")
+    sfx = [(0.9, "chime", 0.3)]
+    t = PL_TITLE * V_BAR
+    for s in filmed():
+        sfx.append((t, "swish", 0.2))
+        t += s.bars * V_BAR
+    sfx += [(t, "swish", 0.24), (t + 0.7, "ok", 0.26), (t + PL_ALL * V_BAR + 0.05, "end", 0.32)]
+    return mix(music, V_MUSIC_START, pl_len(), sfx, music_db=-16, fade_in=0.02, fade_out=1.2)
 
 
 # ---------- audio ----------
@@ -1110,7 +1270,9 @@ def synth(name: str) -> np.ndarray:
         n = int(2.2 * SR)
         t = np.arange(n) / SR
         x = 0.5 * np.sin(2 * np.pi * 110 * t) * _env(n, 0.08, 0.9)
-        x += 0.6 * synth("chime")[: n, 0] if len(synth("chime")) >= n else np.pad(synth("chime")[:, 0], (0, n - len(synth("chime"))))
+        s = int(0.85 * SR)                   # the ring has closed: the star lights up
+        bell = synth("chime")[: n - s, 0]
+        x[s:s + len(bell)] += 0.6 * bell
     else:
         raise KeyError(name)
     x = x.astype(np.float32)
@@ -1200,11 +1362,14 @@ SPECS = {   # recs: the recordings a frame needs (Stage for desktop windows, Pho
     "phone-tutorial": dict(frame=pt_frame, audio=pt_audio, length=lambda: PT_LEN, recs=[PT], aspect=(9, 16),
                            web="tutorial-phone.mp4",
                            poster=("poster-tutorial-phone.jpg", lambda: pp(mk(PT, "courses") + 1.5))),
+    "platforms": dict(frame=pl_frame, audio=pl_audio, length=pl_len, recs=[s.rec for s in filmed()], aspect=(16, 9),
+                      web="platforms.mp4", poster=("poster-platforms.jpg", lambda: pl_len() - (PL_END + 0.6) * V_BAR)),
 }
+PHONES = {PD, PT} | {s.rec for s in SYSTEMS if s.phone}
 
 
 def stages_for(name: str, ow: int, oh: int) -> dict:
-    return {r: (Phone(r) if r.startswith("phone") else Stage(r, ow, oh)) for r in SPECS[name]["recs"]}
+    return {r: (Phone(r) if r in PHONES else Stage(r, ow, oh)) for r in SPECS[name]["recs"]}
 
 
 def size_for(name: str, draft: bool) -> tuple[int, int]:
@@ -1236,7 +1401,7 @@ def chunk(args) -> str:
 def render(name: str, draft: bool) -> Path:
     OUT.mkdir(exist_ok=True)
     n = int(SPECS[name]["length"]() * FPS)
-    workers = max(2, (os.cpu_count() or 4) - 2)
+    workers = min(8, max(2, (os.cpu_count() or 4) - 2))       # each holds a decoder and an encoder: ~1.5 GB
     per = math.ceil(n / workers)
     tmp = OUT / f"tmp-{name}"
     tmp.mkdir(exist_ok=True)
@@ -1283,6 +1448,8 @@ SITE = HERE.parent / "site" / "media"
 
 def web(name: str) -> None:
     """A small copy of out/<name>-1080p.mp4 for the website, and its poster."""
+    global POSTER
+    POSTER = True
     spec = SPECS[name]
     src = OUT / f"{name}-1080p.mp4"
     dst = SITE / spec["web"]
@@ -1310,4 +1477,7 @@ if __name__ == "__main__":
     elif mode == "web":
         web(name)
     else:
+        missing = [s.rec for s in SYSTEMS if s not in filmed()] if name == "platforms" else []
+        if missing and mode == "final":
+            sys.exit(f"not filmed yet: {', '.join(missing)}")
         render(name, draft=(mode == "draft"))

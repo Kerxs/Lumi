@@ -27,7 +27,7 @@ foreach ($old in @("Lumi-Setup-*.exe", "Lumi-Windows-*.zip")) {
 }
 
 # dist\Lumi (Lumi.exe is also the task process; 卸载Lumi.exe is the small
-# xxt-uninstall launcher) and the setup program: a small launcher with the setup UI and
+# xxt-uninstall launcher) and the setup program: a small launcher (the setup UI is in Lumi.exe) with
 # the folder appended as one .tar.xz stream (crates\xxt-winsetup\src\payload.rs).
 & (Join-Path $release "xxt-pack.exe") --release $release --repo $projectRoot --out $distRoot --version $appVersion
 if ($LASTEXITCODE -ne 0) { throw "Packing failed." }

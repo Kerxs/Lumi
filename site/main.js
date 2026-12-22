@@ -10,7 +10,7 @@
   // ---------- reveal on scroll ----------
   // Parts of a block (columns, pictures, phones, download rows, log lines, questions) get an index
   // so CSS can bring them in one after another.
-  document.querySelectorAll(".cols3, .pair, .phones, .files, .tuts, .faq > div").forEach(function (group) {
+  document.querySelectorAll(".cols3, .pair, .phones, .files, .tuts, .plats, .faq > div").forEach(function (group) {
     group.classList.add("stagger");
     Array.prototype.forEach.call(group.children, function (el, i) { el.style.setProperty("--i", i); });
   });
