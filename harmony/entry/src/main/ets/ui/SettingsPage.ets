@@ -181,7 +181,11 @@ export struct AccountFields {
   @Local hasCookies: boolean = false;
 
   aboutToAppear(): void {
-    this.hasCookies = fs.accessSync(core.paths.cookies);
+    try {
+      this.hasCookies = fs.accessSync(core.paths.cookies);
+    } catch (e) {
+      this.hasCookies = false;
+    }
   }
 
   private async pick(): Promise<void> {

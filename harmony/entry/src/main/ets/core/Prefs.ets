@@ -1,5 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { CourseItem } from './Types';
 
 /** Raise when the guide gets a new page (and when the statement changes, STATEMENT). */
@@ -20,17 +21,23 @@ class Prefs {
   private store: preferences.Preferences | undefined = undefined;
 
   load(ctx: common.Context): void {
-    const p = preferences.getPreferencesSync(ctx, { name: 'app' });
-    this.store = p;
-    this.theme = p.getSync('theme', 'system') as string;
-    this.motion = p.getSync('motion', true) as boolean;
-    this.alertOnFinish = p.getSync('alertOnFinish', true) as boolean;
-    this.autoUpdate = p.getSync('autoUpdate', true) as boolean;
-    this.preview = p.getSync('preview', 'single') as string;
-    this.guide = p.getSync('guide', 0) as number;
-    this.statement = p.getSync('statement', 0) as number;
+    let courses = '[]';
     try {
-      this.courses = JSON.parse(p.getSync('courses', '[]') as string) as CourseItem[];
+      const p = preferences.getPreferencesSync(ctx, { name: 'app' });
+      this.store = p;
+      this.theme = p.getSync('theme', 'system') as string;
+      this.motion = p.getSync('motion', true) as boolean;
+      this.alertOnFinish = p.getSync('alertOnFinish', true) as boolean;
+      this.autoUpdate = p.getSync('autoUpdate', true) as boolean;
+      this.preview = p.getSync('preview', 'single') as string;
+      this.guide = p.getSync('guide', 0) as number;
+      this.statement = p.getSync('statement', 0) as number;
+      courses = p.getSync('courses', '[]') as string;
+    } catch (e) {
+      hilog.error(0, 'lumi', 'preferences not read: %{public}s', JSON.stringify(e));
+    }
+    try {
+      this.courses = JSON.parse(courses) as CourseItem[];
     } catch (e) {
       this.courses = [];
     }
@@ -41,15 +48,19 @@ class Prefs {
     if (p === undefined) {
       return;
     }
-    p.putSync('theme', this.theme);
-    p.putSync('motion', this.motion);
-    p.putSync('alertOnFinish', this.alertOnFinish);
-    p.putSync('autoUpdate', this.autoUpdate);
-    p.putSync('preview', this.preview);
-    p.putSync('guide', this.guide);
-    p.putSync('statement', this.statement);
-    p.putSync('courses', JSON.stringify(this.courses));
-    p.flush();
+    try {
+      p.putSync('theme', this.theme);
+      p.putSync('motion', this.motion);
+      p.putSync('alertOnFinish', this.alertOnFinish);
+      p.putSync('autoUpdate', this.autoUpdate);
+      p.putSync('preview', this.preview);
+      p.putSync('guide', this.guide);
+      p.putSync('statement', this.statement);
+      p.putSync('courses', JSON.stringify(this.courses));
+      p.flush().catch(() => hilog.error(0, 'lumi', 'preferences not saved'));
+    } catch (e) {
+      hilog.error(0, 'lumi', 'preferences not saved: %{public}s', JSON.stringify(e));
+    }
   }
 }
 

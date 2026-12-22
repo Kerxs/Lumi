@@ -512,7 +512,9 @@ struct LogPane {
   @Monitor('level')
   toEnd(): void {
     this.atEnd = true;
-    setTimeout(() => this.list.scrollEdge(Edge.Bottom), 50);
+    setTimeout((): void => {
+      this.list.scrollEdge(Edge.Bottom);
+    }, 50);
   }
 
   @Monitor('newest')
@@ -525,8 +527,12 @@ struct LogPane {
   private copy(): void {
     const text = this.shown().map((l: LogLine) => (l.time.length > 0 ? l.time + ' ' : '') + '[' + l.level + '] ' + l.message)
       .join('\n');
-    pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
-    nav.say('已复制');
+    try {
+      pasteboard.getSystemPasteboard().setDataSync(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
+      nav.say('已复制');
+    } catch (e) {
+      nav.say('复制失败，请稍后再试');
+    }
   }
 
   build() {
