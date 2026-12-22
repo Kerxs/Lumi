@@ -306,7 +306,19 @@ pub fn platform() -> String {
     {
         return "Android".into();
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(target_env = "ohos")]
+    {
+        return "HarmonyOS".into();
+    }
+    #[cfg(target_os = "ios")]
+    {
+        return "iOS".into();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return "macOS".into();
+    }
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     {
         return linux_name(&std::fs::read_to_string("/etc/os-release").unwrap_or_default());
     }
@@ -316,7 +328,7 @@ pub fn platform() -> String {
 
 /// "Linux ubuntu 24.04" from /etc/os-release (`ID` and `VERSION_ID` only; the server accepts
 /// letters, digits, space and `._-`, at most 40 characters).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(any(not(target_os = "linux"), target_env = "ohos"), allow(dead_code))]
 fn linux_name(os_release: &str) -> String {
     let field = |key: &str| {
         os_release

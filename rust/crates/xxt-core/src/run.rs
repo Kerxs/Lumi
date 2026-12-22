@@ -37,7 +37,6 @@ pub struct Common {
     pub password: String,
     pub use_cookies: bool,
     pub course_list: Vec<String>,
-    pub speed: f64,
     pub settings: RunSettings,
     pub work_max_retries: u32,
     pub work_redo_enabled: bool,
@@ -73,7 +72,6 @@ impl Common {
             password: g("password", "").trim().to_string(),
             use_cookies: b("use_cookies", false),
             course_list,
-            speed: g("speed", "1").trim().parse().unwrap_or(1.0),
             settings: RunSettings {
                 auto_documents: b("auto_documents", true),
                 auto_live: b("auto_live", true),
@@ -238,11 +236,7 @@ fn chapter_tasks(cx: &Chaoxing, courses: &[Obj]) -> Result<Vec<ChapterTask>> {
 
 /// The run itself; errors are turned into exit codes by [`run`].
 fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<(), RunEnd> {
-    let mut common = Common::from_ini(ini);
-    if (common.speed - 1.0).abs() > f64::EPSILON {
-        warn!("视频倍速设置已失效，统一按 1 倍速观看");
-    }
-    common.speed = 1.0;
+    let common = Common::from_ini(ini);
     telemetry::gauge("cfg.jobs", common.settings.jobs as f64);
     info!("{}", crate::hotpatch::describe(None));
     if let Some(line) = crate::rules::describe() {
@@ -274,6 +268,10 @@ fn run_inner(ini: &Ini, notifier: &mut Option<Notifier>) -> std::result::Result<
         return Err(RunEnd::Stopped(crate::chaoxing::no_courses_reason(cx.closed_courses())));
     }
     let courses = filter_courses(&all, &common.course_list).map_err(RunEnd::Stopped)?;
+    // stopped while the course question was open: no answer must not mean every course
+    if stop::requested() {
+        return Err(RunEnd::Stopped("运行已停止".into()));
+    }
     info!("课程列表过滤完毕, 当前课程任务数量: {}", courses.len());
 
     let tasks = chapter_tasks(&cx, &courses).map_err(RunEnd::from)?;
@@ -511,7 +509,7 @@ jobs = 0
 speed = fast
 ",
         ));
-        assert_eq!((c.settings.notopen_action.as_str(), c.settings.jobs, c.speed), ("retry", 1, 1.0));
+        assert_eq!((c.settings.notopen_action.as_str(), c.settings.jobs), ("retry", 1));
     }
 
     #[test]

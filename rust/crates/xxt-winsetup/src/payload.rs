@@ -7,12 +7,10 @@
 //! always empty and refused if present: the setup program carries nothing of the app.
 //! A release folder can be given instead (`--payload <folder>`, development).
 //!
-//! The setup exe is a small launcher (xxt-setup's `setup-stub`) and the setup program
-//! itself is the stream's first entry, [`LAUNCHER`]: it shares most of its code (Slint, the core)
-//! with Lumi.exe, so in one solid stream it costs almost nothing, where on its own it was
-//! 12.5 MB uncompressed. The launcher unpacks only that entry ([`Payload::extract_launcher`]) and
-//! runs it with `--payload <the setup exe>`; installing skips the entry. The header's `files` and
-//! `size` count only the app's files.
+//! The setup exe is a small launcher (xxt-setup's `setup-stub`). The setup program is Lumi.exe itself
+//! (`--setup`), the stream's first entry: the launcher unpacks only that ([`Payload::extract_launcher`])
+//! and runs it with `--payload <the setup exe>`. So the download holds the program once; a setup
+//! program of its own cost 0.8 MB, even in one stream with Lumi.exe.
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -21,8 +19,8 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub const MAGIC: &[u8; 8] = b"XXTPLUS\x01";
-/// The setup program inside the stream (never installed).
-pub const LAUNCHER: &str = ".setup/xxt-setup.exe";
+/// The program that also installs: first in the stream.
+pub const LAUNCHER: &str = crate::APP_EXE;
 const FOOTER: u64 = 24;
 const DICT: u32 = 64 * 1024 * 1024;
 
@@ -88,21 +86,18 @@ fn name(rel: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Write the payload for `release` to `out` (which may already hold the setup exe: appended),
-/// with `setup` (the setup program) first in the stream when given. Returns (files, bytes) of the app.
-pub fn build(release: &Path, setup: Option<&Path>, out: &mut File) -> io::Result<(usize, u64)> {
+/// Write the payload for `release` to `out` (which may already hold the setup exe: appended).
+/// Returns (files, bytes) of the app.
+pub fn build(release: &Path, out: &mut File) -> io::Result<(usize, u64)> {
     let mut files = walk(release)?;
     // similar files next to each other compress better: by extension, then by name
-    files.sort_by(|a, b| (ext(&a.0), name(&a.0), &a.0).cmp(&(ext(&b.0), name(&b.0), &b.0)));
+    files.sort_by(|a, b| (a.0 != LAUNCHER, ext(&a.0), name(&a.0), &a.0).cmp(&(b.0 != LAUNCHER, ext(&b.0), name(&b.0), &b.0)));
     let mut total = 0;
     for (_, p) in &files {
         total += std::fs::metadata(p)?.len();
     }
     let count = files.len();
-    if let Some(s) = setup {
-        files.insert(0, (LAUNCHER.to_string(), s.to_path_buf()));
-    }
-    let head = serde_json::to_vec(&json!({"format": 1, "files": count, "size": total, "shared": [], "launcher": setup.is_some()}))?;
+    let head = serde_json::to_vec(&json!({"format": 1, "files": count, "size": total, "shared": []}))?;
     out.seek(SeekFrom::End(0))?;
     out.write_all(&head)?;
     let start = out.stream_position()?;
@@ -262,11 +257,6 @@ impl Payload {
                     if entry.header().entry_type() != tar::EntryType::Regular {
                         return Err(format!("安装包里有不正常的内容：{rel}"));
                     }
-                    if rel == LAUNCHER {
-                        // the setup program itself, not part of the app
-                        io::copy(&mut entry, &mut io::sink()).map_err(|e| format!("安装包已损坏：{e}"))?;
-                        continue;
-                    }
                     let size = entry.size();
                     write(&rel, &mut entry, size)?;
                 }
@@ -291,7 +281,7 @@ mod tests {
         let setup = dir.path().join("setup.exe");
         std::fs::write(&setup, b"MZ setup program").unwrap();
         let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&setup).unwrap();
-        let (n, size) = build(src.path(), None, &mut f).unwrap();
+        let (n, size) = build(src.path(), &mut f).unwrap();
         drop(f);
         assert_eq!(n, 2);
         let p = Payload::open(&setup);
@@ -311,34 +301,33 @@ mod tests {
     }
 
     #[test]
-    fn launcher_entry_comes_first_and_is_not_installed() {
+    fn the_app_comes_first_and_can_be_unpacked_alone() {
         let src = tempfile::tempdir().unwrap();
+        // both would sort before it
+        std::fs::write(src.path().join("LICENSE.dll"), b"a").unwrap();
+        std::fs::write(src.path().join("A.exe"), b"MZ other").unwrap();
         std::fs::write(src.path().join("Lumi.exe"), b"MZ app".repeat(1000)).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let setup_ui = dir.path().join("ui.exe");
-        std::fs::write(&setup_ui, b"MZ setup ui".repeat(500)).unwrap();
         let setup = dir.path().join("setup.exe");
         std::fs::write(&setup, b"MZ stub").unwrap();
         let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&setup).unwrap();
-        let (n, size) = build(src.path(), Some(&setup_ui), &mut f).unwrap();
+        build(src.path(), &mut f).unwrap();
         drop(f);
-        assert_eq!((n, size), (1, 6000));
         let p = Payload::open(&setup);
-        assert!(p.ok());
-        assert_eq!((p.files, p.size), (1, 6000));
-        let ui = dir.path().join("unpacked-ui.exe");
-        p.extract_launcher(&ui).unwrap();
-        assert_eq!(std::fs::read(&ui).unwrap(), b"MZ setup ui".repeat(500));
+        let alone = dir.path().join("alone.exe");
+        p.extract_launcher(&alone).unwrap();
+        assert_eq!(std::fs::read(&alone).unwrap(), b"MZ app".repeat(1000));
+        // and it is installed with the rest
         let out = dir.path().join("out");
         let mut seen = vec![];
         p.extract(&out, &mut |_, r| seen.push(r.to_string())).unwrap();
-        assert_eq!(seen, ["Lumi.exe"]);
-        assert!(!out.join(".setup").exists());
-        // a payload without the setup program: the launcher refuses it
+        assert_eq!(seen, ["Lumi.exe", "LICENSE.dll", "A.exe"]);
+        // a payload without the app: the launcher refuses it
+        std::fs::remove_file(src.path().join("Lumi.exe")).unwrap();
         let plain = dir.path().join("plain.exe");
         std::fs::write(&plain, b"MZ").unwrap();
         let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&plain).unwrap();
-        build(src.path(), None, &mut f).unwrap();
+        build(src.path(), &mut f).unwrap();
         drop(f);
         assert!(Payload::open(&plain).extract_launcher(&dir.path().join("x.exe")).is_err());
     }

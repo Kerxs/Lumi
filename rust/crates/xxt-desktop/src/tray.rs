@@ -2,6 +2,7 @@
 //! window, balloon messages. Windows: Shell_NotifyIcon on a message-only window of the UI thread.
 //! Linux: a StatusNotifierItem (ksni; KDE, most desktops, GNOME with the AppIndicator extension)
 //! and desktop notifications; without a tray host `available()` is false and closing quits.
+//! macOS: a menu bar icon (tray-icon).
 
 #[cfg(windows)]
 mod imp {
@@ -354,15 +355,84 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// macOS: an icon in the menu bar.
+#[cfg(target_os = "macos")]
 mod imp {
-    pub fn install(_: &[u8], _: i32, _: i32) {}
-    pub fn available() -> bool {
-        false
+    use std::cell::RefCell;
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+
+    struct Tray {
+        icon: TrayIcon,
+        run: MenuItem,
     }
-    pub fn set_tip(_: &str, _: bool) {}
-    pub fn notify(_: &str, _: &str) {}
-    pub fn remove() {}
+
+    thread_local! {
+        static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
+    }
+
+    fn build(rgba: Vec<u8>, w: i32, h: i32) -> Result<Tray, String> {
+        let text = |e: &dyn std::fmt::Display| e.to_string();
+        let run = MenuItem::with_id("run", "开始运行", true, None);
+        let menu = Menu::with_items(&[
+            &MenuItem::with_id("show", "显示主窗口", true, None),
+            &run,
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("quit", "退出", true, None),
+        ])
+        .map_err(|e| text(&e))?;
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(|e: MenuEvent| match e.id().as_ref() {
+            "show" => crate::app::ui(crate::show_window),
+            "run" => crate::app::ui(|a| {
+                use slint::ComponentHandle;
+                if a.has_run() {
+                    a.w.global::<crate::Ctl>().invoke_stop();
+                } else {
+                    crate::show_window(a);
+                    a.w.global::<crate::Ctl>().invoke_start();
+                }
+            }),
+            "quit" => crate::app::ui(crate::quit),
+            _ => {}
+        })));
+        let icon = TrayIconBuilder::new()
+            .with_icon(Icon::from_rgba(rgba, w as u32, h as u32).map_err(|e| text(&e))?)
+            .with_tooltip("Lumi 课光")
+            .with_menu(Box::new(menu))
+            .build()
+            .map_err(|e| text(&e))?;
+        Ok(Tray { icon, run })
+    }
+
+    /// The menu bar takes icons only once the event loop runs.
+    pub fn install(rgba: &[u8], w: i32, h: i32) {
+        let rgba = rgba.to_vec();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || match build(rgba, w, h) {
+            Ok(t) => TRAY.with(|c| *c.borrow_mut() = Some(t)),
+            Err(e) => crate::gui_log(&format!("menu bar icon: {e}")),
+        });
+    }
+
+    pub fn available() -> bool {
+        TRAY.with(|t| t.borrow().is_some())
+    }
+
+    pub fn set_tip(text: &str, running: bool) {
+        TRAY.with(|t| {
+            if let Some(t) = t.borrow().as_ref() {
+                let _ = t.icon.set_tooltip(Some(text));
+                t.run.set_text(if running { "停止运行" } else { "开始运行" });
+            }
+        });
+    }
+
+    pub fn notify(title: &str, message: &str) {
+        crate::macsys::notify(title, message);
+    }
+
+    pub fn remove() {
+        TRAY.with(|t| t.borrow_mut().take());
+    }
 }
 
 pub use imp::{available, install, notify, remove, set_tip};
@@ -375,6 +445,10 @@ pub fn hint_once() {
     crate::prefs::set_bool("ui/trayHintShown", true);
     notify(
         "Lumi 课光 仍在后台运行",
-        "任务会继续进行。点击托盘图标可以重新打开窗口，右键可退出。",
+        if cfg!(target_os = "macos") {
+            "任务会继续进行。点程序坞或菜单栏里的图标可以重新打开窗口，菜单栏图标里可以退出。"
+        } else {
+            "任务会继续进行。点击托盘图标可以重新打开窗口，右键可退出。"
+        },
     );
 }

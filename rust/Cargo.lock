@@ -2583,8 +2583,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-winit"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d170c0918bd38f3afd3dcced2056f8741b8652867ab2554d58a47ad870eab09"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2604,7 +2602,7 @@ dependencies = [
  "imgref",
  "itertools",
  "lyon_path",
- "muda",
+ "muda 0.21.2",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -2752,8 +2750,6 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-femtovg"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f4efddbd0a02cc8f0ea1b9bb308e3ec7fe2feefdcf1bc43fb17d450e8285573"
 dependencies = [
  "const-field-offset",
  "femtovg",
@@ -3624,6 +3620,26 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "png",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "muda"
+version = "0.22.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5073c48b89ec3e90a41614d8cce4872454709a1247ff1dd7e78796fd7ff6343"
+dependencies = [
+ "block2 0.6.2",
+ "crossbeam-channel",
+ "dpi",
+ "keyboard-types",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "png",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -6158,6 +6174,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tray-icon"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c4ea5f492c12baa44222dfec8412992f5f5ddec759282c5d270e52ab0211ebd"
+dependencies = [
+ "crossbeam-channel",
+ "muda 0.22.3",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "png",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7703,6 +7737,9 @@ dependencies = [
  "i-slint-backend-testing",
  "ksni",
  "libloading",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "once_cell",
  "parking_lot",
  "png",
@@ -7713,6 +7750,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tempfile",
+ "tray-icon",
  "ureq",
  "url",
  "windows",
@@ -7724,6 +7762,18 @@ dependencies = [
  "xxt-winsetup",
  "xxt-worker",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "xxt-ffi"
+version = "1.2.0-Beta3"
+dependencies = [
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "url",
+ "xxt-android",
+ "xxt-core",
 ]
 
 [[package]]
@@ -7756,12 +7806,7 @@ dependencies = [
 name = "xxt-setup"
 version = "1.2.0-Beta3"
 dependencies = [
- "i-slint-backend-testing",
  "liblzma",
- "png",
- "serde_json",
- "slint",
- "slint-build",
  "windows-sys 0.60.2",
  "winresource",
  "xxt-winsetup",

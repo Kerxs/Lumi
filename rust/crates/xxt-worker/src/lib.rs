@@ -57,10 +57,10 @@ impl Input for Stdin {
     }
 }
 
-/// Linux: the data key every process loads itself (the keyring or `data.key`, see
+/// Linux and macOS: the data key every process loads itself (the keyring or `data.key`, see
 /// `xxt_core::syskey`). Windows (DPAPI) and Android (the app hands the key over) need nothing.
 pub fn load_data_key(data_dir: &Path) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     xxt_core::syskey::load(data_dir)?;
     let _ = data_dir;
     Ok(())
@@ -94,7 +94,21 @@ fn setup(data_dir: &Path) {
     }
 }
 
+/// macOS: ⌘Q ends the window's process at once, without its own clean-up. A task whose window is gone
+/// ends too, instead of going on unseen.
+fn end_with_the_window() {
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| {
+        let parent = std::os::unix::process::parent_id();
+        while std::os::unix::process::parent_id() == parent {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        std::process::exit(xxt_core::run::EXIT_STOPPED);
+    });
+}
+
 fn worker(config: PathBuf, data_dir: PathBuf) -> i32 {
+    end_with_the_window();
     setup(&data_dir);
     xxt_core::telemetry::install_panic_hook("worker.crash");
     let ini = xxt_core::run::load_config(&config);
@@ -109,6 +123,7 @@ fn worker(config: PathBuf, data_dir: PathBuf) -> i32 {
 }
 
 fn list_courses(config: PathBuf, data_dir: PathBuf) -> i32 {
+    end_with_the_window();
     setup(&data_dir);
     let ini = xxt_core::run::load_config(&config);
     xxt_core::rules::activate(&data_dir, Some(&ini), xxt_core::rules::should_fetch(), false);

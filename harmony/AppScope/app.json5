@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "io.github.kerxs.lumi",
+    "vendor": "Kerxs",
+    // versionCode: the same rule as the Android app (CLAUDE.md, 版本号)
+    "versionCode": 110193,
+    "versionName": "1.2.0-Beta3",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

@@ -96,6 +96,125 @@ jobs:
             ${{ runner.temp }}/screen/*
           retention-days: 7
 
+  macos:
+    name: macOS (clippy, test, package, screenshot)
+    # Apple silicon; the x86_64 half of the app is built here too and run under Rosetta
+    runs-on: macos-15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # without the crates that are for Windows or Linux only
+      - name: clippy
+        working-directory: rust
+        run: cargo clippy --keep-going --workspace --all-targets --exclude xxt-setup --exclude xxt-uninstall --exclude xxt-preview -- -D warnings
+      - name: tests
+        working-directory: rust
+        run: cargo test --workspace --exclude xxt-setup --exclude xxt-uninstall --exclude xxt-preview --exclude xxt-winsetup
+        env:
+          XXTPLUS_TELEMETRY_URL: 'off'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Captcha model
+        run: |
+          pip download "ddddocr==1.6.1" --no-deps -d "$RUNNER_TEMP/ddddocr"
+          python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
+      - name: build_macos.sh
+        run: sh build_macos.sh "$RUNNER_TEMP/ddddocr/common_old.onnx"
+      - name: Disk image, signature, both architectures, command line, window (temporary home)
+        run: sh packaging/macos/ci_smoke.sh "$(ls dist/Lumi-macOS-universal-*.dmg)" "$RUNNER_TEMP/smoke"
+      - name: Command line run against the mock server (debug build)
+        working-directory: rust
+        run: |
+          cargo build -p xxt-desktop
+          cargo build -p xxt-core --example mock_server
+          sh ../packaging/linux/ci_cli_mock.sh target/debug/xxt-desktop target/debug/examples/mock_server "$RUNNER_TEMP/cli"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          path: |
+            dist/Lumi-macOS-universal-*.dmg
+            ${{ runner.temp }}/smoke/*.png
+            ${{ runner.temp }}/smoke/*.log
+            ${{ runner.temp }}/cli/*.txt
+          retention-days: 7
+
+  ios:
+    name: iOS (package, UI tests in a simulator)
+    # Xcode 26: the background task of iOS 26 needs its SDK
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Captcha model
+        run: |
+          pip download "ddddocr==1.6.1" --no-deps -d "$RUNNER_TEMP/ddddocr"
+          python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
+      - name: build_ios.sh (unsigned package)
+        run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx"
+      - name: UI tests against the mock server (debug build)
+        run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx" --test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios
+          path: |
+            dist/Lumi-iOS-*.ipa
+            ios/build/test/result.xcresult
+          retention-days: 7
+
+  harmony:
+    name: HarmonyOS (core, package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: System library of the SDK's tools
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev
+      # HarmonyOS's command line tools (compiler, hvigor, ohpm); v2.0.0
+      - uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721
+        with:
+          version: 6.1.1.280
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Captcha model
+        run: |
+          pip download "ddddocr==1.6.1" --no-deps -d "$RUNNER_TEMP/ddddocr"
+          python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
+      - name: build_harmony.ps1 (unsigned package)
+        shell: pwsh
+        run: ./build_harmony.ps1 -Model "$env:RUNNER_TEMP/ddddocr/common_old.onnx"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmony
+          path: dist/Lumi-HarmonyOS-*.hap
+          retention-days: 7
+
   android:
     name: Android build (Rust core via cargo-ndk)
     runs-on: ubuntu-latest

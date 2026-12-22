@@ -28,16 +28,30 @@ pub fn cookies_path() -> PathBuf {
 }
 
 /// The desktop app's data folder (the window, its task processes and `lumi --cli`):
-/// %APPDATA%\Lumi on Windows, `$XDG_DATA_HOME/Lumi` (normally ~/.local/share/Lumi) elsewhere.
+/// %APPDATA%\Lumi on Windows, `~/Library/Application Support/Lumi` on macOS,
+/// `$XDG_DATA_HOME/Lumi` (normally ~/.local/share/Lumi) elsewhere.
 pub fn default_desktop_data_dir() -> PathBuf {
     #[cfg(windows)]
     {
         default_windows_data_dir()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_library("Application Support").join(WINDOWS_DATA_NAME)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         xdg_home("XDG_DATA_HOME", ".local/share").join(WINDOWS_DATA_NAME)
     }
+}
+
+/// `~/Library/<name>` (macOS).
+pub fn mac_library(name: &str) -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Library")
+        .join(name)
 }
 
 /// An XDG base folder: the variable when it holds an absolute path (the spec ignores relative

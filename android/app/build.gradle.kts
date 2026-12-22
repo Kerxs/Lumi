@@ -55,6 +55,10 @@ val cargoBuild by tasks.registering(Exec::class) {
         "--remap-path-prefix=$cargoHome=cargo",
         "--remap-path-prefix=${rustDir.canonicalPath}=xxtplus",
         "--remap-path-prefix=${rustDir.absolutePath}=xxtplus",
+        // identical functions once (the Windows linker does this by itself) and compact relocations
+        // (Android 6.0+): 0.8 MB less of each installed library
+        "-Clink-arg=-Wl,--icf=all",
+        "-Clink-arg=-Wl,--pack-dyn-relocs=android",
     ).joinToString("\u001f"))
     commandLine("cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "24",
         "-o", rustLibs.get().asFile.path, "build", "--release", "-p", "xxt-android",

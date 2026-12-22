@@ -265,7 +265,7 @@ fn snap(a: &App, file: &str) {
     }
 }
 
-/// Elsewhere: Slint's own picture (the preview is a separate X11 window there).
+/// Elsewhere: Slint's own picture (on Linux the preview is a separate X11 window).
 #[cfg(not(windows))]
 fn winsnap(a: &App, file: &str) {
     snap(a, file)

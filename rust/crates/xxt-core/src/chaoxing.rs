@@ -1133,7 +1133,7 @@ impl Chaoxing {
                     emit_video_preview(&fresh, job);
                 }
             }
-            let dt = Instant::now().saturating_duration_since(last_iter).as_secs_f64();
+            let dt = pause::watched(Instant::now().saturating_duration_since(last_iter).as_secs_f64());
             last_iter = Instant::now();
             play_time = (play_time + dt).min(duration as f64);
             progress(&name, play_time, duration as f64);

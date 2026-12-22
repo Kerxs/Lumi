@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -142,6 +143,12 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
         SettingsModel.save(ctx)
     }
 
+    // debug builds only, and not the recordings' build (its core says so)
+    val debugTools by produceState(false) {
+        value = HotLoader.debuggable(ctx) && withContext(Dispatchers.IO) {
+            runCatching { JSONObject(TaskBridge.debugState(ctx)).optBoolean("available") }.getOrDefault(false)
+        }
+    }
     PageSwitch(page, { if (it.isEmpty()) 0 else 1 }) { current ->
         if (current.isEmpty()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.pad),
@@ -149,7 +156,7 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
                 PageHeader("设置", "修改后自动保存")
                 // heading → entries → the entry's page (which may open a further one, e.g. 选择服务商)
                 listOf("账号与运行" to listOf("account", "run"), "任务" to listOf("auto", "tiku", "answer", "notify"),
-                    "应用" to listOf("ui", "data", "update", "about") + if (HotLoader.debuggable(ctx)) listOf("debug") else emptyList()
+                    "应用" to listOf("ui", "data", "update", "about") + if (debugTools) listOf("debug") else emptyList()
                 ).forEach { (heading, ids) ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(heading, Modifier.padding(start = 6.dp), color = X.colors.accent, fontSize = 13.sp,
@@ -277,11 +284,7 @@ private fun RunParamsPage(snackbar: SnackbarHostState) {
         BasicFields(listOf("common.course_list"))
     }
     XCard(Modifier.fillMaxWidth(), title = "运行", subtitle = "并行和重试") {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.warningSoft)
-            .padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text("视频倍速已失效，统一按 1 倍速完整观看，看完并经平台确认后即完成。",
-                color = c.warning, fontSize = 12.sp)
-        }
+        Text("视频统一按 1 倍速完整观看，看完并经平台确认后即完成。", color = c.faint, fontSize = 12.sp)
         BasicFields(listOf("common.jobs", "common.retry_interval", "common.notopen_action"))
     }
 }

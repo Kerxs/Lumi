@@ -24,6 +24,7 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | ICU4X 组件（icu_*、zerovec 等） | 2.x | Unicode-3.0 | 界面文字排版 |
 | parley、parley_engine | 0.12 | MIT 或 Apache-2.0；parley_engine 有本项目的修改（`rust/patches/README.md`） | 界面文字排版 |
 | tiny-skia、femtovg | 0.12 / 0.28 | BSD-3-Clause / MIT 或 Apache-2.0 | 界面绘制 |
+| objc2 系列 | 见 `Cargo.lock` | MIT（部分为 Zlib 或 Apache-2.0 可选） | macOS 版的窗口、通知和菜单栏 |
 | jni | 0.21 | MIT 或 Apache-2.0 | 手机版 Kotlin 与 Rust 的接口 |
 | windows（微软） | 0.62 | MIT 或 Apache-2.0 | 电脑版屏幕读题（UI Automation 读取和填写页面） |
 

@@ -1,75 +1,22 @@
-//! The hot fix download in the title bar (1.1.0): the icon's four-pointed star turns smoothly into
-//! a ring that fills with the download; when the hot fix is ready the ring pulses once and the
+//! The hot fix download in the title bar (1.1.0): the icon's ring of light turns smoothly into a
+//! ring that fills with the download; when the hot fix is ready the ring pulses once and the
 //! notice grows out of the icon to the middle of the window (`HotfixReveal`, dialogs.slint). When
-//! the notice is closed the ring turns back into the star.
+//! the notice is closed the progress ring turns back into the icon.
 //!
-//! The shapes are computed here (Slint cannot morph paths): the star's outline (the same curves as
-//! `splash.slint` `Star`, `render_icon.star_points(38, 10)`) is sampled to `POINTS` points, the
-//! circle to the same number, and each frame draws the points in between. A timer steps the
-//! animation only while something moves (no endless animation); with 界面动画 off nothing morphs
-//! and the notice simply opens.
+//! The progress ring lies on the icon's own (`render_icon.RADIUS`), so the change is a cross-fade.
+//! A timer steps the animation only while something moves (no endless animation); with 界面动画
+//! off nothing changes and the notice simply opens.
 
 use crate::app::{with_app, App};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-const POINTS: usize = 64;
-const RADIUS: f32 = 36.0;
-const MORPH: f32 = 0.40; // seconds, star <-> ring
+const RADIUS: f32 = 35.0;
+const MORPH: f32 = 0.40; // seconds, icon <-> progress ring
 const FILL: f32 = 0.15; // seconds for the arc to catch up with the download
 const PULSE: f32 = 0.24;
 const FRAME: Duration = Duration::from_millis(16);
-
-// The star in its 128-unit grid: four cubic curves (splash.slint `Star`).
-const STAR: [[(f32, f32); 4]; 4] = [
-    [(64.0, 26.0), (66.5, 37.78), (74.0, 61.5), (102.0, 64.0)],
-    [(102.0, 64.0), (74.0, 66.5), (66.5, 90.22), (64.0, 102.0)],
-    [(64.0, 102.0), (61.5, 90.22), (54.0, 66.5), (26.0, 64.0)],
-    [(26.0, 64.0), (54.0, 61.5), (61.5, 37.78), (64.0, 26.0)],
-];
-
-fn cubic(c: &[(f32, f32); 4], t: f32) -> (f32, f32) {
-    let u = 1.0 - t;
-    let (a, b, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t);
-    let e = t * t * t;
-    (
-        a * c[0].0 + b * c[1].0 + d * c[2].0 + e * c[3].0,
-        a * c[0].1 + b * c[1].1 + d * c[2].1 + e * c[3].1,
-    )
-}
-
-/// The star's outline, clockwise from the top point.
-fn star_points() -> Vec<(f32, f32)> {
-    let per = POINTS / STAR.len();
-    STAR.iter()
-        .flat_map(|c| (0..per).map(move |i| cubic(c, i as f32 / per as f32)))
-        .collect()
-}
-
-/// The circle, clockwise from the top, point for point opposite the star's.
-fn circle_points() -> Vec<(f32, f32)> {
-    (0..POINTS)
-        .map(|i| {
-            let a = -std::f32::consts::FRAC_PI_2 + i as f32 / POINTS as f32 * std::f32::consts::TAU;
-            (64.0 + RADIUS * a.cos(), 64.0 + RADIUS * a.sin())
-        })
-        .collect()
-}
-
-/// SVG path commands of the shape `t` of the way from the star (0) to the circle (1).
-pub fn shape(t: f32) -> String {
-    let t = t.clamp(0.0, 1.0);
-    let (s, c) = (star_points(), circle_points());
-    let mut out = String::new();
-    for (i, (a, b)) in s.iter().zip(&c).enumerate() {
-        let x = a.0 + (b.0 - a.0) * t;
-        let y = a.1 + (b.1 - a.1) * t;
-        out.push_str(&format!("{} {x:.2} {y:.2} ", if i == 0 { "M" } else { "L" }));
-    }
-    out.push('Z');
-    out
-}
 
 /// The progress arc: clockwise from the top, `p` of the way round (a full circle at 1).
 pub fn arc(p: f32) -> String {
@@ -97,7 +44,7 @@ fn ease(t: f32) -> f32 {
 
 #[derive(Default)]
 struct State {
-    /// The morph, 0 star .. 1 ring, and where it is heading.
+    /// The change, 0 icon .. 1 progress ring, and where it is heading.
     t: f32,
     to: f32,
     /// What the arc shows, and the download it follows.
@@ -161,7 +108,7 @@ pub fn finished(a: &mut App, notice: Option<(String, String)>) {
     kick(a);
 }
 
-/// The notice was closed: back to the star.
+/// The notice was closed: back to the icon.
 pub fn closed(a: &App) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -278,7 +225,7 @@ fn draw(a: &App) {
     let c = a.ctl();
     let e = ease(t);
     c.set_hotfix_badge(t > 0.0);
-    c.set_hotfix_shape(SharedString::from(shape(e)));
+    c.set_hotfix_shape(SharedString::from(arc(1.0)));
     c.set_hotfix_morph(e);
     c.set_hotfix_arc(SharedString::from(if t >= 1.0 { arc(shown) } else { String::new() }));
     c.set_hotfix_scale(pulse);
@@ -289,23 +236,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn star_and_circle_line_up_point_for_point() {
-        let (s, c) = (star_points(), circle_points());
-        assert_eq!((s.len(), c.len()), (POINTS, POINTS));
-        // both start at the top and go clockwise: the star's tips sit on the circle's quarters
-        assert_eq!(s[0], (64.0, 26.0));
-        assert!((c[0].0 - 64.0).abs() < 1e-3 && (c[0].1 - (64.0 - RADIUS)).abs() < 1e-3);
-        assert_eq!(s[POINTS / 4], (102.0, 64.0));
-        assert!((c[POINTS / 4].0 - (64.0 + RADIUS)).abs() < 1e-3);
-        assert!(shape(0.0).starts_with("M 64.00 26.00 "));
-        assert!(shape(1.0).starts_with(&format!("M 64.00 {:.2} ", 64.0 - RADIUS)));
-        assert!(shape(0.5).ends_with('Z'));
-    }
-
-    #[test]
     fn arc_grows_clockwise_and_closes() {
         assert_eq!(arc(0.0), "");
-        assert!(arc(0.25).contains(" 0 0 1 100.00 64.00"), "a quarter: to 3 o'clock, small arc");
+        assert!(arc(0.25).contains(" 0 0 1 99.00 64.00"), "a quarter: to 3 o'clock, small arc");
         assert!(arc(0.75).contains(" 0 1 1 "), "past half: the large arc");
         assert_eq!(arc(1.0).matches(" A ").count(), 2, "a full circle is two halves");
     }

@@ -1,4 +1,4 @@
-//! Linux desktop: where the data key of `secret.rs` comes from. Every process that reads or writes
+//! Linux and macOS desktop: where the data key of `secret.rs` comes from. Every process that reads or writes
 //! account data (the window, each task process, `lumi --cli`) calls [`load`] once at start.
 //!
 //! 1. `XXTPLUS_DATA_KEY` (tests) wins.
@@ -7,6 +7,9 @@
 //!    or a new one stored there.
 //! 4. No Secret Service (a server, an AI agent's virtual machine, SSH without a session bus): a
 //!    new `data.key`.
+//!
+//! macOS always uses `data.key`: Lumi is signed ad hoc there, and the login keychain would ask the
+//! user again after every update and hot fix (each has another signature).
 //!
 //! Once `data.key` exists it is always used, so a start without the keyring later never forks the
 //! key. A value that was encrypted with the keyring's key and cannot be read now reads as empty
@@ -110,7 +113,7 @@ fn keyring_with_patience() -> Option<[u8; 32]> {
 
 /// The key stored in the default collection, or a new one stored there. None when there is no
 /// Secret Service or it refused (locked and the user cancelled the unlock).
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 fn keyring() -> Option<[u8; 32]> {
     use secret_service::blocking::SecretService;
     use secret_service::EncryptionType;
@@ -132,7 +135,7 @@ fn keyring() -> Option<[u8; 32]> {
     Some(key)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
 fn keyring() -> Option<[u8; 32]> {
     let _ = (LABEL, ATTRIBUTES);
     None

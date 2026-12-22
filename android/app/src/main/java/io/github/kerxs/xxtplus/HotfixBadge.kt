@@ -41,7 +41,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -55,56 +54,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /*
- * The hot fix download in the brand icon (desktop hotfixbadge.rs): the star turns into a ring that
+ * The hot fix download in the brand icon (desktop hotfixbadge.rs): the ring of light turns into a ring that
  * fills with the download; when the hot fix is ready the ring pulses and the notice grows out of
- * the icon to the middle of the screen (HotfixReveal). Closing it turns the ring back into the star.
- * With 界面动画 off nothing morphs and the notice simply appears.
+ * the icon to the middle of the screen (HotfixReveal). Closing it brings the icon back.
+ * With 界面动画 off nothing changes and the notice simply appears.
  */
 
-private const val POINTS = 64
-private const val RADIUS = 36f
+private const val RADIUS = 35f     // on the icon's own ring
 private val InOut = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val Grow = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
-// The star's four curves in the 128-unit grid (Splash.kt starPath, splash.slint Star).
-private val STAR = arrayOf(
-    floatArrayOf(64f, 26f, 66.5f, 37.78f, 74f, 61.5f, 102f, 64f),
-    floatArrayOf(102f, 64f, 74f, 66.5f, 66.5f, 90.22f, 64f, 102f),
-    floatArrayOf(64f, 102f, 61.5f, 90.22f, 54f, 66.5f, 26f, 64f),
-    floatArrayOf(26f, 64f, 54f, 61.5f, 61.5f, 37.78f, 64f, 26f),
-)
-
-/** The star's outline, then the circle, clockwise from the top: point for point. */
-private val STAR_POINTS: List<Offset> = STAR.flatMap { c ->
-    val per = POINTS / STAR.size
-    (0 until per).map { i ->
-        val t = i.toFloat() / per
-        val u = 1 - t
-        val a = u * u * u; val b = 3 * u * u * t; val d = 3 * u * t * t; val e = t * t * t
-        Offset(a * c[0] + b * c[2] + d * c[4] + e * c[6], a * c[1] + b * c[3] + d * c[5] + e * c[7])
-    }
-}
-private val CIRCLE_POINTS: List<Offset> = (0 until POINTS).map { i ->
-    val a = -PI / 2 + i.toDouble() / POINTS * 2 * PI
-    Offset(64f + RADIUS * cos(a).toFloat(), 64f + RADIUS * sin(a).toFloat())
-}
-
-private fun morphPath(t: Float, k: Float) = Path().apply {
-    for (i in 0 until POINTS) {
-        val p = androidx.compose.ui.geometry.lerp(STAR_POINTS[i], CIRCLE_POINTS[i], t)
-        if (i == 0) moveTo(p.x * k, p.y * k) else lineTo(p.x * k, p.y * k)
-    }
-    close()
-}
-
-/** The brand row's icon: the app icon, or while a hot fix downloads the star-to-ring badge. */
+/** The brand row's icon: the app icon, and over it the progress ring while a hot fix downloads. */
 @Composable
 fun BrandIcon(modifier: Modifier = Modifier) {
     val m = X.motion
@@ -113,13 +77,11 @@ fun BrandIcon(modifier: Modifier = Modifier) {
     val fill by animateFloatAsState(HotLoader.progress ?: 0f, tween(if (m.enabled) 150 else 0), label = "hotfixFill")
     val pulse by animateFloatAsState(if (HotLoader.pending != null && fill >= 0.999f) 1.14f else 1f, tween(120), label = "hotfixPulse")
     Box(modifier.size(36.dp).onGloballyPositioned { Brand.iconRect = it.boundsInRoot() }) {
-        Image(painterResource(R.drawable.brand_icon), null, Modifier.fillMaxSize().alpha(if (morph > 0f) 0f else 1f))
-        if (morph > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = pulse; scaleY = pulse }) {
+        Image(painterResource(R.drawable.brand_icon), null, Modifier.fillMaxSize())
+        if (morph > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = morph; scaleX = pulse; scaleY = pulse }) {
             val k = size.width / 128f
-            drawRoundRect(Color(0xFF111111), cornerRadius = CornerRadius(28f * k))
-            val shape = morphPath(morph, k)
-            drawPath(shape, Color.White.copy(alpha = 1f - morph))
-            if (morph > 0.01f) drawPath(shape, Color(0xFF4A4A4A), style = Stroke(10f * k * morph))
+            drawRoundRect(Color(0xFF0C0D1C), cornerRadius = CornerRadius(28f * k))
+            drawCircle(Color(0xFF4A4A4A), RADIUS * k, style = Stroke(10f * k))
             if (morph >= 1f && fill > 0.001f) {
                 val r = RADIUS * k
                 drawArc(Color.White, -90f, 360f * fill, useCenter = false,
@@ -165,7 +127,7 @@ fun HotfixReveal(label: String, notes: String, close: () -> Unit) {
             .offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
             .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
             .clip(RoundedCornerShape(with(density) { corner.toDp() }))
-            .background(lerp(Color(0xFF111111), c.surface, t))) {
+            .background(lerp(Color(0xFF0C0D1C), c.surface, t))) {
             // laid out at the final width from the start: the card grows towards its real size
             Column(Modifier
                 .wrapContentSize(Alignment.TopStart, unbounded = true)

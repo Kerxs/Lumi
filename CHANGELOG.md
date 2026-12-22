@@ -4,6 +4,23 @@
 
 ## 未发布
 
+- 改进（图标，1.2.0）：新图标“日冕光环”，换到全部平台（exe、托盘、手机桌面和通知、iOS、鸿蒙、安装和卸载界面）。图形由 `assets/render_icon.py` 算出，另有两个无脚本的动画 SVG（`assets/make_icon_svg.py`）。启动动画（电脑 `splash.slint`、手机 `Splash.kt`）和热更新的进度图标改成同一套图形：光环先画一圈，合拢后四芒星才亮起。开关和时机不变。
+- 改进（体积，1.2.0，功能不变）：Windows 安装程序 12.8 → 11.5 MiB。安装界面并入主程序（`xxt-desktop/src/setup.rs`，`--setup`），安装包里只剩一份程序，启动器先单独解出 `Lumi.exe` 再运行；命令行参数、退出码、文件名和安装位置不变。字形表每个字形只存 md5 的前 6 字节（591 → 207 KB，对样本逐个比对仍一致）。Slint 去掉用不到的 SVG 解码器（`rust/patches/`）。安卓和鸿蒙的原生库合并相同函数；鸿蒙包内的原生库压缩存放（安装时由系统解开）。
+- 修复（手机通知，1.2.0）：任务通知收起时只有一行，章节名和文件名一长就看不全，百分比也被截掉。现在百分比单独显示，展开后显示完整的课程、章节和文件名；换章节时不再留着上一个文件的名字和进度（`RunNotice.kt`，测试 `RunNoticeTest`）。
+- 修复（手机，1.2.0）：应用里固定深色（或浅色）主题而系统是另一种时，状态栏的时间、电量和导航栏图标与背景同色，几乎看不见；现在跟随应用自己的主题（`Theme.kt`，测试 `SystemBarsTest`）。
+- 新增（宣传，不影响应用）：电脑和手机的介绍视频、教程按新图标重录重剪，加一个全平台视频；`.github/workflows/promo.yml` 在 GitHub 的机器上录 Linux、macOS 窗口和 iPhone 模拟器的画面（`promo` 特性，产物只有视频）。网站和 README 同步更新。
+- 修复（CI）：Linux 屏幕读题测试在浏览器第一次启动较慢时没等页面打开就按快捷键，偶尔失败；现在先等页面被打开（`packaging/screen_e2e.py`）。
+
+- 新增（平台，1.2.0，测试版）：macOS、iOS、鸿蒙手机 / 平板 / 电脑版。任务逻辑仍只在 `xxt-core`，现有三端的行为不变。都还没有在真机上验证，只发测试版；都没有屏幕读题。
+  - macOS：就是电脑版的 Slint 界面（`macsys.rs`、`unixsock.rs`，菜单栏图标，预览用系统 WebView），Apple 芯片和 Intel 合成一个 dmg（`build_macos.sh`），临时签名、不公证；热更新平台名 `macos-aarch64` / `macos-x86_64`。
+  - iOS（`ios/`，SwiftUI，iOS 17+）和鸿蒙（`harmony/`，ArkUI，API 12+，宽窗口两栏）：核心经新的 `rust/crates/xxt-ffi`（C 接口）调用。表单显示规则（`form.rs`）、运行状态和暂停计时（`view.rs`）放在这里两端共用，界面只负责显示。没有独立任务进程，停止改为请求任务在下一个安全点结束；热更新只用规则值，不下载程序。
+  - 后台：鸿蒙申请长时任务；iOS 26 起申请 `BGContinuedProcessingTask`。拿不到或被系统结束时先暂停任务（`view::suspend`），回到前台自动继续；视频循环里超过 45 秒的一步在这两个系统上不算观看时长（`pause::watched`），不会把挂起的时间算进去。不用播放静音音频等办法绕过系统限制。
+  - 测试：`xxt-ffi` 的单元测试和 `tests/in_process.rs`（同一进程里运行、暂停、停止、再运行）；CI 新任务 `macos`、`ios`（模拟器界面测试，含切后台）、`harmony`。
+  - 鸿蒙在 DevEco 的手机和电脑模拟器里实测后修正：任务进度、题目答案和设置项在列表里不刷新，底部 / 侧边图标显示成彩色表情，弹窗遮罩没盖住状态栏；声明的字数一开始显示“0 / 1”（iOS 相同）。`build_harmony.ps1` 能在带中文的文件夹里构建。
+- 移除：已失效的视频倍速选项（电脑首页“基本参数”、手机“运行”页的提示、配置模板里的 `speed`）。视频一直按 1 倍速观看，旧配置里的这一项会被忽略。
+- 修复（Linux 屏幕读题）：Chrome 等浏览器里的填空题填不进去。这些浏览器在 Linux 上不提供写入文字的无障碍接口，改为把光标放进输入框再用键盘输入（X11 / XWayland），填完仍重新读取核对；焦点不在那个输入框时不输入。
+- 修复（核心）：等网络、等暂停的循环收到停止请求时立即结束，不再等到网络恢复或继续。
+
 - 开发工具（1.2.0，不影响应用）：规则包和热更新的签名工具从 Python（`packaging/rules.py`、`hotfix.py`、`ed25519.py`）换成 Rust 的 `rust/crates/xxt-release`（`cargo run -p xxt-release -- rules|hotfix build|revoke|publish`，`rules genkey`），签名与应用共用 `ed25519-dalek`，清单读取、版本号显示、平台程序名直接用 `xxt_core::rules` / `hotpatch`，仓库少一种语言。行为不变：私钥位置、和 `PUBLIC_KEY` 不匹配时拒绝签名、从渠道 / 本机上次 / 旧渠道接着编号、`MAJOR` 改动拒绝热更新、只打印上传命令。新增 `--base <提交>`（本地同名 tag 不是这个版本的提交时，指定和哪个提交比较）和 `--out <文件夹>`（输出到别处预演）。签名内容与 Python 版逐字节相同（用测试私钥对真实的渠道清单、带特殊字符的清单和内置规则对比过；用正式私钥重新签渠道上的 seq 3 清单，签名与已发布的一致）。测试：`xxt-release/tests/tool.rs` 13 项（由原 Python 测试搬来，加上应用自己的 `read_manifest` / `hotpatch::select` 能读回）。CI 去掉 `python -m unittest` 一步。
 - 修复（答题，热更新 Version 1.1.0-Hotfix 0.0.1，Kerxs/Lumi#5–#8）：章节检测和作业的题目字体解密失效，日志和预览里题目是乱码（如“知岎”就屨对岄身条件），题库命中不了，只能问 AI，token 用量大。原因：`font.rs` 只按字形名字 `uniXXXX` 找加密字体里的字，字体没有字形名字（post 表 format 3）时映射是空的，一个字都不换，也不记日志（旧的 Python 实现用 fontTools，会从 cmap 补出名字，所以以前正常）。现在按字体的 Unicode cmap 找字（和浏览器、油猴脚本一样），有名字的照旧兜底；映射的键改为字符。每页解密不全时记一行“题目字体解密：加密字体有 N 个字，M 个没能还原”，映射为空时也说明，以后能直接从日志看出来。另外章节检测页返回 403 等非 200 时不再按题目页解析（以前每次重试都多打一行“未找到字体文件”，看起来像解密坏了），“无效响应”那一行带上页面标题。测试：`fonts_without_glyph_names_are_decoded_through_the_cmap`、`characters_the_table_lacks_stay_and_are_counted`（测试字体由 `rust/tools/gen_font_fixture.py` 生成，没有名字的那个在修复前映射为空）、`forbidden_work_page_is_not_parsed_for_questions`（修复前失败）。兼容：设置不变。
 - 新增（屏幕读题，1.2.0）：读取屏幕上正在打开的题目页面（随堂练习、课堂活动、考试），用已配置的题库 / AI 作答，按设置自动填写、自动交卷。设置新分组“屏幕读题”（`screen.enabled` 默认关、`screen.auto_fill`、`screen.auto_submit` 默认开、`screen.hotkey` 电脑默认 Ctrl+Alt+Q）；打开时先弹说明（考试中使用的后果由用户自己承担），电脑用确认对话框、手机用字段的 `confirm`。只在用户按快捷键 / 托盘菜单 / 点悬浮按钮时读一次，不在后台读取；页面设置了防截屏（Windows 窗口显示保护、安卓 `FLAG_SECURE`）就提示“这个页面不允许读取”，不做任何针对监考或防作弊机制的规避。

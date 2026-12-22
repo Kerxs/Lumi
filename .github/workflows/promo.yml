@@ -1,0 +1,84 @@
+name: Promo footage
+
+# Films the Linux, macOS and iOS apps with the made-up course (cargo feature `promo`) for the
+# all-platforms video: the developer has no Mac and no Linux. Nothing is released; these builds are
+# not kept, only their videos. Runs when the filming scripts change, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - promo/ci_footage.py
+      - .github/workflows/promo.yml
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }} window
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: macos, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: promo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fonts-noto-cjk libxkbcommon-dev libxkbcommon-x11-0 libgl1-mesa-dri libegl1 libfontconfig1-dev
+      - name: Build (made-up run)
+        working-directory: rust
+        run: cargo build --profile promo -p xxt-desktop --features promo
+      - name: Film
+        run: |
+          pip install imageio-ffmpeg
+          FFMPEG=$(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+          RUN=
+          if [ "$RUNNER_OS" = Linux ]; then RUN='xvfb-run -a -s "-screen 0 2560x1600x24"'; fi
+          eval "$RUN python promo/ci_footage.py rust/target/promo/xxt-desktop \"$FFMPEG\" \"$RUNNER_TEMP/footage\" ${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: footage-${{ matrix.name }}
+          path: ${{ runner.temp }}/footage/*
+          retention-days: 7
+
+  ios:
+    name: iPhone simulator
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: promo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Captcha model
+        run: |
+          pip download "ddddocr==1.6.1" --no-deps -d "$RUNNER_TEMP/ddddocr"
+          python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
+      - name: Film
+        run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx" --promo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: footage-ios
+          path: ios/build/promo/*
+          retention-days: 7

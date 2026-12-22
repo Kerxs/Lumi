@@ -600,7 +600,7 @@ export component SettingsPage inherits Rectangle {
                 // ---------- 数据与隐私
                 if Ctl.section == "data": Card {
                     title: "数据与隐私";
-                    subtitle: "配置、cookies 和日志位于 %APPDATA%\\Lumi";
+                    subtitle: "配置、cookies 和日志位于 " + Ctl.data-dir-text;
                     icon: Icons.shield;
                     SettingRow {
                         label: "配置目录";
@@ -711,7 +711,7 @@ export component SettingsPage inherits Rectangle {
                     Divider { }
                     SettingRow {
                         label: "开屏动画";
-                        hint: "重放启动时的星芒点亮";
+                        hint: "重放启动时的光环动画";
                         AppButton { text: "重放"; glyph: Icons.refresh; clicked => { Ctl.debug("splash"); } }
                     }
                 }

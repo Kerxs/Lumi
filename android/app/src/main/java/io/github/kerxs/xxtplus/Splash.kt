@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,10 +32,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -83,26 +88,30 @@ private val InOutCubic = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 enum class SplashPhase { Splash, Fly, Done }
 
-/**
- * The icon's four-point star (assets/render_icon.py `star_points(38, 10)`, the same curves as the
- * desktop splash.slint `Star`), in a 128-unit box scaled to [size].
- */
-private fun starPath(size: Float): Path {
-    val k = size / 128f
-    return Path().apply {
-        moveTo(64f * k, 26f * k)
-        cubicTo(66.5f * k, 37.78f * k, 74f * k, 61.5f * k, 102f * k, 64f * k)
-        cubicTo(74f * k, 66.5f * k, 66.5f * k, 90.22f * k, 64f * k, 102f * k)
-        cubicTo(61.5f * k, 90.22f * k, 54f * k, 66.5f * k, 26f * k, 64f * k)
-        cubicTo(54f * k, 61.5f * k, 61.5f * k, 37.78f * k, 64f * k, 26f * k)
-        close()
+/** The icon's star on the 128-unit grid (`python assets/render_icon.py outline`), bent with the ring. */
+private const val STAR = "M 101.5 26.5 L 100.4 27.6 L 98.1 30.8 L 96.1 35.9 L 95.6 42.2 L 96.4 49.4 L 97.5 56.6 L 98.0 62.2 L 98.0 64.3 L 97.9 62.2 L 96.9 56.7 L 93.6 50.7 L 88.4 47.2 L 83.0 47.3 L 78.6 49.7 L 75.7 52.3 L 74.6 53.4 L 75.7 52.3 L 78.3 49.4 L 80.7 45.0 L 80.8 39.6 L 77.3 34.4 L 71.3 31.1 L 65.8 30.1 L 63.7 30.0 L 65.8 30.0 L 71.4 30.5 L 78.6 31.6 L 85.8 32.4 L 92.1 31.9 L 97.2 29.9 L 100.4 27.6 Z"
+private const val STAR_X = 88.04f       // its middle, on the ring
+private const val STAR_Y = 39.96f
+
+/** The ring from the star's place clockwise, [sweep] degrees of it, and the star at [size] times its size. */
+private fun DrawScope.drawLight(star: Path, sweep: Float, size: Float) {
+    val k = this.size.width / 128f
+    if (sweep > 0.5f) {
+        val box = Size(68f * k, 68f * k)
+        for ((colour, width) in listOf(Color(0x408C9CFF) to 9f, Color(0xFFE2DCFF) to 3.6f))
+            drawArc(colour, -45f, sweep, false, Offset(30f * k, 30f * k), box, style = Stroke(width * k))
     }
+    if (size > 0f) withTransform({
+        scale(k, k, Offset.Zero)
+        scale(size, size, Offset(STAR_X, STAR_Y))
+    }) { drawPath(star, Color.White) }
 }
 
 /**
- * The star lights up (same timeline as the desktop splash.slint): a spark turns and opens into the
- * star, flashes once, the dark tile grows behind it, "Lumi 课光" slides out from behind the icon;
- * when the app behind is ready ([loaded]) the logo moves to the brand row in the top-left.
+ * The light goes round (same timeline as the desktop splash.slint, same movement as
+ * assets/make_icon_svg.py): the dark tile grows, the ring of light is drawn once round, and
+ * when it has closed the star lights up where the ends met and the glow comes up; "Lumi 课光"
+ * slides out from behind the icon; when the app behind is ready ([loaded]) the logo moves to the brand row in the top-left.
  * [phase] drives what AppRoot shows underneath.
  */
 @Composable
@@ -115,18 +124,21 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
     val logoAt = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var textRect by remember { mutableStateOf<Rect?>(null) }
     var wordWidth by remember { mutableFloatStateOf(0f) }   // unclipped (boundsInRoot is cut by the mask)
-    val spark = remember { Animatable(0f) }     // star: turn and open
-    val flash = remember { Animatable(0f) }     // the bright copy that grows and fades
-    val tile = remember { Animatable(0f) }      // the dark tile behind the star
+    val star = remember { PathParser().parsePathString(STAR).toPath() }
+    val tile = remember { Animatable(0f) }      // the dark tile
+    val run = remember { Animatable(0f) }       // how much of the ring is drawn, degrees
+    val open = remember { Animatable(0f) }      // the star opening, once the ring has closed
+    val glow = remember { Animatable(0f) }      // the icon's own picture over the drawn light
     val word = remember { Animatable(0f) }      // the name sliding out
     var introDone by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        spark.animateTo(1f, tween(320, easing = OutBack))
-        launch { flash.animateTo(1f, tween(380, easing = OutCubic)) }
-        delay(240)
         launch { tile.animateTo(1f, tween(300, easing = OutBack)) }
-        delay(260)
+        delay(200)
+        run.animateTo(360f, tween(640, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)))
+        launch { open.animateTo(1f, tween(300, easing = OutBack)) }
+        launch { glow.animateTo(1f, tween(280, delayMillis = 120, easing = OutCubic)) }
+        delay(380)
         word.animateTo(1f, tween(340, easing = OutCubic))
         delay(140)
         introDone = true
@@ -195,33 +207,17 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
                         logoAt[0] = it
                         if (phase == SplashPhase.Splash) logoRect = it.boundsInRoot()
                     }) {
-                    // The real icon (tile + white star) grows in behind the drawn star and replaces it,
-                    // so what lands in the brand row is the very same picture.
-                    val tileLayer = Modifier.fillMaxSize().graphicsLayer {
+                    Image(painterResource(R.drawable.brand_tile), null, Modifier.fillMaxSize().graphicsLayer {
                         val g = tile.value
-                        alpha = g.coerceIn(0f, 1f)
+                        alpha = if (glow.value >= 1f) 0f else g.coerceIn(0f, 1f)
                         scaleX = 0.55f + 0.45f * g; scaleY = scaleX
+                    })
+                    Canvas(Modifier.fillMaxSize()) {
+                        if (glow.value < 1f) drawLight(star, run.value, open.value)
                     }
-                    Image(painterResource(R.drawable.brand_icon), null, tileLayer)
-                    // Dark theme: the tile is the background's colour, so it gets the desktop splash's faint
-                    // outline while it grows; it fades with the backdrop as the flight starts (the brand row has none).
-                    if (c.dark) {
-                        Box(tileLayer.alpha(backdrop).border(1.dp, c.border, RoundedCornerShape(21.dp)))   // 96 * 28 / 128
-                    }
-                    val turn = -90f * (1f - spark.value)
-                    val open = 0.05f + 0.95f * spark.value
-                    // The flash: a lighter copy that keeps growing and fades.
-                    Canvas(Modifier.fillMaxSize().graphicsLayer {
-                        val f = flash.value
-                        alpha = 0.5f * (1f - f) * (if (spark.value >= 1f) 1f else 0f)
-                        val z = open * (1f + 0.9f * f)
-                        scaleX = z; scaleY = z; rotationZ = turn
-                    }) { drawPath(starPath(size.width), c.text) }
-                    Canvas(Modifier.fillMaxSize().graphicsLayer {
-                        alpha = 1f - tile.value.coerceIn(0f, 1f)
-                        val z = open * (1f + 0.1f * flash.value * (1f - flash.value) * 4f)
-                        scaleX = z; scaleY = z; rotationZ = turn
-                    }) { drawPath(starPath(size.width), c.text) }
+                    // The real icon: its soft light comes up over the drawn one, and what lands in the
+                    // brand row is the very same picture.
+                    Image(painterResource(R.drawable.brand_icon), null, Modifier.fillMaxSize().alpha(glow.value))
                 }
                 // 40 sp text and a 27 dp gap: scaled with the icon (96 -> 36 dp) they become the
                 // brand's 15 sp title and 10 dp gap.

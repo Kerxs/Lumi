@@ -1,6 +1,7 @@
 //! Lumi 课光 desktop app (Slint). `--uninstall` (or the name 卸载Lumi.exe) is the
 //! uninstaller; the 卸载Lumi.exe in the install folder is xxt-uninstall, which starts this exe with
-//! `--uninstall`. `--worker` / `--list-courses` / `--selftest` make it the task
+//! `--uninstall`; `--setup` is the setup program (setup.rs, started by Lumi-Setup-*.exe).
+//! `--worker` / `--list-courses` / `--selftest` make it the task
 //! process (xxt_worker). On Linux the program is `lumi` (installed by install.sh), `--cli` runs
 //! it without a window.
 
@@ -13,6 +14,8 @@ mod app;
 mod fields;
 mod hotfixbadge;
 mod localmodels;
+#[cfg(target_os = "macos")]
+mod macsys;
 mod prefs;
 mod preview;
 #[cfg(feature = "promo")]
@@ -22,10 +25,14 @@ mod screenread;
 mod screenread_linux;
 #[cfg(windows)]
 mod screenread_win;
+#[cfg(windows)]
+mod setup;
 mod tray;
 mod uiscript;
 #[cfg(windows)]
 mod uninstall;
+#[cfg(unix)]
+mod unixsock;
 #[cfg(target_os = "linux")]
 mod unixsys;
 mod updater;
@@ -40,8 +47,12 @@ use std::io::Write;
 
 pub use xxt_winsetup::UNINSTALL_EXE;
 
-/// Installed by the setup program / install.sh (its marker file is next to the exe)?
+/// Installed by the setup program / install.sh (its marker file is next to the exe)? On macOS: an app
+/// bundle that was copied from the disk image.
 pub fn installed() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::env::current_exe().is_ok_and(|p| macsys::installed_bundle(&p));
+    #[cfg(not(target_os = "macos"))]
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(xxt_winsetup::MARKER).exists()))
@@ -64,7 +75,7 @@ fn with_winit<T>(a: &App, f: impl FnOnce(&winit::window::Window) -> T) -> Option
     a.w.window().with_winit_window(f)
 }
 
-/// Minimized (Linux preview: no decoding while minimized).
+/// Minimized (Linux and macOS preview: no decoding while minimized).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn minimized(a: &App) -> bool {
     with_winit(a, |w| w.is_minimized().unwrap_or(false)).unwrap_or(false)
@@ -77,6 +88,8 @@ pub fn hwnd(a: &App) -> isize {
         // Linux: the X11 window the preview is put into (none under native Wayland)
         Ok(RawWindowHandle::Xlib(h)) => h.window as isize,
         Ok(RawWindowHandle::Xcb(h)) => h.window.get() as isize,
+        // macOS: the window's NSView
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as isize,
         _ => 0,
     })
     .unwrap_or(0)
@@ -155,6 +168,8 @@ fn hide_now(a: &mut App) {
     let _ = a.w.hide();
     a.w.global::<Theme>().set_on_screen(false);
     preview::show(a);
+    #[cfg(target_os = "macos")]
+    macsys::hide_app();
     tray::hint_once();
 }
 
@@ -287,6 +302,10 @@ fn main() {
     if let Some(code) = xxt_worker::dispatch(&args) {
         std::process::exit(code);
     }
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "--setup") {
+        std::process::exit(setup::entry(&args));
+    }
     let exe_name = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -295,6 +314,8 @@ fn main() {
     if exe_name.eq_ignore_ascii_case(UNINSTALL_EXE) || args.iter().any(|a| a == "--uninstall") {
         std::process::exit(uninstall::entry(&args));
     }
+    #[cfg(target_os = "macos")]
+    let _ = exe_name;
     #[cfg(target_os = "linux")]
     {
         let _ = exe_name;
@@ -314,7 +335,7 @@ fn main() {
     // first start after an old install: app::data_dir() moves %APPDATA%\ChaoxingDesktop to
     // %APPDATA%\Lumi; the interface preferences are copied to their new registry place
     xxt_core::paths::set_data_dir(app::data_dir());
-    // Linux: the key for saved accounts (keyring or data.key), before settings are read
+    // Linux and macOS: the key for saved accounts (keyring or data.key), before settings are read
     if let Err(e) = xxt_worker::load_data_key(&app::data_dir()) {
         gui_log(&format!("data key: {e}"));
     }

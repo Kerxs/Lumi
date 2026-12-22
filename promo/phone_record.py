@@ -32,7 +32,7 @@ REC = SHOTS / "rec"
 ADB = r"D:\Android\platform-tools\adb.exe"
 PKG = "io.github.kerxs.xxtplus"
 APK = Path(r"D:\Claude\xxtplus\android\app\build\outputs\apk")     # ASCII path (Gradle refuses the real one)
-GUIDE_VERSION = 3                       # MainActivity.kt Guide.VERSION
+GUIDE_VERSION = 7                       # MainActivity.kt Guide.VERSION
 FPS = 30
 
 
@@ -77,6 +77,11 @@ def prepare(theme: str, guide: bool) -> None:
         sh(f"cmd netpolicy add restrict-background-whitelist {uid.group(1)}", check=False)
     sh("settings put system show_touches 0", check=False)
     sh("cmd statusbar collapse", check=False)     # a failed run can leave the notification shade open
+    # the emulator's own notices (open Wi-Fi, serial console) stay out of the shade for the recording
+    sh("settings put global wifi_networks_available_notification_on 0", check=False)
+    for key in sh("cmd notification list", check=False).split():
+        if f"|{PKG}|" not in key:
+            sh(f"cmd notification snooze --for 3600000 '{key}'", check=False)
     prefs = {"telemetry_asked": "true", "theme": theme}
     ints = {}
     if not guide:                       # the tutorial ticks 自启动 itself on the permissions page

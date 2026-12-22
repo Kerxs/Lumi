@@ -58,11 +58,20 @@ pub const DISCLAIMER: &str = "1. 本软件基于开源项目 Samueli924/chaoxing
 6. 他人或组织使用本软件进行的任何违法违规行为，与作者无关。";
 
 /// The same text; point 4 says where Linux keeps the account (the key ring or a key file).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const DISCLAIMER: &str = "1. 本软件基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，仅供学习交流使用，禁止用于任何盈利用途，修改或衍生版本必须同样开源。\n\
 2. 本软件与任何课程平台官方都没有关联，不代表其立场。\n\
 3. 使用自动化工具可能违反课程平台的用户协议及所在学校的课程或学术诚信规定，可能导致账号受限、封禁或成绩作废。是否使用、如何使用由你自行判断，相关后果由你自行承担。\n\
 4. 账号、密码、TOKEN、API Key 和 cookies 加密保存在本机 ~/.local/share/Lumi 目录（密钥在系统密钥环或只有当前用户能读的密钥文件里），请保管好电脑，不要在公共电脑上使用。\n\
+5. 本软件按“现状”提供，不对运行结果、答题正确率或任何直接、间接损失作任何保证或承担责任。\n\
+6. 他人或组织使用本软件进行的任何违法违规行为，与作者无关。";
+
+/// The same text; point 4 says where macOS keeps the account.
+#[cfg(target_os = "macos")]
+pub const DISCLAIMER: &str = "1. 本软件基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，仅供学习交流使用，禁止用于任何盈利用途，修改或衍生版本必须同样开源。\n\
+2. 本软件与任何课程平台官方都没有关联，不代表其立场。\n\
+3. 使用自动化工具可能违反课程平台的用户协议及所在学校的课程或学术诚信规定，可能导致账号受限、封禁或成绩作废。是否使用、如何使用由你自行判断，相关后果由你自行承担。\n\
+4. 账号、密码、TOKEN、API Key 和 cookies 加密保存在本机 ~/Library/Application Support/Lumi 目录（密钥在只有当前用户能读的密钥文件里），请保管好电脑，不要在公共电脑上使用。\n\
 5. 本软件按“现状”提供，不对运行结果、答题正确率或任何直接、间接损失作任何保证或承担责任。\n\
 6. 他人或组织使用本软件进行的任何违法违规行为，与作者无关。";
 
@@ -143,6 +152,12 @@ fn parse_int(v: &str) -> i64 {
 
 /// (step ids to show, new_only) — controller.onboarding_plan.
 pub fn onboarding_plan(done: &str, version: i64, disclaimer: &str) -> (Vec<&'static str>, bool) {
+    let (mut steps, new_only) = every_onboarding_step(done, version, disclaimer);
+    steps.retain(|s| *s != "upgrade_screen" || crate::screenread::AVAILABLE);
+    (steps, new_only)
+}
+
+fn every_onboarding_step(done: &str, version: i64, disclaimer: &str) -> (Vec<&'static str>, bool) {
     let need_disclaimer = parse_int(disclaimer) < DISCLAIMER_VERSION;
     let mut finished = done.trim().eq_ignore_ascii_case("true");
     if finished && version <= 0 {
@@ -765,6 +780,7 @@ impl App {
         };
         fields::sync(&self.field_rows, rows, &self.editing);
         fields::sync(&self.screen_rows, fields::rows(&["screen"], &self.values, false), &self.editing);
+        c.set_screen_available(crate::screenread::AVAILABLE);
         c.set_screen_enabled(self.values.get("screen.enabled").is_some_and(|v| v == "true"));
         c.set_screen_hotkey(ss(self.values.get("screen.hotkey").map(String::as_str).unwrap_or("Ctrl+Alt+Q")));
         c.set_provider_picks(ModelRc::new(VecModel::from(fields::provider_picks(&self.values))));
@@ -2734,6 +2750,8 @@ fn connect() {
 
 #[cfg(test)]
 mod tests {
+    // every system's steps; `onboarding_plan` leaves 屏幕读题 out on macOS
+    use super::every_onboarding_step as onboarding_plan;
     use super::*;
 
     #[test]

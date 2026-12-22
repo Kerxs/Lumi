@@ -25,7 +25,14 @@ pub const TAG: &str = "hotfix-channel";
 pub const LEGACY_REPO: &str = "Kerxs/XueXiTong-Plus";
 pub const PACK_PREFIX: &str = "xxtplus-rules-";
 /// The hot fix programs: the platform folders of the "Hotfix build" artifact (hotpatch::program_name).
-pub const PLATFORMS: [&str; 4] = ["windows-x86_64", "linux-x86_64", "android-arm64-v8a", "android-x86_64"];
+pub const PLATFORMS: [&str; 6] = [
+    "windows-x86_64",
+    "linux-x86_64",
+    "macos-aarch64",
+    "macos-x86_64",
+    "android-arm64-v8a",
+    "android-x86_64",
+];
 /// The size limit the apps apply to a hot fix program (hotpatch::MAX_FILE in a release build).
 pub const MAX_FILE: usize = 32 << 20;
 /// Changes a hot fix cannot carry: what is not in the task program, or what the installed app

@@ -52,8 +52,6 @@ fn basic_fields() -> Value {
          "show": {"key": "common.use_cookies", "on": false}},
         {"id": "common.course_list", "label": "课程 ID", "type": "text", "default": "",
          "hint": "多个用英文逗号隔开；留空则开始时选择"},
-        // 倍速已失效：不再提供设置，保存时固定写 1
-        {"id": "common.speed", "label": "视频倍速", "type": "hidden", "default": "1"},
         {"id": "common.jobs", "label": "同时进行的章节", "type": "number", "default": "2",
          "min": 1, "max": 8, "step": 1, "decimals": 0, "suffix": "个"},
         {"id": "common.retry_interval", "label": "重试等待", "type": "number", "default": "5",
@@ -166,8 +164,7 @@ fn parse_values(values_json: &str) -> Values {
 }
 
 pub fn save_settings(config: &str, template: &str, values_json: &str) -> Result<(), String> {
-    let mut values = parse_values(values_json);
-    values.insert("common.speed".into(), "1".into()); // 倍速已失效
+    let values = parse_values(values_json);
     let path = Path::new(config);
     let mut ini = read_config(path, Path::new(template));
     schema::write_values(&mut ini, &values);
@@ -554,9 +551,11 @@ pub fn run(config: &str, data_dir: &str, pause_file: &str, sink: Arc<dyn JsonSin
     code
 }
 
-/// Ask a running run to stop (it winds down at the next check).
+/// Ask a running run to stop (it winds down at the next check). A question that waits for an answer
+/// is let go: nobody will answer it any more.
 pub fn stop() {
     xxt_core::stop::request();
+    *ANSWERS.lock() = None;
 }
 
 /// 屏幕读题 on the phone: the accessibility service (ScreenReadService.kt) is the screen.
@@ -693,6 +692,8 @@ mod tests {
 
     #[test]
     fn lan_detection_finds_a_model_server() {
+        // another test switches the network off for a moment (debugtools)
+        let _g = SERIAL.lock();
         // a tiny OpenAI-style server on this machine stands in for the computer on the LAN: the
         // probe itself is the same; only the address check is skipped by passing the port.
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -744,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn save_forces_speed_one_and_keeps_the_key_out_of_the_file() {
+    fn save_keeps_the_key_out_of_the_file() {
         let _g = SERIAL.lock();
         let (_d, config, template) = dirs();
         assert_eq!(values(&config, &template)["tiku.cover_rate"], "0.75");
@@ -753,7 +754,6 @@ mod tests {
         for (k, x) in [
             ("common.username", "13800000000"),
             ("common.password", "pw"),
-            ("common.speed", "1.5"),
             ("tiku.provider", "AI"),
             ("tiku.endpoint", "https://api.deepseek.com/v1"),
             ("tiku.key", "sk-test-123"),
@@ -766,7 +766,6 @@ mod tests {
         let raw = std::fs::read_to_string(&config).unwrap();
         assert!(!raw.contains("sk-test-123") && !raw.contains("13800000000"));
         let ini = Ini::parse(&raw);
-        assert_eq!(ini.get("common", "speed"), Some("1"), "倍速已失效");
         // on purpose: the phone may use a proxy and its own address
         assert_eq!(ini.get("tiku", "http_proxy"), Some("http://192.168.1.2:7890"));
         let back = values(&config, &template);

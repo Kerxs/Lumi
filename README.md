@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/lumi.png" width="112" alt="Lumi 课光 图标">
+  <img src="assets/lumi-animated.svg" width="128" alt="Lumi 课光 图标">
 </p>
 
 <h1 align="center">Lumi 课光</h1>
@@ -143,6 +143,8 @@ pwsh rust\check.ps1
 
 - Linux 版：在 Ubuntu 22.04 上运行 `sh build_linux.sh <common_old.onnx>`（需要 `libwebkit2gtk-4.1-dev libgtk-3-dev`），生成 `dist/Lumi-Linux-x86_64-<版本>.tar.xz`。
 - 安卓版：见 [android/README.md](android/README.md)。
+- macOS 版：在 Mac 上运行 `sh build_macos.sh <common_old.onnx>`，生成 `dist/Lumi-macOS-universal-<版本>.dmg`。
+- iOS 版：见 [ios/README.md](ios/README.md)；鸿蒙版：见 [harmony/README.md](harmony/README.md)。
 - 统计后台（自建服务器，华为云；也可部署为 Cloudflare Worker）：见 [server/telemetry/README.md](server/telemetry/README.md)。
 - 网站：[`site/`](site/)（GitHub Pages）；介绍视频、教程和截图的录制与剪辑：[`promo/`](promo/)。
 - 开发说明：[CLAUDE.md](CLAUDE.md)；开发用的 Python 工具（验证码模型、图标、宣传素材、规则包）：[requirements-dev.txt](requirements-dev.txt)。

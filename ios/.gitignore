@@ -1,0 +1,5 @@
+# put there by build_ios.sh
+/core/
+/build/
+xcuserdata/
+*.xcuserstate

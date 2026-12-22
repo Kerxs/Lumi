@@ -110,8 +110,14 @@ pub fn read_behind(a: &mut App) {
     slint::Timer::single_shot(std::time::Duration::from_millis(900), || app::ui(start));
 }
 
+/// Not made for macOS yet: its page, hotkey and 新功能 step are left out there.
+pub const AVAILABLE: bool = cfg!(not(target_os = "macos"));
+
 /// The hotkey, the tray entry and the panel's 重新读取.
 pub fn start(a: &mut App) {
+    if !AVAILABLE {
+        return;
+    }
     if !core::enabled(&a.config()) {
         crate::show_window(a);
         a.ctl().set_page("screen".into());
@@ -186,6 +192,11 @@ fn read(target: isize, tiku: &xxt_core::answer::Tiku, opts: Options) -> Result<(
         let _ = target;
         let mut screen = crate::screenread_linux::AtspiScreen::new()?;
         core::run(&mut screen, tiku, opts, &mut report).map(|_| ())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (target, tiku, opts, &mut report);
+        Err("这个系统上还没有屏幕读题".into())
     }
 }
 
@@ -308,6 +319,8 @@ pub fn refresh_hotkey(a: &mut App) {
             a.toast("屏幕读题的快捷键要带 Ctrl、Alt 或 Win，例如 Ctrl+Alt+Q");
         }
     }
+    #[cfg(target_os = "macos")]
+    let _ = keys;
     #[cfg(target_os = "linux")]
     if let Err(e) = crate::screenread_linux::set_hotkey(keys) {
         crate::gui_log(&format!("屏幕读题：{e}"));

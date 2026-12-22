@@ -1,0 +1,233 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		4C554D49000000000000001B = {isa = PBXBuildFile; fileRef = 4C554D49000000000000001C; };
+		4C554D49000000000000001E = {isa = PBXBuildFile; fileRef = 4C554D49000000000000001D; };
+		4C554D49000000000000001C /* config_template.ini */ = {isa = PBXFileReference; lastKnownFileType = text; name = config_template.ini; path = ../config_template.ini; sourceTree = "<group>"; };
+		4C554D49000000000000001D /* common_old.onnx.xz */ = {isa = PBXFileReference; lastKnownFileType = file; name = common_old.onnx.xz; path = core/common_old.onnx.xz; sourceTree = "<group>"; };
+		4C554D490000000000000006 /* Lumi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lumi.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C554D490000000000000007 /* LumiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LumiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C554D490000000000000008 /* Lumi */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Lumi; sourceTree = "<group>"; };
+		4C554D490000000000000009 /* LumiUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LumiUITests; sourceTree = "<group>"; };
+		4C554D490000000000000002 = {isa = PBXGroup; children = (4C554D490000000000000008, 4C554D490000000000000009, 4C554D49000000000000001C, 4C554D49000000000000001D, 4C554D490000000000000003); sourceTree = "<group>"; };
+		4C554D490000000000000003 /* Products */ = {isa = PBXGroup; children = (4C554D490000000000000006, 4C554D490000000000000007); name = Products; sourceTree = "<group>"; };
+		4C554D490000000000000011 = {isa = PBXContainerItemProxy; containerPortal = 4C554D490000000000000001; proxyType = 1; remoteGlobalIDString = 4C554D490000000000000004; remoteInfo = Lumi; };
+		4C554D490000000000000010 = {isa = PBXTargetDependency; target = 4C554D490000000000000004; targetProxy = 4C554D490000000000000011; };
+		4C554D49000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D49000000000000000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D49000000000000000C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (4C554D49000000000000001B, 4C554D49000000000000001E);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D49000000000000000D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D49000000000000000E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D49000000000000000F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554D490000000000000004 /* Lumi */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C554D490000000000000013;
+			buildPhases = (4C554D49000000000000000A, 4C554D49000000000000000B, 4C554D49000000000000000C);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (4C554D490000000000000008);
+			name = Lumi;
+			productName = Lumi;
+			productReference = 4C554D490000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		4C554D490000000000000005 /* LumiUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C554D490000000000000014;
+			buildPhases = (4C554D49000000000000000D, 4C554D49000000000000000E, 4C554D49000000000000000F);
+			buildRules = ();
+			dependencies = (4C554D490000000000000010);
+			fileSystemSynchronizedGroups = (4C554D490000000000000009);
+			name = LumiUITests;
+			productName = LumiUITests;
+			productReference = 4C554D490000000000000007;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		4C554D490000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					4C554D490000000000000005 = { TestTargetID = 4C554D490000000000000004; };
+				};
+			};
+			buildConfigurationList = 4C554D490000000000000012;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = ("zh-Hans", Base);
+			mainGroup = 4C554D490000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4C554D490000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (4C554D490000000000000004, 4C554D490000000000000005);
+		};
+		4C554D490000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LUMI_VERSION = "1.2.0-Beta3";
+				MARKETING_VERSION = 1.2.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		4C554D490000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LUMI_VERSION = "1.2.0-Beta3";
+				MARKETING_VERSION = 1.2.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+				VALIDATE_PRODUCT = YES;
+				DEAD_CODE_STRIPPING = YES;
+				STRIP_INSTALLED_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4C554D490000000000000017 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/core/iphoneos";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/core/iphonesimulator";
+				OTHER_LDFLAGS = "-llumi_core -liconv";
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kerxs.lumi;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../rust/crates/xxt-ffi/include/lumi_core.h";
+			};
+			name = Debug;
+		};
+		4C554D490000000000000018 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/core/iphoneos";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/core/iphonesimulator";
+				OTHER_LDFLAGS = "-llumi_core -liconv";
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kerxs.lumi;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../rust/crates/xxt-ffi/include/lumi_core.h";
+			};
+			name = Release;
+		};
+		4C554D490000000000000019 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kerxs.lumi.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Lumi;
+			};
+			name = Debug;
+		};
+		4C554D49000000000000001A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kerxs.lumi.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Lumi;
+			};
+			name = Release;
+		};
+		4C554D490000000000000012 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (4C554D490000000000000015, 4C554D490000000000000016);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4C554D490000000000000013 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (4C554D490000000000000017, 4C554D490000000000000018);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4C554D490000000000000014 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (4C554D490000000000000019, 4C554D49000000000000001A);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 4C554D490000000000000001 /* Project object */;
+}

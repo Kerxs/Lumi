@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "lumi",
+  "version": "1.0.0",
+  "description": "Lumi 课光 for HarmonyOS phones, tablets and computers",
+  "license": "GPL-3.0-only",
+  "dependencies": {},
+  "devDependencies": {}
+}

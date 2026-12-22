@@ -53,6 +53,18 @@ pub fn platform() -> &'static str {
         }
     } else if cfg!(windows) {
         "windows-x86_64"
+    } else if cfg!(target_env = "ohos") {
+        // HarmonyOS counts as target_os "linux". Neither it nor iOS runs downloaded programs: they
+        // take the values of a hot fix only.
+        "harmony"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "macos-aarch64"
+        } else {
+            "macos-x86_64"
+        }
     } else if cfg!(target_os = "linux") {
         "linux-x86_64"
     } else {

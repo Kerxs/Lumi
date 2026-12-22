@@ -94,9 +94,7 @@ class TaskService : Service() {
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var worker: Thread? = null
     private var paused = false
-    private var course = ""
-    private var chapter = ""
-    private var progress = ""
+    private val notice = RunNotice()
     private var lastNotify = 0L
     private var startedAt = 0L
     private var alertOnFinish = true
@@ -278,10 +276,10 @@ class TaskService : Service() {
         val event = runCatching { JSONObject(json) }.getOrNull() ?: return
         when (event.optString("type")) {
             "activity" -> when (event.optString("kind")) {
-                "course" -> course = event.optString("value")
-                "chapter" -> chapter = event.optString("value")
+                "course" -> notice.course = event.optString("value")
+                "chapter" -> notice.chapter(event.optString("value"))
             }
-            "progress" -> progress = "${event.optString("name")}  ${event.optInt("percent")}%"
+            "progress" -> notice.progress(event.optString("name"), event.optInt("percent"))
             "prompt" -> if (!RunState.isCoursePrompt(event.optString("text"))) { waitingInput = true; alert("需要你确认", event.optString("text")) }
             "courselist" -> { waitingInput = true; alert("请选择要学习的课程", "打开Lumi 课光 选择课程后继续") }
             "notify" -> pushNotification(event.optString("text"))
@@ -379,12 +377,6 @@ class TaskService : Service() {
     )
 
     private fun buildNotification(): Notification {
-        val title = when {
-            paused -> "已暂停"
-            course.isNotEmpty() -> "正在学习：$course"
-            else -> "正在运行"
-        }
-        val text = listOf(chapter, progress).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "正在登录和读取课程…" }
         val toggle = if (paused) {
             Notification.Action.Builder(null, "继续", servicePending(ACTION_RESUME, 2)).build()
         } else {
@@ -392,8 +384,10 @@ class TaskService : Service() {
         }
         return Notification.Builder(this, CHANNEL_TASK)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(notice.title(paused))
+            .setContentText(notice.line)
+            .setSubText(notice.percentText)
+            .setStyle(Notification.BigTextStyle().bigText(notice.full))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp())

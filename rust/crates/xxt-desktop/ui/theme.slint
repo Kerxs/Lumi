@@ -44,11 +44,11 @@ export global Theme {
     out property <duration> slow: motion ? 380ms : 0ms;
     out property <bool> loop-motion: motion && on-screen;
 
-    out property <string> ui-font: "Microsoft YaHei UI";
+    out property <string> ui-font: Platform.os == OperatingSystemType.macos ? "PingFang SC" : "Microsoft YaHei UI";
     // Windows' own icon font; elsewhere the same icons from Fluent UI System Icons (MIT), built in
     // (assets/lumi-icons.ttf, assets/make_linux_icons.py)
     out property <string> icon-font: Platform.os == OperatingSystemType.windows ? "Segoe Fluent Icons" : "Lumi Icons";
-    out property <string> mono-font: "Cascadia Mono";
+    out property <string> mono-font: Platform.os == OperatingSystemType.macos ? "Menlo" : "Cascadia Mono";
 
     public pure function level-color(level: string) -> color {
         if (level == "ERROR" || level == "CRITICAL") { return danger; }

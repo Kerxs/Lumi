@@ -10,25 +10,44 @@ use md5::{Digest, Md5};
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 
-/// Glyph hash (md5 hex) -> character of the real font. Built from resource/font_map_table.bin:
-/// `[count: u32 LE][count code points: u32 LE, ascending][count md5 digests: 16 bytes each]`, the
-/// `uniXXXX` entries of resource/font_map_table.json (the source, 1.5 MB of JSON; the other glyph
-/// names were never used) in a quarter of the size. `font_table_bin_matches_json` checks the two
-/// give the same table and rewrites the .bin with XXTPLUS_REGEN_FONT_TABLE=1.
+/// Bytes kept of each glyph's md5: they cannot be compressed, so the rest only made both apps
+/// bigger. 48 bits tell the 29,000 glyphs apart (`font_table_bin_matches_json`), and an unknown glyph
+/// matches one of them by chance once in 10 thousand million.
+const HASH_BYTES: usize = 6;
+
+/// Glyph hash (hex) -> character of the real font. Built from resource/font_map_table.bin:
+/// `[count: u32 LE][count gaps between ascending code points, LEB128][count hashes: HASH_BYTES each]`,
+/// the `uniXXXX` entries of resource/font_map_table.json (the source, 1.5 MB of JSON; the other glyph
+/// names were never used). `font_table_bin_matches_json` checks the two give the same table and
+/// rewrites the .bin with XXTPLUS_REGEN_FONT_TABLE=1.
 static TABLE: Lazy<HashMap<String, char>> = Lazy::new(|| table_from_bin(include_bytes!("../resource/font_map_table.bin")));
 
 fn table_from_bin(b: &[u8]) -> HashMap<String, char> {
-    let n = b.get(..4).map_or(0, |c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize);
-    let (codes, digests) = (b.get(4..4 + 4 * n), b.get(4 + 4 * n..4 + 20 * n));
-    let (Some(codes), Some(digests)) = (codes, digests) else {
-        return HashMap::new();
-    };
-    codes
-        .as_chunks::<4>()
+    parse_table(b).unwrap_or_default()
+}
+
+fn parse_table(b: &[u8]) -> Option<HashMap<String, char>> {
+    let n = u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as usize;
+    let hashes = b.len().checked_sub(n.checked_mul(HASH_BYTES)?)?;
+    let mut gaps = b.get(4..hashes)?.iter();
+    let mut code = 0u32;
+    b[hashes..]
+        .as_chunks::<HASH_BYTES>()
         .0
         .iter()
-        .zip(digests.as_chunks::<16>().0)
-        .filter_map(|(c, d)| Some((hex::encode(d), char::from_u32(u32::from_le_bytes(*c))?)))
+        .map(|h| {
+            let (mut gap, mut shift) = (0u32, 0);
+            loop {
+                let x = *gaps.next()?;
+                gap |= u32::from(x & 0x7f).checked_shl(shift)?;
+                shift += 7;
+                if x < 0x80 {
+                    break;
+                }
+            }
+            code = code.checked_add(gap)?;
+            Some((hex::encode(h), char::from_u32(code)?))
+        })
         .collect()
 }
 
@@ -107,7 +126,7 @@ pub fn hash_glyph_data(g: &[u8]) -> Option<String> {
     for i in 0..points {
         s.push_str(&format!("{}{}{}", xs[i], ys[i], flags[i] & 1));
     }
-    Some(hex::encode(Md5::digest(s.as_bytes())))
+    Some(hex::encode(&Md5::digest(s.as_bytes())[..HASH_BYTES]))
 }
 
 /// The characters the font's glyph table covers: 超星's question text uses U+4E00–U+9FFF.
@@ -259,7 +278,7 @@ mod tests {
             let Some(hash) = hash.as_str() else { continue };
             if let Some(hex) = name.strip_prefix("uni") {
                 if let Some(c) = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
-                    out.insert(hash.to_string(), c);
+                    out.insert(hash[..2 * HASH_BYTES].to_string(), c);
                 }
             }
         }
@@ -270,7 +289,16 @@ mod tests {
         let mut rows: Vec<(u32, &String)> = table.iter().map(|(h, &c)| (c as u32, h)).collect();
         rows.sort();
         let mut out = (rows.len() as u32).to_le_bytes().to_vec();
-        out.extend(rows.iter().flat_map(|(c, _)| c.to_le_bytes()));
+        let mut last = 0;
+        for (c, _) in &rows {
+            let mut gap = c - last;
+            last = *c;
+            while gap >= 0x80 {
+                out.push(gap as u8 | 0x80);
+                gap >>= 7;
+            }
+            out.push(gap as u8);
+        }
         for (_, h) in &rows {
             out.extend(hex::decode(h).unwrap());
         }
@@ -340,5 +368,10 @@ mod tests {
     fn truncated_table_is_empty_not_a_crash() {
         assert!(table_from_bin(&[]).is_empty());
         assert!(table_from_bin(&[5, 0, 0, 0, 1]).is_empty());
+        // a count beyond the data, a gap that never ends, a code point out of range
+        assert!(table_from_bin(&[0xff; 40]).is_empty());
+        assert!(table_from_bin(&[1, 0, 0, 0, 0x80, 1, 2, 3, 4, 5, 6]).is_empty());
+        assert!(table_from_bin(&[1, 0, 0, 0, 0xff, 0xff, 0x7f, 1, 2, 3, 4, 5, 6]).is_empty());
+        assert_eq!(table_from_bin(&[1, 0, 0, 0, 0x41, 1, 2, 3, 4, 5, 6])["010203040506"], 'A');
     }
 }

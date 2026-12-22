@@ -7,7 +7,7 @@
 //!   README.txt, THIRD_PARTY_NOTICES.md, PRIVACY.md
 //!   (ocr\common_old.onnx.xz: the captcha model xz-compressed, unpacked in memory by xxt_core::ocr)
 //! * `dist\Lumi-Setup-<ver>.exe` — the launcher (xxt-setup-stub) with the payload appended:
-//!   the setup program (xxt-setup.exe) first, then the folder, in one solid stream (see payload.rs)
+//!   the folder in one solid stream, Lumi.exe first (it is the setup program too; see payload.rs)
 //!
 //! File names stay ASCII (GitHub drops other characters from release asset names).
 
@@ -89,8 +89,7 @@ fn main() {
         .write(true)
         .open(&setup)
         .unwrap_or_else(|e| fail(&e.to_string()));
-    let (n, size) =
-        ws::payload::build(&folder, Some(&release.join("xxt-setup.exe")), &mut f).unwrap_or_else(|e| fail(&format!("payload: {e}")));
+    let (n, size) = ws::payload::build(&folder, &mut f).unwrap_or_else(|e| fail(&format!("payload: {e}")));
     drop(f);
     println!(
         "setup: {} ({:.1} MB; {n} files, {:.1} MB installed)",

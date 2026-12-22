@@ -17,6 +17,7 @@ const MAX_NODES: usize = 6000;
 // AT-SPI StateType bits
 const STATE_ACTIVE: u32 = 1;
 const STATE_CHECKED: u32 = 4;
+const STATE_FOCUSED: u32 = 12;
 const STATE_SENSITIVE: u32 = 24;
 const STATE_SHOWING: u32 = 25;
 
@@ -287,6 +288,33 @@ impl AtspiScreen {
         }
         x11::click(x + w / 2.0, y + h / 2.0)
     }
+
+    fn focused(&self, o: &Obj) -> bool {
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if self.states(o) & (1 << STATE_FOCUSED) != 0 && !x11::own_window_has_keyboard() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Chrome and the browsers made from it have no EditableText interface: put the cursor in the
+    /// field and type. Nothing is typed unless the field itself has the keyboard.
+    fn type_into(&self, o: &Obj, text: &str) -> Result<(), String> {
+        let _ = self.call::<_, bool>(o, "org.a11y.atspi.Component", "GrabFocus", &());
+        if !self.focused(o) {
+            // the browser's window is not in front (重新读取 from the panel)
+            let [x, y, w, h] = self.extents(o);
+            if w > 0.0 && h > 0.0 {
+                x11::click(x + w / 2.0, y + h / 2.0)?;
+            }
+            if !self.focused(o) {
+                return Err("这个输入框写不进去".into());
+            }
+        }
+        x11::replace_text(text)
+    }
 }
 
 impl Screen for AtspiScreen {
@@ -324,7 +352,7 @@ impl Screen for AtspiScreen {
                 if ok {
                     Ok(())
                 } else {
-                    Err("这个输入框写不进去".into())
+                    self.type_into(&o, text)
                 }
             }
             Action::ClickAt { x, y } => x11::click(*x, *y),
@@ -340,9 +368,11 @@ impl Screen for AtspiScreen {
 // ------------------------------------------------------------------ X11 (XWayland too)
 
 mod x11 {
+    use std::time::Duration;
     use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ConnectionExt, ImageFormat};
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat};
     use x11rb::protocol::xtest::ConnectionExt as _;
+    use x11rb::rust_connection::RustConnection;
 
     pub fn click(x: f64, y: f64) -> Result<(), String> {
         let err = |_| "这台电脑上不能模拟点击（需要 X11 / XWayland）".to_string();
@@ -354,6 +384,112 @@ mod x11 {
         c.xtest_fake_input(4, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
         c.xtest_fake_input(5, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
         c.flush().map_err(|_| "模拟点击失败".to_string())?;
+        Ok(())
+    }
+
+    /// Is the keyboard in one of Lumi's own windows (the panel), or can that not be told?
+    pub fn own_window_has_keyboard() -> bool {
+        let ask = || -> Option<bool> {
+            let (c, _) = x11rb::connect(None).ok()?;
+            let pid = c.intern_atom(false, b"_NET_WM_PID").ok()?.reply().ok()?.atom;
+            let mut w = c.get_input_focus().ok()?.reply().ok()?.focus;
+            // the focus may sit in a child of the window that names its process
+            while w > 1 {
+                let p = c.get_property(false, w, pid, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?;
+                if let Some(id) = p.value32().and_then(|mut v| v.next()) {
+                    return Some(id == std::process::id());
+                }
+                w = c.query_tree(w).ok()?.reply().ok()?.parent;
+            }
+            Some(false)
+        };
+        ask().unwrap_or(true)
+    }
+
+    /// The X keysym of a character.
+    pub fn keysym(ch: char) -> u32 {
+        match ch as u32 {
+            cp @ (0x20..=0x7e | 0xa0..=0xff) => cp,
+            cp => 0x0100_0000 | cp,
+        }
+    }
+
+    /// Select everything in the field with the keyboard and type `text` over it. Characters the
+    /// keyboard lacks (Chinese) get keys that are unused now, for as long as the typing takes.
+    pub fn replace_text(text: &str) -> Result<(), String> {
+        const CONTROL: u32 = 0xffe3;
+        const BACKSPACE: u32 = 0xff08;
+        let run = || -> Result<bool, Box<dyn std::error::Error>> {
+            let (c, screen) = x11rb::connect(None)?;
+            let root = c.setup().roots[screen].root;
+            let (min, max) = (c.setup().min_keycode, c.setup().max_keycode);
+            let map = c.get_keyboard_mapping(min, max - min + 1)?.reply()?;
+            let per = map.keysyms_per_keycode as usize;
+            if per == 0 {
+                return Ok(false);
+            }
+            let keys: Vec<&[u32]> = map.keysyms.chunks(per).collect();
+            let code_of = |sym: u32| keys.iter().position(|k| k.first() == Some(&sym)).map(|i| min + i as u8);
+            let (Some(control), Some(a), Some(back)) = (code_of(CONTROL), code_of(u32::from(b'a')), code_of(BACKSPACE)) else {
+                return Ok(false);
+            };
+            let free: Vec<u8> = (0..keys.len())
+                .filter(|&i| keys[i].iter().all(|&s| s == 0))
+                .map(|i| min + i as u8)
+                .collect();
+            let tap = |code: u8| -> Result<(), Box<dyn std::error::Error>> {
+                key(&c, root, code, true)?;
+                key(&c, root, code, false)
+            };
+            key(&c, root, control, true)?;
+            let selected = tap(a);
+            key(&c, root, control, false)?;
+            selected?;
+            tap(back)?;
+            if text.is_empty() {
+                return Ok(true);
+            }
+            if free.is_empty() {
+                return Ok(false);
+            }
+            let chars: Vec<char> = text.chars().filter(|ch| !ch.is_control()).collect();
+            for part in chars.chunks(free.len()) {
+                let mut used: Vec<char> = Vec::new();
+                for &ch in part {
+                    if !used.contains(&ch) {
+                        used.push(ch);
+                    }
+                }
+                for (&ch, &code) in used.iter().zip(&free) {
+                    c.change_keyboard_mapping(1, code, per as u8, &vec![keysym(ch); per])?;
+                }
+                c.get_input_focus()?.reply()?;
+                // the browser reads the changed keyboard when it hears of it
+                std::thread::sleep(Duration::from_millis(200));
+                let typed = part.iter().try_for_each(|ch| match used.iter().position(|u| u == ch) {
+                    Some(i) => tap(free[i]),
+                    None => Ok(()),
+                });
+                std::thread::sleep(Duration::from_millis(200));
+                for &code in &free[..used.len()] {
+                    c.change_keyboard_mapping(1, code, per as u8, &vec![0; per])?;
+                }
+                c.get_input_focus()?.reply()?;
+                typed?;
+            }
+            Ok(true)
+        };
+        match run() {
+            Ok(true) => Ok(()),
+            _ => Err("这个输入框写不进去".into()),
+        }
+    }
+
+    fn key(c: &RustConnection, root: u32, code: u8, down: bool) -> Result<(), Box<dyn std::error::Error>> {
+        // xtest: 2 key press, 3 key release
+        c.xtest_fake_input(if down { 2 } else { 3 }, code, 0, root, 0, 0, 0)?;
+        c.flush()?;
+        std::thread::sleep(Duration::from_millis(12));
         Ok(())
     }
 
@@ -478,4 +614,14 @@ pub fn set_hotkey(keys: Option<(u32, u32)>) -> Result<(), String> {
         // a newer hotkey replaced this one: the grabs go away with the connection
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn characters_have_their_keysyms() {
+        assert_eq!(super::x11::keysym('A'), 0x41);
+        assert_eq!(super::x11::keysym('é'), 0xe9);
+        assert_eq!(super::x11::keysym('北'), 0x0100_5317);
+    }
 }

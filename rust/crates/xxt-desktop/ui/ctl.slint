@@ -298,7 +298,8 @@ export global Ctl {
 
     // a hot fix used for the first time (xxt_core::hotpatch): "Version 1.0.2-Hotfix 0.0.1" and its notes
     in property <bool> hotfix-open;
-    // the title-bar icon while a hot fix downloads (hotfixbadge.rs): the star morphing into a ring
+    // the title-bar icon while a hot fix downloads (hotfixbadge.rs): the ring of light
+    // turning into a progress ring
     in property <bool> hotfix-badge;
     in property <string> hotfix-shape;
     in property <float> hotfix-morph;
@@ -373,6 +374,8 @@ export global Ctl {
 
     // ---- 屏幕读题 page (screenread.rs): its settings, and the last reading (same as the panel)
     in property <[SettingField]> screen-fields;
+    // false on macOS: no 屏幕读题 there, its tab is not shown
+    in property <bool> screen-available: true;
     in property <bool> screen-enabled;
     in property <string> screen-hotkey;
     // "" (nothing read yet) | reading / answering / filled / submitted / not_submitted / error

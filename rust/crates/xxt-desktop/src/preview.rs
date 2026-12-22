@@ -206,13 +206,16 @@ fn start_poll() {
     });
 }
 
-/// Windows: a WebView2 child window of the main window (wry).
-#[cfg(windows)]
+/// Windows and macOS: a WebView2 child window / a WKWebView inside the main window (wry).
+#[cfg(any(windows, target_os = "macos"))]
 mod view {
     use super::Bounds;
     use std::cell::RefCell;
 
+    #[cfg(windows)]
     pub const MISSING: &str = "视频预览需要 Microsoft Edge WebView2 运行时，安装后重新打开应用即可";
+    #[cfg(target_os = "macos")]
+    pub const MISSING: &str = "视频预览打不开，任务不受影响";
 
     thread_local! {
         static CONTEXT: RefCell<Option<wry::WebContext>> = const { RefCell::new(None) };
@@ -228,26 +231,26 @@ mod view {
     }
 
     pub fn create(hwnd: isize, url: &str, bounds: Bounds) -> Result<View, String> {
-        use wry::WebViewBuilderExtWindows;
         CONTEXT.with(|c| {
             let mut c = c.borrow_mut();
             let ctx = c.get_or_insert_with(|| wry::WebContext::new(Some(crate::app::data_dir().join("webview2"))));
             let parent = Parent(hwnd);
-            wry::WebViewBuilder::new_with_web_context(ctx)
+            let builder = wry::WebViewBuilder::new_with_web_context(ctx)
                 .with_url(url)
                 .with_bounds(rect(bounds))
                 .with_focused(false)
                 .with_autoplay(true)
                 .with_devtools(false)
-                .with_default_context_menus(false)
-                .with_browser_accelerator_keys(false)
                 .with_background_color((5, 8, 15, 255))
                 // only our own proxy pages; nothing opens new windows
                 .with_navigation_handler(|u| u.starts_with("http://127.0.0.1:"))
-                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-                .build_as_child(&parent)
-                .map(View)
-                .map_err(|e| e.to_string())
+                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+            #[cfg(windows)]
+            let builder = {
+                use wry::WebViewBuilderExtWindows;
+                builder.with_default_context_menus(false).with_browser_accelerator_keys(false)
+            };
+            builder.build_as_child(&parent).map(View).map_err(|e| e.to_string())
         })
     }
 
@@ -265,12 +268,30 @@ mod view {
 
     pub fn shutdown() {}
 
+    #[cfg(target_os = "macos")]
+    pub fn iconic(a: &crate::app::App, _view: isize) -> bool {
+        crate::minimized(a)
+    }
+
+    #[cfg(windows)]
     pub fn iconic(_a: &crate::app::App, hwnd: isize) -> bool {
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd as _) != 0 }
     }
 
+    /// The main window: its HWND, on macOS its NSView.
     struct Parent(isize);
 
+    #[cfg(target_os = "macos")]
+    impl wry::raw_window_handle::HasWindowHandle for Parent {
+        fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+            use wry::raw_window_handle::{AppKitWindowHandle, HandleError, RawWindowHandle, WindowHandle};
+            let view = std::ptr::NonNull::new(self.0 as *mut std::ffi::c_void).ok_or(HandleError::Unavailable)?;
+            // SAFETY: the main window outlives the preview (dropped in shutdown / when hidden)
+            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(AppKitWindowHandle::new(view))) })
+        }
+    }
+
+    #[cfg(windows)]
     impl wry::raw_window_handle::HasWindowHandle for Parent {
         fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
             use wry::raw_window_handle::{HandleError, RawWindowHandle, Win32WindowHandle, WindowHandle};
@@ -284,7 +305,7 @@ mod view {
 /// Linux: the web view runs in `lumi-preview` (next to this program), driven by JSON lines on
 /// its stdin (`show` / `load` / `bounds` / `eval` / `hide`); it answers `ready`, then `ok` or
 /// `error <reason>` to each `show`. Started on the first show and kept; closing its stdin ends it.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod view {
     use super::Bounds;
     use serde_json::json;
