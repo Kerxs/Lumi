@@ -110,13 +110,15 @@ fn pause_is_not_watching_time() {
     assert_eq!(out.code, 0, "{log}");
     assert!(out.has("任务已暂停，点击“继续”后接着运行"), "{log}");
     let reports = m.to("/multimedia/log/");
-    let first = reports.first().unwrap();
+    // watching starts when the video's status is read; the first report reaches the server later
+    // (half a second on a loaded machine), and that time counts as watching
+    let start = m.to("/ananas/status/")[0].at;
     let end = reports.iter().find(|r| r.q("isdrag") == "4").unwrap();
     assert_eq!(end.q("playingTime"), "6");
     assert!(
-        end.at.duration_since(first.at).as_secs_f64() >= 8.5,
+        end.at.duration_since(start).as_secs_f64() >= 8.5,
         "{:?}",
-        end.at.duration_since(first.at)
+        end.at.duration_since(start)
     );
     for r in &reports {
         let t: i64 = r.q("playingTime").parse().unwrap();

@@ -9,6 +9,7 @@
   - iOS（`ios/`，SwiftUI，iOS 17+）和鸿蒙（`harmony/`，ArkUI，API 12+，宽窗口两栏）：核心经新的 `rust/crates/xxt-ffi`（C 接口）调用。表单显示规则（`form.rs`）、运行状态和暂停计时（`view.rs`）放在这里两端共用，界面只负责显示。没有独立任务进程，停止改为请求任务在下一个安全点结束；热更新只用规则值，不下载程序。
   - 后台：鸿蒙申请长时任务；iOS 26 起申请 `BGContinuedProcessingTask`。拿不到或被系统结束时先暂停任务（`view::suspend`），回到前台自动继续；视频循环里超过 45 秒的一步在这两个系统上不算观看时长（`pause::watched`），不会把挂起的时间算进去。不用播放静音音频等办法绕过系统限制。
   - 测试：`xxt-ffi` 的单元测试和 `tests/in_process.rs`（同一进程里运行、暂停、停止、再运行）；CI 新任务 `macos`、`ios`（模拟器界面测试，含切后台）、`harmony`。
+- 修复（Linux 屏幕读题）：Chrome 等浏览器里的填空题填不进去。这些浏览器在 Linux 上不提供写入文字的无障碍接口，改为把光标放进输入框再用键盘输入（X11 / XWayland），填完仍重新读取核对；焦点不在那个输入框时不输入。
 - 修复（核心）：等网络、等暂停的循环收到停止请求时立即结束，不再等到网络恢复或继续。
 
 - 开发工具（1.2.0，不影响应用）：规则包和热更新的签名工具从 Python（`packaging/rules.py`、`hotfix.py`、`ed25519.py`）换成 Rust 的 `rust/crates/xxt-release`（`cargo run -p xxt-release -- rules|hotfix build|revoke|publish`，`rules genkey`），签名与应用共用 `ed25519-dalek`，清单读取、版本号显示、平台程序名直接用 `xxt_core::rules` / `hotpatch`，仓库少一种语言。行为不变：私钥位置、和 `PUBLIC_KEY` 不匹配时拒绝签名、从渠道 / 本机上次 / 旧渠道接着编号、`MAJOR` 改动拒绝热更新、只打印上传命令。新增 `--base <提交>`（本地同名 tag 不是这个版本的提交时，指定和哪个提交比较）和 `--out <文件夹>`（输出到别处预演）。签名内容与 Python 版逐字节相同（用测试私钥对真实的渠道清单、带特殊字符的清单和内置规则对比过；用正式私钥重新签渠道上的 seq 3 清单，签名与已发布的一致）。测试：`xxt-release/tests/tool.rs` 13 项（由原 Python 测试搬来，加上应用自己的 `read_manifest` / `hotpatch::select` 能读回）。CI 去掉 `python -m unittest` 一步。

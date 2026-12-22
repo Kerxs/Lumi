@@ -45,7 +45,6 @@ $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.c
 $env:CC_SHELL_ESCAPED_FLAGS = '1'
 $oldFlags = $env:RUSTFLAGS
 $env:RUSTFLAGS = $null
-$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$rust=xxtplus") -join [char]0x1f
 try {
     foreach ($t in $targets) {
         Invoke-Tool 'rustup' { rustup target add $t.rust }
@@ -53,6 +52,12 @@ try {
         Set-Item "env:CC_$key" "$native/llvm/bin/clang$exe"
         Set-Item "env:AR_$key" "$native/llvm/bin/llvm-ar$exe"
         Set-Item "env:CFLAGS_$key" "--target=$($t.clang) --sysroot='$native/sysroot' -D__MUSL__"
+        # xxt-android, which the core is made from, also builds a shared library: it needs the SDK's linker
+        Set-Item "env:CARGO_TARGET_$($key.ToUpper())_LINKER" "$native/llvm/bin/clang$exe"
+        $env:CARGO_ENCODED_RUSTFLAGS = @(
+            "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$rust=xxtplus",
+            "-Clink-arg=--target=$($t.clang)", "-Clink-arg=--sysroot=$native/sysroot", '-Clink-arg=-fuse-ld=lld'
+        ) -join [char]0x1f
         $cargo = @('build', '-p', 'xxt-ffi', '--release', '--target', $t.rust, '--manifest-path', "$rust/Cargo.toml")
         if ($env:LUMI_HARMONY_DEBUG_CORE -eq '1') { $env:CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS = 'true' }
         Invoke-Tool 'cargo' { cargo @cargo }
