@@ -28,7 +28,8 @@ fn graded(id: &str) -> String {
 }
 
 fn fast() -> serde_json::Value {
-    json!({"chapter.max_tries": 2, "manual.relogin_every": 0})
+    json!({"chapter.max_tries": 2, "manual.relogin_every": 0, "work.refused_wait": 0,
+           "captcha.cooldown": 0, "captcha.max_restarts": 1})
 }
 
 /// Chapter 11 holds one chapter test; `page` answers the work page, `submit` the submission.
@@ -323,4 +324,163 @@ fn forbidden_work_page_is_not_parsed_for_questions() {
     assert!(out.has("无效响应 (Code: 403, 页面「无权限访问」), 重试中..."), "{log}");
     assert!(!out.has("字体"), "{log}");
     assert!(out.has("获取章节检测题目失败"), "{log}");
+    // the user is told what 超星 answered, not the name of an error type
+    assert!(out.has("因同样原因失败（HTTP 403「无权限访问」）"), "{log}");
+}
+
+/// The statistics showed quizzes refused five times each with the same answer. A refusal that can
+/// not change (too late, no attempts left) goes to the user after one submission.
+#[test]
+fn a_test_that_can_no_longer_be_submitted_is_not_sent_again_and_again() {
+    let _g = SERIAL.lock();
+    let (m, out) = scene::run(
+        fast(),
+        "",
+        TIKU,
+        work_chapter(
+            |_| (200, PAGE.into()),
+            || json!({"status": false, "msg": "作答次数已用完"}).to_string(),
+        ),
+    );
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(!out.has("重试任务"), "{log}");
+    assert!(out.has("章节检测已不能提交（作答次数已用完）"), "{log}");
+    // once, and once more when the reminder is confirmed; the same in the catch-up pass
+    let sent = m.to("/work/addStudentWorkNew").len();
+    assert!((1..=4).contains(&sent), "{sent}: {log}");
+    let manual = out.manual();
+    assert!(manual.iter().any(|(n, _, _)| n.contains("第一章检测")), "{manual:?}");
+}
+
+const CAPTCHA: &str = r#"<html><head><title>提示页面</title></head><body><form action="/html/processVerify.ac">
+<p>【9010】操作异常，请输入图片中的验证码</p></form></body></html>"#;
+
+/// 超星's captcha page in place of the questions or of the answer to a submission: the test is
+/// tried again more slowly, then the user is asked to open it; no new login, the run goes on.
+#[test]
+fn a_captcha_page_leaves_the_test_to_the_user_and_the_run_goes_on() {
+    let _g = SERIAL.lock();
+    for on_submit in [false, true] {
+        let (m, out) = scene::run(
+            fast(),
+            "",
+            TIKU,
+            work_chapter(
+                move |_| if on_submit { (200, PAGE.into()) } else { (202, CAPTCHA.into()) },
+                || CAPTCHA.into(),
+            ),
+        );
+        let log = out.log_text();
+        assert_eq!(out.code, 0, "{log}");
+        assert!(out.has("因同样原因失败（超星要求输入图片验证码）"), "{log}");
+        assert!(!out.has("无效响应") && !out.has("重新登录"), "{log}");
+        assert!(out.has("章节检测（要输入验证码，请到超星打开） 1 项"), "{log}");
+        // two tries, in the first pass and in the catch-up pass; the page is asked for twice each
+        let (pages, sent) = (m.to("/mooc-ans/api/work").len(), m.to("/work/addStudentWorkNew").len());
+        assert_eq!((pages, sent), if on_submit { (4, 4) } else { (8, 0) }, "{log}");
+    }
+}
+
+/// A captcha page that goes away again: the test is handed in by the catch-up pass and the
+/// reminder is taken back.
+#[test]
+fn a_reminder_goes_when_the_test_was_handed_in_after_all() {
+    let _g = SERIAL.lock();
+    let page = |m: &Mock| {
+        if !m.to("/work/addStudentWorkNew").is_empty() {
+            return (200, graded("1"));
+        }
+        // the first pass asks four times
+        match m.to("/mooc-ans/api/work").len() {
+            0..=4 => (202, CAPTCHA.into()),
+            _ => (200, PAGE.into()),
+        }
+    };
+    let (m, out) = scene::run(fast(), "", TIKU, work_chapter(page, ok_submit));
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert_eq!(m.to("/work/addStudentWorkNew").len(), 1, "{log}");
+    assert!(out.has("需要手动完成：章节检测（要输入验证码，请到超星打开）"), "{log}");
+    assert!(out.has("已自动完成，不再需要手动处理：章节检测"), "{log}");
+    assert!(out.has("所有课程学习任务已完成"), "{log}");
+}
+
+/// 超星 answering a different error each time stopped the whole run ("重试 5 次失败").
+#[test]
+fn a_page_refused_in_different_ways_does_not_end_the_run() {
+    let _g = SERIAL.lock();
+    let page = |m: &Mock| match m.to("/mooc-ans/api/work").len() % 5 {
+        0 => (403, "<title>无权限访问</title>".to_string()),
+        1 => (202, CAPTCHA.into()),
+        2 => (200, "<html></html>".into()),
+        3 => (404, String::new()),
+        _ => (403, String::new()),
+    };
+    let (_, out) = scene::run(fast(), "", TIKU, work_chapter(page, ok_submit));
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(!out.has("已停止运行"), "{log}");
+}
+
+/// A wrong answer is done again. When 超星 does not give the page for that (captcha), the handed-in
+/// attempt counts and the chapter goes on.
+#[test]
+fn a_captcha_page_after_handing_in_keeps_the_score() {
+    let _g = SERIAL.lock();
+    let base = work_chapter(
+        |m: &Mock| {
+            if m.to("/work/addStudentWorkNew").is_empty() {
+                (200, PAGE.into())
+            } else {
+                (202, CAPTCHA.into())
+            }
+        },
+        ok_submit,
+    );
+    let (m, out) = scene::run(fast(), "", TIKU, move |m: &Mock, r: &Req| {
+        let submitted = !m.to("/work/addStudentWorkNew").is_empty();
+        if submitted && r.path.ends_with("/work/record-list") {
+            let list = r#"<span class="viewNum">第1次</span><span class="viewScore">50分</span>"#;
+            return Some((200, HTML, list.into()));
+        }
+        if submitted && r.path.ends_with("/work/record-detail") {
+            let wrong = graded("2").replace("marking_dui", "marking_cuo");
+            return Some((200, HTML, format!("{}{}", graded("1"), wrong)));
+        }
+        base(m, r)
+    });
+    let log = out.log_text();
+    assert_eq!(out.code, 0, "{log}");
+    assert!(out.has("保留已提交的成绩 50 分"), "{log}");
+    assert!(!out.has("遇到验证码且无法通过"), "{log}");
+    assert_eq!(m.to("/work/addStudentWorkNew").len(), 1, "{log}");
+}
+
+/// Upstream #615: the blanks of a 填空题 have their own form fields.
+#[test]
+fn blanks_are_submitted_one_by_one() {
+    const BLANKS: &str = r#"<html><body><form id="form1">
+<input type="hidden" name="workId" value="555"/><input type="hidden" name="pyFlag" value=""/>
+<input type="hidden" name="courseId" value="100"/><input type="hidden" name="tiankongsize1" value="2"/>
+<div class="singleQuesId" data="1"><div class="TiMu" data="2"><div class="Zy_TItle">一加一等于____，地球是____的</div>
+<textarea name="answerEditor11"></textarea><textarea name="answerEditor12"></textarea></div></div>
+</form></body></html>"#;
+    let _g = SERIAL.lock();
+    let base = work_chapter(|_| (200, BLANKS.into()), ok_submit);
+    let (m, out) = scene::run(fast(), "", TIKU, move |m: &Mock, r: &Req| {
+        if r.path == "/adapter" {
+            return Some((200, JSON, json!({"answer": {"bestAnswer": ["二", "圆"]}}).to_string()));
+        }
+        base(m, r)
+    });
+    let log = out.log_text();
+    let sent = m.to("/work/addStudentWorkNew");
+    assert!(!sent.is_empty(), "{log}");
+    let body: std::collections::BTreeMap<String, String> = url::form_urlencoded::parse(sent[0].body.as_bytes()).into_owned().collect();
+    assert_eq!(body["answerEditor11"], "二", "{body:?}");
+    assert_eq!(body["answerEditor12"], "圆", "{body:?}");
+    assert_eq!(body["tiankongsize1"], "2");
+    assert_eq!(body["answertype1"], "2");
+    assert!(!body.contains_key("answer1"), "{body:?}");
 }

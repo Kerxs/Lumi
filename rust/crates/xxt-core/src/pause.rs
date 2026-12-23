@@ -52,6 +52,20 @@ pub fn wait_if_paused() -> f64 {
     started.elapsed().as_secs_f64()
 }
 
+/// A step of the watching loop that took longer than this was no step: the app was suspended (a phone
+/// that freezes apps) or the computer slept: on Windows the clock runs on during sleep, and an hour
+/// with the lid closed was reported as an hour watched. A slow progress report stays well below it.
+const SUSPENDED: f64 = 45.0;
+
+/// The watching time in `dt` seconds between two steps of the loop.
+pub fn watched(dt: f64) -> f64 {
+    if dt > SUSPENDED {
+        0.0
+    } else {
+        dt
+    }
+}
+
 /// Sleep that still honours pause (used by cooldowns).
 pub fn sleep(secs: f64) {
     let end = Instant::now() + Duration::from_secs_f64(secs.max(0.0));
@@ -68,6 +82,13 @@ pub fn sleep(secs: f64) {
 mod tests {
     //! Pausing: the paused time is not watching time.
     use super::*;
+
+    #[test]
+    fn suspended_time_is_not_watching_time() {
+        assert_eq!(watched(1.0), 1.0);
+        assert_eq!(watched(20.0), 20.0, "a slow report");
+        assert_eq!(watched(600.0), 0.0, "ten minutes in the background, or the lid closed");
+    }
 
     #[test]
     fn waits_while_the_flag_exists_and_reports_the_pause() {

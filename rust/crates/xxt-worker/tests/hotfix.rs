@@ -143,7 +143,14 @@ fn cli_runs_the_hot_fix_with_a_notice_once() {
     let mut changed = program.clone();
     let last = changed.len() - 1;
     changed[last] ^= 1;
-    std::fs::write(&saved, &changed).unwrap();
+    // Windows lets go of a program's file a moment after the program has ended
+    let written = (0..50).any(|i| {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::fs::write(&saved, &changed).is_ok()
+    });
+    assert!(written, "the program's file stayed in use");
     let (code, text) = cli_run(dir, &origin, &key);
     assert_eq!(code, 2, "{text}");
     assert!(!text.contains("Hotfix"), "{text}");

@@ -54,6 +54,7 @@ pub const KIND_LABELS: &[(&str, &str)] = &[
     ("task-open", "课堂任务（进行中）"),
     ("workid-empty", "章节检测（没有读到题目）"),
     ("workid-error", "章节检测（程序做不了，请手动完成）"),
+    ("workid-captcha", "章节检测（要输入验证码，请到超星打开）"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,7 +75,10 @@ pub struct Pending {
 
 struct State {
     seen: HashSet<String>,
-    items: Vec<Item>,
+    /// With the key of their task point.
+    items: Vec<(String, Item)>,
+    /// Taken back while the windows still show another one with the same name.
+    unsaid: Vec<Item>,
     pending: BTreeMap<String, Pending>,
     order: Vec<String>,
     notifier: Option<Notifier>,
@@ -84,6 +88,7 @@ static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
     Mutex::new(State {
         seen: HashSet::new(),
         items: Vec::new(),
+        unsaid: Vec::new(),
         pending: BTreeMap::new(),
         order: Vec::new(),
         notifier: None,
@@ -98,6 +103,7 @@ pub fn reset() {
     let mut s = STATE.lock();
     s.seen.clear();
     s.items.clear();
+    s.unsaid.clear();
     s.pending.clear();
     s.order.clear();
 }
@@ -220,7 +226,7 @@ pub fn confirm(k: &str) {
     let (item, notifier) = {
         let mut s = STATE.lock();
         let Some(p) = s.pending.remove(k) else { return };
-        s.items.push(p.item.clone());
+        s.items.push((k.to_string(), p.item.clone()));
         (p.item, s.notifier.clone())
     };
     let w = what(&item);
@@ -259,8 +265,9 @@ pub fn resolve(course: &Obj, name: &str) {
     }
     let gone: Vec<Item> = {
         let mut s = STATE.lock();
-        let mut gone: Vec<Item> = s.items.iter().filter(|i| i.course == title && i.name == name).cloned().collect();
-        s.items.retain(|i| !(i.course == title && i.name == name));
+        let named = |i: &Item| i.course == title && i.name == name;
+        let mut gone: Vec<Item> = s.items.iter().map(|(_, i)| i).filter(|i| named(i)).cloned().collect();
+        s.items.retain(|(_, i)| !named(i));
         let keys: Vec<String> = s
             .pending
             .iter()
@@ -280,8 +287,44 @@ pub fn resolve(course: &Obj, name: &str) {
     }
 }
 
+/// This task point was done after all (a chapter test handed in by the catch-up pass, after 超星
+/// refused it at first): its own reminder goes, those of the other tests stay. Many tests of a
+/// course have the same name and the windows look for course and name only, so they are told when
+/// no reminder with this name is left, then once for each.
+pub fn resolve_task(course: &Obj, point: &Obj, job: &Obj) {
+    let k = key(course, point, job);
+    let (gone, said) = {
+        let mut s = STATE.lock();
+        let at = s.items.iter().position(|(key, _)| *key == k);
+        let Some(gone) = at.map(|i| s.items.remove(i).1).or_else(|| s.pending.remove(&k).map(|p| p.item)) else {
+            return;
+        };
+        let named = |i: &Item| i.course == gone.course && i.name == gone.name;
+        let shown = s.items.iter().any(|(_, i)| named(i)) || s.pending.values().any(|p| named(&p.item));
+        s.unsaid.push(gone.clone());
+        let said: Vec<Item> = if shown {
+            vec![]
+        } else {
+            s.unsaid.iter().filter(|i| named(i)).cloned().collect()
+        };
+        if !shown {
+            s.unsaid.retain(|i| !named(i));
+        }
+        (gone, said)
+    };
+    info!(
+        "已自动完成，不再需要手动处理：{}（{} / {}）",
+        what(&gone),
+        gone.course,
+        gone.chapter
+    );
+    for i in said {
+        emit(&i, true, false);
+    }
+}
+
 pub fn items() -> Vec<Item> {
-    STATE.lock().items.clone()
+    STATE.lock().items.iter().map(|(_, i)| i.clone()).collect()
 }
 
 pub fn summary() -> String {
@@ -407,6 +450,55 @@ mod tests {
         confirm_all();
         assert_eq!(items().len(), 2);
         assert_eq!(summary(), "有 2 项内容需要手动完成（投票 2 项），请到超星完成");
+        crate::event::uninstall();
+        reset();
+    }
+
+    /// A chapter test handed in after all: its own reminder goes, the one of the test with the same
+    /// name in another chapter stays, also in the window (which looks for course and name only).
+    #[test]
+    fn a_task_done_after_all_takes_back_its_own_reminder_only() {
+        let _g = lock();
+        reset();
+        let ev = Events::install();
+        let test = |id: &str| obj(json!({"jobid": id, "type": "workid", "name": "章节测验", "card_type": "workid-captcha"}));
+        for i in 1..=3 {
+            report(&course(), &point(i), &test(&format!("w{i}")), true);
+        }
+        ev.take();
+        let done = |id: &str| obj(json!({"jobid": id, "type": "workid", "name": "章节测验"}));
+        resolve_task(&course(), &point(2), &done("w2"));
+        let left: Vec<String> = items().into_iter().map(|i| i.chapter).collect();
+        assert_eq!(left, ["1.1 章", "1.3 章"]);
+        assert!(manual_events(&ev).is_empty(), "the window could take back the wrong one");
+        resolve_task(&course(), &point(1), &done("w1"));
+        assert!(manual_events(&ev).is_empty());
+        resolve_task(&course(), &point(3), &done("w3"));
+        assert_eq!(
+            manual_events(&ev),
+            vec![("章节测验".to_string(), true, false); 3],
+            "all three rows go"
+        );
+        assert_eq!(summary(), "");
+        // two tests with one name in one chapter
+        for id in ["a", "b"] {
+            report(&course(), &point(6), &test(id), true);
+        }
+        ev.take();
+        resolve_task(&course(), &point(6), &done("b"));
+        assert_eq!(items().len(), 1, "a is still to be done");
+        assert!(manual_events(&ev).is_empty());
+        resolve_task(&course(), &point(6), &done("b"));
+        assert_eq!(items().len(), 1);
+        resolve_task(&course(), &point(6), &done("a"));
+        assert_eq!(manual_events(&ev).len(), 2);
+        // never reported: nothing happens; still being looked at: gone too
+        resolve_task(&course(), &point(4), &done("w4"));
+        report(&course(), &point(5), &test("w5"), false);
+        ev.take();
+        resolve_task(&course(), &point(5), &done("w5"));
+        assert_eq!(manual_events(&ev), vec![("章节测验".to_string(), true, false)]);
+        assert!(pending(None).is_empty());
         crate::event::uninstall();
         reset();
     }

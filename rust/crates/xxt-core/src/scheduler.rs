@@ -7,7 +7,7 @@
 //! run). Chapters 超星 has not opened yet wait until the earlier ones of their course are done.
 //! Videos / audio / live streams play one at a time (MEDIA_LOCK) unless `parallel_media`.
 
-use crate::chaoxing::{Chaoxing, StudyResult};
+use crate::chaoxing::{Chaoxing, StudyResult, CAPTCHA_PAGE};
 use crate::decode::Obj;
 use crate::error::{Result, TaskError};
 use crate::live::{self, Live, LiveResult};
@@ -153,6 +153,9 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
                 j.insert("card_type".into(), json!(format!("workid-{problem}")));
                 manual::report(course, point, &j, false);
                 return Ok(StudyResult::Success);
+            }
+            if !r.is_failure() && get_bool(job, "_handed_in") {
+                manual::resolve_task(course, point, job);
             }
             Ok(r)
         }
@@ -866,24 +869,46 @@ impl JobProcessor {
         self.retry(task);
     }
 
+    /// What two failures must share to count as the same: a test page that 超星 refused is one trouble,
+    /// whatever it answered with each time (403, 502, the captcha page), and so is a web page in
+    /// place of the answer to a submission. The text for the user tells them apart.
+    fn failure_key(failure: &str) -> String {
+        let v: Vec<&str> = failure.splitn(3, '|').collect();
+        match v[..] {
+            ["workid", id, why] => match why.split_once(':') {
+                Some(("fetch", w)) if w.starts_with("HTTP ") || w == CAPTCHA_PAGE => format!("workid|{id}|fetch:RuntimeError"),
+                Some(("submit", w)) if w == CAPTCHA_PAGE => format!("workid|{id}|submit:not-json"),
+                _ => failure.to_string(),
+            },
+            _ => failure.to_string(),
+        }
+    }
+
+    /// The last max_tries() attempts, when nothing but chapter tests failed in them and 超星's reason
+    /// is known each time.
+    fn test_failures(point: &Obj) -> Option<Vec<Vec<String>>> {
+        let attempts = point.get("_attempts").and_then(Value::as_array)?;
+        let last = &attempts[attempts.len().checked_sub(max_tries() as usize)?..];
+        let mut all = Vec::new();
+        for attempt in last {
+            let parts: Vec<String> = attempt.as_array()?.iter().map(|p| p.as_str().unwrap_or("").to_string()).collect();
+            let known = |p: &String| {
+                let v: Vec<&str> = p.splitn(3, '|').collect();
+                v.len() == 3 && v[0] == "workid" && !v[2].is_empty()
+            };
+            if !parts.iter().all(known) {
+                return None;
+            }
+            all.push(parts);
+        }
+        Some(all)
+    }
+
     /// The last max_tries() attempts failed identically, only on chapter tests with a known reason.
     pub fn same_work_failure(point: &Obj) -> bool {
-        let attempts = point.get("_attempts").and_then(Value::as_array).cloned().unwrap_or_default();
-        let n = max_tries() as usize;
-        if attempts.len() < n {
-            return false;
-        }
-        let last = &attempts[attempts.len() - n..];
-        if last.iter().any(|a| a != &last[0]) {
-            return false;
-        }
-        last[0].as_array().is_some_and(|parts| {
-            parts.iter().all(|p| {
-                let s = p.as_str().unwrap_or("");
-                let v: Vec<&str> = s.splitn(3, '|').collect();
-                v.len() == 3 && v[0] == "workid" && !v[2].is_empty()
-            })
-        })
+        let Some(all) = Self::test_failures(point) else { return false };
+        let keys = |a: &Vec<String>| -> Vec<String> { a.iter().map(|p| Self::failure_key(p)).collect() };
+        all.first().is_some_and(|first| all.iter().all(|a| keys(a) == keys(first)))
     }
 
     fn leave_work_to_user(&self, task: &ChapterTask) {
@@ -902,20 +927,36 @@ impl JobProcessor {
             .find(|s| !s.is_empty())
             .unwrap_or_default();
         warn!(
-            "章节检测「{}」连续 {} 次因同样原因失败（{}），程序做不了，请到超星手动完成；其他章节继续",
+            "章节检测「{}」连续 {} 次{}失败（{}），程序做不了，请到超星手动完成；其他章节继续",
             name,
             max_tries(),
+            if Self::same_work_failure(&task.point) {
+                "因同样原因"
+            } else {
+                ""
+            },
             detail
         );
         telemetry::count("workid.stuck");
         Self::count_failed(task);
         let mut j = job.clone();
-        j.insert("card_type".into(), json!("workid-error"));
+        let kind = if err.contains(CAPTCHA_PAGE) {
+            "workid-captcha"
+        } else {
+            "workid-error"
+        };
+        j.insert("card_type".into(), json!(kind));
         manual::report(&task.course, &task.point, &j, true);
         self.done(task);
     }
 
     fn give_up_or_relogin(&self, mut task: ChapterTask) {
+        // logged in again and tried again, and still nothing but a chapter test fails: no reason
+        // to leave the other chapters undone
+        if task.relogged && Self::test_failures(&task.point).is_some() {
+            self.leave_work_to_user(&task);
+            return;
+        }
         if task.relogged {
             Self::count_failed(&task);
             self.stop_run(&task, "");
@@ -1096,6 +1137,47 @@ mod tests {
             ["workid|1|fetch:x"]
         ]);
         assert!(JobProcessor::same_work_failure(&p(same)));
+        // 超星 refusing the page in different ways is still the same trouble
+        let mixed = json!([
+            ["workid|1|fetch:HTTP 403「无权限访问」"],
+            ["workid|1|fetch:HTTP 502"],
+            ["workid|1|fetch:HTTP 502"],
+            ["workid|1|fetch:超星要求输入图片验证码"],
+            ["workid|1|fetch:HTTP 403"]
+        ]);
+        assert!(JobProcessor::same_work_failure(&p(mixed)));
+        let pages = json!([
+            ["workid|1|submit:超星要求输入图片验证码"],
+            ["workid|1|submit:not-json"],
+            ["workid|1|submit:not-json"],
+            ["workid|1|submit:not-json"],
+            ["workid|1|submit:not-json"]
+        ]);
+        assert!(JobProcessor::same_work_failure(&p(pages)));
+        // a new login may help here; when it does not, only the test is given up
+        let both = json!([
+            ["workid|1|fetch:HTTP 403"],
+            ["workid|1|submit:HTTP 403"],
+            ["workid|1|submit:HTTP 500"],
+            ["workid|1|submit:甲"],
+            ["workid|1|submit:甲"]
+        ]);
+        assert!(!JobProcessor::same_work_failure(&p(both.clone())));
+        assert!(JobProcessor::test_failures(&p(both)).is_some());
+        let video = json!([
+            ["workid|1|fetch:x"],
+            ["workid|1|fetch:x"],
+            ["workid|1|fetch:x"],
+            ["video|2|"],
+            ["workid|1|fetch:x"]
+        ]);
+        assert!(JobProcessor::test_failures(&p(video)).is_none());
+        let other = |b: &str| {
+            let a = "workid|1|submit:甲";
+            json!([[a], [a], [a], [a], [b]])
+        };
+        assert!(!JobProcessor::same_work_failure(&p(other("workid|1|submit:乙"))));
+        assert!(!JobProcessor::same_work_failure(&p(other("workid|2|submit:甲"))));
         let short = json!([["workid|1|fetch:x"], ["workid|1|fetch:x"]]);
         assert!(!JobProcessor::same_work_failure(&p(short)));
         let exc = json!([["exception|X"], ["exception|X"], ["exception|X"], ["exception|X"], ["exception|X"]]);
