@@ -79,6 +79,20 @@ fn with_winit<T>(a: &App, f: impl FnOnce(&winit::window::Window) -> T) -> Option
     a.w.window().with_winit_window(f)
 }
 
+/// `then` as soon as the window is there, after 3 s without one too. macOS makes it only after the first turns
+/// of the event loop: round corners and 液态玻璃 set before that are lost.
+fn when_there(tries: u32, then: impl FnOnce(&mut App) + 'static) {
+    slint::Timer::single_shot(std::time::Duration::from_millis(if tries == 0 { 1 } else { 10 }), move || {
+        with_app(move |a| {
+            if tries >= 300 || a.w.window().has_winit_window() {
+                then(a)
+            } else {
+                when_there(tries + 1, then)
+            }
+        })
+    });
+}
+
 /// Minimized (Linux and macOS preview: no decoding while minimized).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn minimized(a: &App) -> bool {
@@ -423,47 +437,45 @@ fn main() {
     }
     w.show().expect("show");
     let maximized = prefs::get_bool("window/maximized", false);
-    slint::Timer::single_shot(std::time::Duration::from_millis(1), move || {
-        with_app(move |a| {
-            if maximized {
-                with_winit(a, |w| w.set_maximized(true));
-            }
-            sync_maximized(a);
-            glass::apply(a);
-            updater::check_on_startup(a);
-            screenread::refresh_hotkey(a);
-            hotfixbadge::watch(a);
-            worker::refresh_hotfix(|label, notice| {
-                app::ui(move |a| {
-                    a.ctl().set_core_version(label.into());
-                    hotfixbadge::finished(a, notice);
-                })
-            });
-            uiscript::start();
-            #[cfg(feature = "promo")]
-            promo::start(
-                &a.w,
-                promo::Hooks {
-                    ui: Box::new(|step: &str| {
-                        let step = step.to_string();
-                        with_app(move |a| uiscript::do_step(a, &step))
-                    }),
-                    dark: {
-                        let w = a.w.as_weak();
-                        Box::new(move || w.upgrade().is_some_and(|w| w.global::<Theme>().get_dark()))
-                    },
-                    quit: Box::new(|| with_app(quit)),
+    when_there(0, move |a| {
+        if maximized {
+            with_winit(a, |w| w.set_maximized(true));
+        }
+        sync_maximized(a);
+        glass::apply(a);
+        updater::check_on_startup(a);
+        screenread::refresh_hotkey(a);
+        hotfixbadge::watch(a);
+        worker::refresh_hotfix(|label, notice| {
+            app::ui(move |a| {
+                a.ctl().set_core_version(label.into());
+                hotfixbadge::finished(a, notice);
+            })
+        });
+        uiscript::start();
+        #[cfg(feature = "promo")]
+        promo::start(
+            &a.w,
+            promo::Hooks {
+                ui: Box::new(|step: &str| {
+                    let step = step.to_string();
+                    with_app(move |a| uiscript::do_step(a, &step))
+                }),
+                dark: {
+                    let w = a.w.as_weak();
+                    Box::new(move || w.upgrade().is_some_and(|w| w.global::<Theme>().get_dark()))
                 },
-            );
-            // no 液态玻璃 without one
-            let card = if i_slint_renderer_femtovg::glass::ready() {
-                ""
-            } else {
-                ", no graphics card"
-            };
-            gui_log(&format!("startup: {:.2}s{card}", started.elapsed().as_secs_f64()));
-            xxt_core::telemetry::timing("perf.startup_s", started.elapsed().as_secs_f64());
-        })
+                quit: Box::new(|| with_app(quit)),
+            },
+        );
+        // no 液态玻璃 without one
+        let card = if i_slint_renderer_femtovg::glass::ready() {
+            ""
+        } else {
+            ", no graphics card"
+        };
+        gui_log(&format!("startup: {:.2}s{card}", started.elapsed().as_secs_f64()));
+        xxt_core::telemetry::timing("perf.startup_s", started.elapsed().as_secs_f64());
     });
     // tray tooltip and run state
     let tip = slint::Timer::default();

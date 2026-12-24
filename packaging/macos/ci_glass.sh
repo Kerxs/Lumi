@@ -16,7 +16,7 @@ sw_vers
 look() { # <picture> <steps after the page is open>
     # the last step, a picture by the app itself, says that the others are done: these machines are slow
     XXTPLUS_SNAPSHOT_DIR="$W" \
-        XXTPLUS_UI_SCRIPT="wait=6000;guide-close;pref=ui/glass:ultra;page=settings;section=look;wait=2500;scroll=-300;$2;wait=2500;snap=$1-app.png" \
+        XXTPLUS_UI_SCRIPT="wait=6000;guide-close;page=settings;section=look;wait=2500;scroll=-300;$2;wait=2500;snap=$1-app.png" \
         "$W/Lumi.app/Contents/MacOS/lumi" > "$W/$1.log" 2>&1 &
     pid=$!
     n=0
@@ -30,9 +30,18 @@ look() { # <picture> <steps after the page is open>
     grep -qi "panic" "$W/$1.log" && fail "panic in the window"
     return 0
 }
-look glass-title "wait=1000"
+look glass-title "pref=ui/glass:ultra"
+# the level that was saved, and round corners, from the first frame on
+look glass-saved "wait=1000"
 look glass-dialog "dialog=close"
 look glass-light "theme=light;wait=1000;dialog=close"
 cp "$HOME/Library/Application Support/Lumi/gui.log" "$W/gui.log"
 grep "startup" "$W/gui.log"
+grep -q "no graphics card" "$W/gui.log" && fail "no glass: no graphics card, or the start-up steps ran before the window was there"
+if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then
+    swift "$(dirname "$0")/glass_probe.swift" > "$W/probe.log" 2>&1 & probe=$!
+    sleep 35
+    screencapture -x "$W/probe.png" || echo "no screenshot"
+    kill $probe 2> /dev/null || true
+fi
 echo "glass ok"

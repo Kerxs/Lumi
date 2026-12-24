@@ -3,7 +3,7 @@ import XCTest
 /// Against rust/crates/xxt-core/examples/mock_server.rs on this Mac (build_ios.sh --test).
 final class LumiUITests: XCTestCase {
     /// `ownGlass`: the glass that systems before iOS 26 get (Glass.swift).
-    private func app(guide: Bool, splash: Bool = false, glass: String = "none", ownGlass: Bool = false) -> XCUIApplication {
+    private func app(guide: Bool, splash: Bool = false, glass: String = "none", ownGlass: Bool = false, theme: String = "dark") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["LUMI_TEST_ORIGIN"] = ProcessInfo.processInfo.environment["LUMI_TEST_ORIGIN"] ?? "http://127.0.0.1:9"
@@ -11,7 +11,7 @@ final class LumiUITests: XCTestCase {
         app.launchEnvironment["LUMI_PROMO"] = ProcessInfo.processInfo.environment["LUMI_PROMO"]
         // the launch arguments are read before the saved preferences
         app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide ? "0" : "1", "-autoUpdate", "NO",
-                               "-splash", splash ? "YES" : "NO", "-theme", "dark", "-black", "NO", "-shades", "none", "-glass", glass]
+                               "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass]
         if ownGlass { app.launchEnvironment["LUMI_OWN_GLASS"] = "1" }
         app.launch()
         return app
@@ -166,6 +166,27 @@ final class LumiUITests: XCTestCase {
         tabs.buttons["课程任务"].firstMatch.tap()
         XCTAssertTrue(app.buttons["开始运行"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["开始运行"].isHittable)
+    }
+
+    /// A light window stays light: glass is not to turn it grey.
+    func testLightGlass() {
+        for own in [false, true] {
+            let app = app(guide: false, glass: "ultra", ownGlass: own, theme: "light")
+            let tabs = own ? app.descendants(matching: .any)["bar"].firstMatch : app.tabBars.firstMatch
+            XCTAssertTrue(tabs.buttons["设置"].firstMatch.waitForExistence(timeout: 30))
+            tabs.buttons["设置"].firstMatch.tap()
+            let data = app.descendants(matching: .any)["menu-data"].firstMatch
+            XCTAssertTrue(data.waitForExistence(timeout: 10))
+            open(data, "数据与隐私", in: app)
+            let feedback = app.buttons["反馈问题"].firstMatch
+            XCTAssertTrue(feedback.waitForExistence(timeout: 10))
+            for _ in 0..<4 where !feedback.isHittable { app.swipeUp() }
+            feedback.tap()
+            XCTAssertTrue(app.buttons["打开反馈页面"].waitForExistence(timeout: 10))
+            sleep(1)
+            picture("light dialog " + (own ? "own" : "system"))
+            app.terminate()
+        }
     }
 
     func testTheSystemsGlass() { glass(own: false) }

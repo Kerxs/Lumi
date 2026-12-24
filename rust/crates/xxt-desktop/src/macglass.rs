@@ -8,8 +8,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
 use objc2::{define_class, msg_send, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageRep, NSDeviceRGBColorSpace,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSView,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageRep, NSColor,
+    NSDeviceRGBColorSpace, NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -56,6 +56,10 @@ impl Pane {
         } else {
             NSGlassEffectViewStyle::Regular
         });
+        // left alone it is darker than a light page
+        if !dark {
+            glass.setTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.5)));
+        }
         let words = NSView::initWithFrame(NSView::alloc(mtm), window.bounds());
         words.setWantsLayer(true);
         cover.addSubview(&glass);
