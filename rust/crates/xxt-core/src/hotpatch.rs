@@ -278,7 +278,7 @@ static PROGRESS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::ne
 /// The desktop title bar and the phone's brand icon show it as a ring.
 pub fn download_progress() -> Option<f32> {
     let p = PROGRESS.load(std::sync::atomic::Ordering::Relaxed);
-    (p >= 0).then(|| p as f32 / 1000.0)
+    (p >= 0).then_some(p as f32 / 1000.0)
 }
 
 /// Clears the progress however the download ends.
