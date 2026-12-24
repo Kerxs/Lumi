@@ -7,11 +7,36 @@ import { CourseItem } from './Types';
 export const GUIDE = 1;
 export const STATEMENT = 1;
 
+// A stored value of another type counts as not stored.
+function text(p: preferences.Preferences, key: string, none: string): string {
+  const v = p.getSync(key, none);
+  return typeof v === 'string' ? v : none;
+}
+
+function flag(p: preferences.Preferences, key: string, none: boolean): boolean {
+  const v = p.getSync(key, none);
+  return typeof v === 'boolean' ? v : none;
+}
+
+function count(p: preferences.Preferences, key: string): number {
+  const v = p.getSync(key, 0);
+  return typeof v === 'number' ? v : 0;
+}
+
 /** Interface preferences: what is not a setting of the run. */
 @ObservedV2
-class Prefs {
-  @Trace theme: string = 'system';
+export class Prefs {
+  /** system | light | dark */
+  @Trace theme: string = 'dark';
+  /** 纯黑, whenever the look is dark. */
+  @Trace black: boolean = false;
+  /** 主题颜色: '' is 黑白, else #RRGGBB. Its shades are stored too: starting needs no call into the core. */
+  @Trace accent: string = '';
+  shades: string = '';
+  /** 液态玻璃: none | standard | ultra */
+  @Trace glass: string = 'none';
   @Trace motion: boolean = true;
+  @Trace splash: boolean = true;
   @Trace alertOnFinish: boolean = true;
   @Trace autoUpdate: boolean = true;
   @Trace preview: string = 'single';
@@ -25,19 +50,27 @@ class Prefs {
     try {
       const p = preferences.getPreferencesSync(ctx, { name: 'app' });
       this.store = p;
-      this.theme = p.getSync('theme', 'system') as string;
-      this.motion = p.getSync('motion', true) as boolean;
-      this.alertOnFinish = p.getSync('alertOnFinish', true) as boolean;
-      this.autoUpdate = p.getSync('autoUpdate', true) as boolean;
-      this.preview = p.getSync('preview', 'single') as string;
-      this.guide = p.getSync('guide', 0) as number;
-      this.statement = p.getSync('statement', 0) as number;
-      courses = p.getSync('courses', '[]') as string;
+      const theme = text(p, 'theme', 'dark');
+      this.theme = ['system', 'light', 'dark'].includes(theme) ? theme : 'dark';
+      this.black = flag(p, 'black', false);
+      this.accent = text(p, 'accent', '');
+      this.shades = text(p, 'shades', '');
+      const glass = text(p, 'glass', 'none');
+      this.glass = ['standard', 'ultra'].includes(glass) ? glass : 'none';
+      this.motion = flag(p, 'motion', true);
+      this.splash = flag(p, 'splash', true);
+      this.alertOnFinish = flag(p, 'alertOnFinish', true);
+      this.autoUpdate = flag(p, 'autoUpdate', true);
+      this.preview = text(p, 'preview', 'single');
+      this.guide = count(p, 'guide');
+      this.statement = count(p, 'statement');
+      courses = text(p, 'courses', '[]');
     } catch (e) {
       hilog.error(0, 'lumi', 'preferences not read: %{public}s', JSON.stringify(e));
     }
     try {
-      this.courses = JSON.parse(courses) as CourseItem[];
+      const list = JSON.parse(courses) as CourseItem[];
+      this.courses = Array.isArray(list) ? list : [];
     } catch (e) {
       this.courses = [];
     }
@@ -50,7 +83,12 @@ class Prefs {
     }
     try {
       p.putSync('theme', this.theme);
+      p.putSync('black', this.black);
+      p.putSync('accent', this.accent);
+      p.putSync('shades', this.shades);
+      p.putSync('glass', this.glass);
       p.putSync('motion', this.motion);
+      p.putSync('splash', this.splash);
       p.putSync('alertOnFinish', this.alertOnFinish);
       p.putSync('autoUpdate', this.autoUpdate);
       p.putSync('preview', this.preview);

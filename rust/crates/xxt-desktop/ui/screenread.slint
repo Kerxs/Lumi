@@ -2,7 +2,7 @@
 // the main window. Both list every question with its answer, where the answer came from, and
 // whether it was filled in (ScreenResults).
 
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "scroll.slint";
 import { Theme, Icons } from "theme.slint";
 import { Label, Muted, Glyph, AppButton, StatusPill, Card } from "widgets.slint";
 import { Ctl, ScreenItem } from "ctl.slint";
@@ -101,7 +101,7 @@ export component ScreenStep inherits Rectangle {
                 height: self.width;
                 border-radius: self.width / 2;
                 background: Theme.accent;
-                Label { text: root.n; font-size: root.compact ? 11px : 12px; color: Theme.surface; font-weight: 700; }
+                Label { text: root.n; font-size: root.compact ? 11px : 12px; color: Theme.accent-text; font-weight: 700; }
             }
             // no minimum from the longest word (Ctrl+Alt+Q): the three cards stay the same width
             Label {
@@ -238,10 +238,7 @@ export component ScreenPage inherits Rectangle {
                         }
                     }
                 }
-                Card {
-                    title: "设置";
-                    icon: Icons.settings;
-                    spacing: 14px;
+                VerticalLayout {
                     for f in Ctl.screen-fields: FieldRow { f: f; }
                 }
                 Muted {
@@ -252,6 +249,7 @@ export component ScreenPage inherits Rectangle {
         Card {
             horizontal-stretch: 1;
             title: "上次读题";
+            icon: Icons.log;
             spacing: 12px;
             if Ctl.screen-phase == "": VerticalLayout {
                 vertical-stretch: 1;

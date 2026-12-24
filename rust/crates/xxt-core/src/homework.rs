@@ -12,7 +12,7 @@ use crate::error::{Result, TaskError};
 use crate::font::FontDecoder;
 use crate::http::{self, Request};
 use crate::util::{get_str, py_str};
-use crate::{event, manual, matching, pause, stop};
+use crate::{decode, event, manual, matching, pause, stop, telemetry};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
@@ -220,7 +220,6 @@ fn options(box_: ElementRef) -> String {
 pub struct WorkPage {
     pub form: Vec<(String, String)>,
     pub questions: Vec<Question>,
-    pub blanks: Vec<usize>,
 }
 
 pub fn parse_work_page(html: &str) -> WorkPage {
@@ -302,9 +301,9 @@ pub fn parse_work_page(html: &str) -> WorkPage {
             options: opts,
             qtype: qtype.into(),
             type_code: code,
+            blanks,
             ..Default::default()
         });
-        page.blanks.push(blanks);
     }
     page
 }
@@ -312,7 +311,6 @@ pub fn parse_work_page(html: &str) -> WorkPage {
 /// The POST body after `fill_answers` filled the questions. `sources`: `fill_answers`' sources;
 /// when given, only answers that were found (`cover`) are filled in, the rest are left empty.
 pub fn build_form(page: &WorkPage, submit: bool, sources: Option<&[String]>) -> Vec<(String, String)> {
-    static SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"[;；,，\n|]+|\s{2,}").unwrap());
     let mut form = page.form.clone();
     let set = |form: &mut Vec<(String, String)>, k: String, v: String| match form.iter_mut().find(|(n, _)| *n == k) {
         Some(slot) => slot.1 = v,
@@ -323,18 +321,8 @@ pub fn build_form(page: &WorkPage, submit: bool, sources: Option<&[String]>) -> 
         ids.push(q.id.clone());
         let keep = sources.is_none_or(|s| s.get(i).is_some_and(|x| x == "cover"));
         let answer = if keep { q.answer.clone() } else { String::new() };
-        set(&mut form, format!("answer{}", q.id), answer.clone());
-        set(&mut form, format!("answertype{}", q.id), q.type_code.clone());
-        let blanks = page.blanks.get(i).copied().unwrap_or(0);
-        if blanks > 1 && q.qtype == "completion" {
-            let parts: Vec<&str> = SPLIT.split(&answer).filter(|p| !p.trim().is_empty()).collect();
-            for b in 0..blanks {
-                set(
-                    &mut form,
-                    format!("answerEditor{}{}", q.id, b + 1),
-                    parts.get(b).map(|s| s.to_string()).unwrap_or_default(),
-                );
-            }
+        for (k, v) in decode::answer_fields(q, &answer) {
+            set(&mut form, k, v);
         }
     }
     set(&mut form, "answerwqbid".into(), format!("{},", ids.join(",")));
@@ -387,14 +375,24 @@ fn preview_questions(qs: &[Question], sources: &[String], origins: &[String]) ->
         .collect()
 }
 
+/// Why a 作业 could not be done: the text for the user, a fixed name for the statistics.
+fn failed(step: &str, kind: &str, text: String) -> TaskError {
+    telemetry::count(&format!("homework.err_{step}.{kind}"));
+    TaskError::other(text)
+}
+
 /// Answer one 作业: "submitted", "saved", "skipped", or "partial" (too few answers found: only the
 /// found ones saved, not submitted; nothing at all found: not touched) for the user to finish.
 pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'static str> {
     let r = http::session().send(Request::get(&hw.url))?;
-    if r.status != 200 {
-        return Err(TaskError::other(format!("打开作业失败（HTTP {}）", r.status)));
-    }
     let html = r.text();
+    if matching::is_captcha_page(&r.url, &html) {
+        return Err(failed("fetch", "captcha", "超星要求输入图片验证码，请先在超星里打开一次".into()));
+    }
+    if r.status != 200 {
+        let kind = matching::status_kind(r.status);
+        return Err(failed("fetch", kind, format!("打开作业失败（HTTP {}）", r.status)));
+    }
     if matching::is_graded_work_page(&r.url, &html) {
         info!("作业已提交并批阅: {}", hw.title);
         return Ok("skipped");
@@ -406,8 +404,8 @@ pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'stati
                 info!("作业已经提交过: {}", hw.title);
                 Ok("skipped")
             }
-            "closed" => Err(TaskError::other("已截止或未到作答时间")),
-            _ => Err(TaskError::other("页面上没有读到题目")),
+            "closed" => Err(failed("fetch", "closed", "已截止或未到作答时间".into())),
+            _ => Err(failed("fetch", "empty", "页面上没有读到题目".into())),
         };
     }
     let title = format!("作业：{}", hw.title);
@@ -437,17 +435,18 @@ pub fn do_homework(cx: &Chaoxing, hw: &Homework, submit: bool) -> Result<&'stati
     // only saved (not submitted): like 章节检测, answers not found are left empty
     let form = build_form(&page, submit, (!submit).then_some(sources.as_slice()));
     let res = cx.post_work_form(&form)?;
-    let data = res
-        .json()
-        .unwrap_or_else(|| json!({"status": false, "msg": format!("HTTP {}", res.status)}));
+    let answer = res.json();
+    let kind = match &answer {
+        _ if res.status != 200 => matching::status_kind(res.status),
+        None => "page",
+        Some(d) => matching::refusal_kind(&d.get("msg").map(py_str).unwrap_or_default()),
+    };
+    let data = answer.unwrap_or_else(|| json!({"status": false, "msg": format!("HTTP {}", res.status)}));
     let msg = data.get("msg").map(py_str).unwrap_or_default();
     if !data.get("status").is_some_and(crate::util::truthy) {
         event::work_preview(json!({"phase": "failed", "title": title, "msg": msg}));
-        return Err(TaskError::other(format!(
-            "{}作业失败：{}",
-            if submit { "提交" } else { "保存" },
-            msg
-        )));
+        let what = if submit { "提交" } else { "保存" };
+        return Err(failed("submit", kind, format!("{what}作业失败：{msg}")));
     }
     event::work_preview(json!({"phase": if submit { "submitted" } else { "saved" }, "title": title, "msg": msg}));
     info!("{}作业「{}」", if submit { "已提交" } else { "已保存（未提交）" }, hw.title);

@@ -222,9 +222,11 @@ class PromoScript {
         pause(9.0)
         tap(text("设置"), "nav-settings")
         pause(1.2)
-        tap(text("界面"), "look")
+        tap(text("外观与动画"), "look")
         pause(1.0)
-        tap(text("深色"), "dark")
+        find(text("深色"))
+        // the row: the first one may be what is chosen now, beside the picture
+        tapAt(device.findObjects(text("深色")).last(), "dark")
         pause(1.6)
         device.pressBack()
         pause(0.8)

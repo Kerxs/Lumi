@@ -3,6 +3,7 @@ import SwiftUI
 /// 课程任务: on a wide window the pictures are beside the controls, on a phone behind tabs.
 struct RunView: View {
     @State private var pane = "tasks"
+    private var at: Int { ["tasks", "video", "work", "log"].firstIndex(of: pane) ?? 0 }
 
     var body: some View {
         GeometryReader { g in
@@ -11,7 +12,10 @@ struct RunView: View {
                     VStack(spacing: Theme.gap) {
                         Controls()
                         Segmented(options: [("tasks", "任务"), ("log", "日志")], value: Binding { pane == "log" ? "log" : "tasks" } set: { pane = $0 })
-                        if pane == "log" { LogPane() } else { ScrollView { TaskPane() } }
+                        Group {
+                            if pane == "log" { LogPane() } else { ScrollView { TaskPane() } }
+                        }
+                        .paging(at)
                     }
                     ScrollView {
                         VStack(spacing: Theme.gap) {
@@ -21,24 +25,30 @@ struct RunView: View {
                     }
                 }
                 .padding(Theme.pad)
+                .padding(.bottom, GlassLook.shared.drawn ? GlassLook.room : 0)
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
                     VStack(spacing: Theme.gap) {
                         Controls()
                         Segmented(options: [("tasks", "任务"), ("video", "视频"), ("work", "答题"), ("log", "日志")], value: $pane)
-                        switch pane {
-                        case "video": VideoPane()
-                        case "work": WorkPane()
-                        case "log": LogPane().frame(height: 460)
-                        default: TaskPane()
+                        Group {
+                            switch pane {
+                            case "video": VideoPane()
+                            case "work": WorkPane()
+                            case "log": LogPane().frame(height: 460)
+                            default: TaskPane()
+                            }
                         }
+                        .paging(at)
                     }
                     .padding(Theme.pad)
+                    .underGlass()
                 }
             }
         }
         .background(Theme.bg)
+        .bars()
     }
 }
 
@@ -59,7 +69,7 @@ private struct Controls: View {
                     Hint("开始、暂停和查看任务进度")
                 }
                 .leading()
-                Pill(kind: run.kind, text: run.status)
+                Pill(kind: run.kind, text: run.status, breathes: run.kind == .running)
             }
             if !settings.problem.isEmpty {
                 Banner(text: settings.problem + "。点这里去设置。") { Nav.shared.settings(settings.alerts.first ?? "account") }
@@ -96,56 +106,65 @@ private struct Controls: View {
                 .buttonStyle(Btn())
                 .disabled(settings.detecting || run.running)
             }
-            .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
+            .padding(.leading, Theme.pad).padding(.trailing, 10).padding(.vertical, 10)
             .panel()
             if !run.manual.isEmpty {
                 Banner(text: "有 \(run.manual.count) 项内容需要手动完成（文档、阅读、问卷等），点这里查看", warn: false) { run.manualOpen = true }
             }
             HStack(spacing: 8) {
-                Tile(label: "当前课程", value: run.course)
-                Tile(label: "当前章节", value: run.chapter)
+                Tile(label: "当前课程", icon: "book", value: run.course)
+                Tile(label: "当前章节", icon: "list.bullet.rectangle", value: run.chapter, after: 0.06)
             }
             HStack(spacing: 8) {
-                Tile(label: "已完成任务", value: "\(run.finished)")
-                Tile(label: "运行时长", value: clock)
+                Tile(label: "已完成任务", icon: "checkmark.circle", value: "", count: run.finished, after: 0.12)
+                Tile(label: "运行时长", icon: "clock", value: clock, flashes: false, after: 0.18)
             }
         }
+        .animation(Theme.motion(0.24), value: settings.problem.isEmpty)
+        .animation(Theme.motion(0.24), value: run.manual.isEmpty)
+        .animation(Theme.motion(0.24), value: run.running)
     }
 }
 
 private struct TaskPane: View {
-    private func look(_ r: TaskRow) -> (text: String, color: Color) {
-        switch r.state {
-        case "done": ("已完成", Theme.success)
-        case "pending": ("待确认", Theme.warning)
-        case "failed": ("未完成，稍后重试", Theme.muted)
-        default: (r.total.isEmpty ? "进行中" : r.done + " / " + r.total, Theme.accent)
-        }
-    }
-
     var body: some View {
         let rows = Run.shared.progress
         if rows.isEmpty {
             Empty("还没有音视频任务")
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Hint("音视频任务　\(rows.filter { $0.state == "done" }.count) / \(rows.count) 已完成")
-                LazyVStack(spacing: 12) {
-                    ForEach(rows) { r in
-                        VStack(spacing: 6) {
-                            HStack {
-                                Text(r.name).font(.footnote).foregroundStyle(Theme.text).lineLimit(1).leading()
-                                Text(look(r).text).font(.caption).foregroundStyle(Theme.muted)
-                            }
-                            Bar(percent: Double(r.percent), color: look(r).color)
-                        }
-                        .accessibilityElement(children: .combine)
+            let done = rows.filter { $0.state == "done" }.count
+            Card(title: "音视频任务", subtitle: "\(done) / \(rows.count) 已完成", icon: "video") {
+                Cell {
+                    LazyVStack(spacing: 14) {
+                        ForEach(rows) { TaskLine(row: $0) }
                     }
                 }
             }
-            .padding(14)
-            .panel()
         }
+    }
+}
+
+private struct TaskLine: View {
+    let row: TaskRow
+
+    private var look: (text: String, color: Color) {
+        switch row.state {
+        case "done": ("已完成", Theme.success)
+        case "pending": ("待确认", Theme.warning)
+        case "failed": ("未完成，稍后重试", Theme.muted)
+        default: (row.total.isEmpty ? "进行中" : row.done + " / " + row.total, Theme.accent)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(row.name).font(.footnote).foregroundStyle(Theme.text).lineLimit(1).leading()
+                Text(look.text).font(.caption).foregroundStyle(Theme.muted)
+            }
+            Bar(percent: Double(row.percent), color: look.color)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -154,16 +173,23 @@ private struct Pager: View {
     let count: Int
     let step: (Int) -> Void
 
+    private func arrow(_ name: String, _ icon: String, _ by: Int) -> some View {
+        Button { step(by) } label: {
+            Image(systemName: icon).font(.subheadline).foregroundStyle(Theme.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+
     var body: some View {
         if count > 1 {
-            HStack(spacing: 4) {
-                Button("上一个", systemImage: "chevron.left") { step(-1) }
+            HStack(spacing: 0) {
+                arrow("上一个", "chevron.left", -1)
                 Text("\(at + 1)/\(count)").font(.caption).foregroundStyle(Theme.muted)
-                Button("下一个", systemImage: "chevron.right") { step(1) }
+                arrow("下一个", "chevron.right", 1)
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .tint(Theme.muted)
         }
     }
 }
@@ -173,29 +199,33 @@ private struct VideoPane: View {
 
     var body: some View {
         @Bindable var prefs = Prefs.shared
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.gap) {
             Segmented(options: [("single", "普通"), ("grid", "网格"), ("off", "关闭")], value: $prefs.preview)
             if prefs.preview == "off" {
                 Empty("预览已关闭：不加载视频和题目，更省电省内存；任务照常运行")
             } else if run.videos.isEmpty || !run.foreground {
                 Empty(run.running ? "等待视频任务…" : "运行后在这里显示当前视频（静音）")
             } else if prefs.preview == "grid" && run.videos.count > 1 {
-                Card(title: "\(run.videos.count) 个视频同时预览", subtitle: "静音预览，不可操作") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6)], spacing: 6) {
-                        ForEach(run.videos) { v in
-                            VStack(alignment: .leading, spacing: 2) {
-                                VideoTile(item: v)
-                                Text(v.title).font(.caption2).foregroundStyle(Theme.faint).lineLimit(1)
+                Card(title: "\(run.videos.count) 个视频同时预览", subtitle: "静音预览，不可操作", icon: "video") {
+                    Cell(top: Theme.row, bottom: Theme.row) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
+                            ForEach(run.videos) { v in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    VideoTile(item: v)
+                                    Text(v.title).font(.caption2).foregroundStyle(Theme.faint).lineLimit(1)
+                                }
                             }
                         }
                     }
                 }
             } else if let v = run.videos.first(where: { $0.title == run.video }) {
-                Card(title: v.title.isEmpty ? "超星视频" : v.title, subtitle: "静音预览，不可操作") {
-                    VideoTile(item: v).id(v.id) // another video gets a player of its own
-                    HStack {
-                        Hint("与任务进度同步，1 倍速播放。", Theme.faint).leading()
-                        Pager(at: run.videos.firstIndex(of: v) ?? 0, count: run.videos.count, step: run.stepVideo)
+                Card(title: v.title.isEmpty ? "超星视频" : v.title, subtitle: "静音预览，不可操作", icon: "video") {
+                    Cell(top: Theme.row, bottom: Theme.row, spacing: 8) {
+                        VideoTile(item: v).id(v.id) // another video gets a player of its own
+                        HStack {
+                            Hint("与任务进度同步，1 倍速播放。", Theme.faint).leading()
+                            Pager(at: run.videos.firstIndex(of: v) ?? 0, count: run.videos.count, step: run.stepVideo)
+                        }
                     }
                 }
             }
@@ -232,7 +262,9 @@ private struct WorkPane: View {
                     Pill(kind: phase(w.phase).0, text: phase(w.phase).1)
                 }
                 LazyVStack(spacing: 8) {
-                    ForEach(w.questions) { QuestionCard(q: $0, searching: w.phase == "questions") }
+                    ForEach(Array(w.questions.enumerated()), id: \.element.id) { i, q in
+                        QuestionCard(q: q, searching: w.phase == "questions", key: "\(w.id)/\(q.index)/\(q.answer)", place: i)
+                    }
                 }
             }
         } else {
@@ -241,9 +273,46 @@ private struct WorkPane: View {
     }
 }
 
+/// The options of an answer light up, a written answer is typed out: once, not again when the card
+/// is scrolled back into view.
 private struct QuestionCard: View {
     let q: Question
     let searching: Bool
+    let key: String
+    let place: Int
+    /// The key whose answer is out, and how much of it is written.
+    @State private var out: String
+    @State private var typed: Int
+    private static var seen = Set<String>()
+    private var revealed: Bool { out == key }
+
+    init(q: Question, searching: Bool, key: String, place: Int) {
+        self.q = q
+        self.searching = searching
+        self.key = key
+        self.place = place
+        let still = !Prefs.shared.motion || Self.seen.contains(key)
+        _out = State(initialValue: still ? key : "")
+        _typed = State(initialValue: still ? q.answer.count : 0)
+    }
+
+    private func reveal() async {
+        let count = q.answer.count
+        if !Self.seen.insert(key).inserted || !Prefs.shared.motion {
+            typed = count
+            out = key
+            return
+        }
+        typed = 0
+        try? await Task.sleep(for: .milliseconds(min(place * 120, 600) + 260))
+        if Task.isCancelled { return }
+        out = key
+        while typed < count {
+            try? await Task.sleep(for: .milliseconds(min(45, max(16, 1200 / count))))
+            if Task.isCancelled { return }
+            typed += 1
+        }
+    }
 
     private var options: [(label: String, on: Bool)] {
         switch q.type {
@@ -271,11 +340,15 @@ private struct QuestionCard: View {
         return Tag(text: "随机作答", front: Theme.warning, back: Theme.warningSoft)
     }
 
-    private func line(_ text: String, on: Bool, color: Color = Theme.text) -> some View {
-        Text(text).font(.footnote).foregroundStyle(color).leading()
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .panel(on ? Theme.accentSoft : Theme.surface, border: on ? Theme.accent : Theme.border, radius: 6)
-            .accessibilityAddTraits(on ? .isSelected : [])
+    private var written: some View {
+        let none = q.answer.isEmpty, n = revealed ? typed : 0
+        let text = none ? (searching ? "查找中…" : "（未填写）") : String(q.answer.prefix(n)) + (n < q.answer.count ? "▍" : "")
+        return Text(text)
+            .font(.footnote).foregroundStyle(none ? Theme.faint : Theme.text).leading()
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .panel(!none && n > 0 ? Theme.accentSoft : Theme.surfaceAlt, radius: Theme.radius)
+            .animation(Theme.motion(0.38), value: n > 0)
+            .accessibilityLabel(none ? "未填写" : q.answer)
     }
 
     var body: some View {
@@ -284,18 +357,43 @@ private struct QuestionCard: View {
                 Text("\(q.index).").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
                 Tag(text: type, front: Theme.accent, back: Theme.accentSoft)
                 Spacer()
-                source
+                source.opacity(revealed ? 1 : 0).animation(Theme.motion(0.24), value: revealed)
             }
             Text(q.title).font(.subheadline).foregroundStyle(Theme.text)
             if options.isEmpty {
-                line(q.answer.isEmpty ? (searching ? "查找中…" : "（未填写）") : q.answer, on: !q.answer.isEmpty,
-                     color: q.answer.isEmpty ? Theme.faint : Theme.text)
+                written
             } else {
-                ForEach(Array(options.enumerated()), id: \.offset) { line($1.label, on: $1.on) }
+                ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                    AnswerLine(text: o.label, picked: o.on, revealed: revealed)
+                }
             }
         }
-        .padding(12)
-        .panel(Theme.surfaceAlt, radius: Theme.radius)
+        .padding(14)
+        .panel()
+        .task(id: key) { await reveal() }
+    }
+}
+
+/// One option of a question: it lights up when it is the answer.
+private struct AnswerLine: View {
+    let text: String
+    let picked: Bool
+    let revealed: Bool
+
+    var body: some View {
+        let on = picked && revealed
+        HStack(spacing: 8) {
+            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 15))
+                .foregroundStyle(on ? Theme.accent : Theme.faint)
+                .scaleEffect(on ? 1 : 0.92)
+                .animation(Theme.motion(0.24, Theme.back), value: on)
+            Text(text).font(.footnote).foregroundStyle(Theme.text).leading()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .panel(on ? Theme.accentSoft : Theme.surfaceAlt, radius: Theme.radius)
+        .animation(Theme.motion(0.38), value: on)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 

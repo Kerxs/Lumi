@@ -1,6 +1,6 @@
 import { picker, fileIo as fs } from '@kit.CoreFileKit';
 import { RADIUS, theme } from './Theme';
-import { Btn, Buttons, Hint, Modal } from './Components';
+import { Btn, Buttons, Hint, Modal, OptionRow } from './Components';
 import { nav } from './Nav';
 import { core } from '../core/Core';
 import { prefs } from '../core/Prefs';
@@ -24,25 +24,15 @@ struct CourseList {
   }
 
   build() {
-    Column({ space: 6 }) {
+    Column({ space: 8 }) {
       Hint({ text: '不勾选则学习全部课程。同一课程有多个班级时会分别完成。' })
-      List({ space: 6 }) {
+      List({ space: 2 }) {
         Repeat<CourseItem>(this.courses).each((c: RepeatItem<CourseItem>) => {
           ListItem() {
-            Row({ space: 8 }) {
-              Checkbox().select(this.picked.includes(c.item.courseId)).selectedColor(theme.c.accent)
-                .focusable(false).hitTestBehavior(HitTestMode.None)
-              Column({ space: 1 }) {
-                Text(c.item.title).fontSize(14).fontColor(theme.c.text)
-                Text('ID ' + c.item.courseId).fontSize(11).fontColor(theme.c.faint)
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            }
-            .width('100%')
-            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-            .backgroundColor(this.picked.includes(c.item.courseId) ? theme.c.accentSoft : theme.c.surfaceAlt)
-            .border({ width: 1, color: this.picked.includes(c.item.courseId) ? theme.c.accent : theme.c.border, radius: RADIUS })
-            .focusable(true)
-            .onClick(() => this.toggle(c.item.courseId))
+            OptionRow({
+              title: c.item.title, hint: 'ID ' + c.item.courseId, multi: true, current: this.picked.includes(c.item.courseId),
+              press: () => this.toggle(c.item.courseId)
+            })
           }
         }).key((c: CourseItem) => c.courseId + '/' + c.clazzId)
       }.width('100%').constraintSize({ maxHeight: 380 }).scrollBar(BarState.Auto)
@@ -156,7 +146,7 @@ struct ManualDialog {
             .borderRadius(RADIUS)
           }
         }).key((t: ManualTask) => t.course + '/' + t.chapter + '/' + t.kind + '/' + t.name)
-      }.width('100%').constraintSize({ maxHeight: 360 })
+      }.width('100%').constraintSize({ maxHeight: 360 }).scrollBar(BarState.Auto)
       Buttons({
         yes: '知道了（' + this.left + '）', no: run.pushConfigured() ? '' : '设置通知', confirm: () => {
           run.manualOpen = false;
@@ -182,19 +172,19 @@ struct FeedbackDialog {
         .fontSize(14)
         .fontColor(theme.c.text)
         .placeholderColor(theme.c.faint)
+        .placeholderFont({ size: 14 })
         .caretColor(theme.c.accent)
-        .backgroundColor(theme.c.surfaceAlt)
+        .backgroundColor(theme.c.surface)
         .border({ width: 1, color: theme.c.border, radius: RADIUS })
         .onChange((v: string) => {
           this.text = v;
         })
-      Row({ space: 8 }) {
-        Checkbox().select(this.log).selectedColor(theme.c.accent).onChange((on: boolean) => {
-          this.log = on;
-        })
-        Text('附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）')
-          .fontSize(13).fontColor(theme.c.text).layoutWeight(1)
-      }.width('100%')
+      OptionRow({
+        title: '附上最近一次运行的警告和错误', hint: '账号已打码，密码和 Key 已隐藏，可能含课程和章节名称', multi: true, current: this.log,
+        press: () => {
+          this.log = !this.log;
+        }
+      })
 
       Hint({ text: '还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。' })
       Buttons({

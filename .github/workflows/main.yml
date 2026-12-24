@@ -14,8 +14,8 @@ jobs:
     name: Rust (fmt, clippy, test, cargo deny)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - uses: dtolnay/rust-toolchain@stable
@@ -40,7 +40,7 @@ jobs:
       # fix test (xxt-worker/tests/hotfix.rs) offers chaoxing-worker itself as a hot fix
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System libraries
         run: |
           sudo apt-get update
@@ -64,7 +64,7 @@ jobs:
         env:
           XXTPLUS_TELEMETRY_URL: 'off'
           XXTPLUS_NO_KEYRING: '1'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -84,7 +84,7 @@ jobs:
       - name: Screen reading in a browser (debug build)
         working-directory: rust
         run: sh ../packaging/linux/ci_screen.sh target/debug/xxt-desktop "$RUNNER_TEMP/screen"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: linux
@@ -104,7 +104,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -121,7 +121,7 @@ jobs:
         run: cargo test --workspace --exclude xxt-setup --exclude xxt-uninstall --exclude xxt-preview --exclude xxt-winsetup
         env:
           XXTPLUS_TELEMETRY_URL: 'off'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -132,13 +132,15 @@ jobs:
         run: sh build_macos.sh "$RUNNER_TEMP/ddddocr/common_old.onnx"
       - name: Disk image, signature, both architectures, command line, window (temporary home)
         run: sh packaging/macos/ci_smoke.sh "$(ls dist/Lumi-macOS-universal-*.dmg)" "$RUNNER_TEMP/smoke"
+      - name: The app's own glass (screenshots)
+        run: sh packaging/macos/ci_glass.sh "$(ls dist/Lumi-macOS-universal-*.dmg)" "$RUNNER_TEMP/glass"
       - name: Command line run against the mock server (debug build)
         working-directory: rust
         run: |
           cargo build -p xxt-desktop
           cargo build -p xxt-core --example mock_server
           sh ../packaging/linux/ci_cli_mock.sh target/debug/xxt-desktop target/debug/examples/mock_server "$RUNNER_TEMP/cli"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: macos
@@ -146,7 +148,30 @@ jobs:
             dist/Lumi-macOS-universal-*.dmg
             ${{ runner.temp }}/smoke/*.png
             ${{ runner.temp }}/smoke/*.log
+            ${{ runner.temp }}/glass/*.png
+            ${{ runner.temp }}/glass/*.log
             ${{ runner.temp }}/cli/*.txt
+          retention-days: 7
+
+  macos-glass:
+    name: macOS 26 (the system's own glass, screenshots)
+    needs: macos
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
+          path: macos
+      - run: sh packaging/macos/ci_glass.sh "$(find macos -name 'Lumi-macOS-universal-*.dmg' | head -n 1)" "$RUNNER_TEMP/glass"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-glass
+          path: |
+            ${{ runner.temp }}/glass/*.png
+            ${{ runner.temp }}/glass/*.log
           retention-days: 7
 
   ios:
@@ -154,14 +179,14 @@ jobs:
     # Xcode 26: the background task of iOS 26 needs its SDK
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -172,7 +197,7 @@ jobs:
         run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx"
       - name: UI tests against the mock server (debug build)
         run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx" --test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios
@@ -185,7 +210,7 @@ jobs:
     name: HarmonyOS (core, package)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-ohos
@@ -199,7 +224,7 @@ jobs:
         with:
           version: 6.1.1.280
           cache: true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -209,7 +234,7 @@ jobs:
       - name: build_harmony.ps1 (unsigned package)
         shell: pwsh
         run: ./build_harmony.ps1 -Model "$env:RUNNER_TEMP/ddddocr/common_old.onnx"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: harmony
           path: dist/Lumi-HarmonyOS-*.hap
@@ -219,8 +244,8 @@ jobs:
     name: Android build (Rust core via cargo-ndk)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -235,15 +260,15 @@ jobs:
           tool: cargo-ndk
       # The runner image already has the Android SDK (ANDROID_SDK_ROOT); android-actions/setup-android
       # failed there while accepting preview licences.
-      - name: Install the NDK
+      - name: Install the NDK and the platform to compile with
         run: |
           SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "ndk;27.2.12479018"
+          "$SDKM" "ndk;27.2.12479018" "platforms;android-37.1"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       # The captcha model is not in the repository: take the same file from the ddddocr package
       # (downloaded, not installed), the version the OCR samples were checked against.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -255,7 +280,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -Pxxtplus.ocrModel="$RUNNER_TEMP/ddddocr/common_old.onnx"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk

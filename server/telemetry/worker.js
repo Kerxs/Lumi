@@ -16,7 +16,7 @@ const MAX_KEYS = 200;
 const REPORTS_PER_HOUR = 30;
 const KEY = /^(runs|video|audio|live|workid|work|document|other|homework|captcha|relogin|chapter|chapters|run|network|net|ai|app|worker|preview|task|perf|cfg|rules)(\.[a-z][a-z0-9_]{0,23}){0,3}$/;
 // file:function:line, or file:line (the app's panic locations, e.g. src/scheduler.rs:120)
-const FRAME = /^[A-Za-z0-9_./]{1,80}(:[A-Za-z0-9_<>]{1,60})?:\d{1,6}$/;
+const FRAME = /^[A-Za-z0-9_./-]{1,120}(:[A-Za-z0-9_<>]{1,60})?:\d{1,6}$/;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
@@ -44,7 +44,7 @@ export function clean(report) {
   if (report.v !== 1) return null;
   if (!["run", "app", "crash"].includes(report.kind)) return null;
   if (typeof report.id !== "string" || !/^[0-9a-f]{32}$/.test(report.id)) return null;
-  const app = typeof report.app === "string" && /^[0-9]{1,3}(\.[0-9]{1,3}){1,3}$/.test(report.app) ? report.app : "unknown";
+  const app = typeof report.app === "string" && /^[0-9]{1,3}(\.[0-9]{1,3}){1,3}(-Beta[0-9]{1,3})?$/.test(report.app) ? report.app : "unknown";
   const os = typeof report.os === "string" && /^[A-Za-z0-9 ._-]{1,40}$/.test(report.os) ? report.os : "unknown";
   const proc = report.proc === "gui" ? "gui" : "worker";
   const out = { kind: report.kind, id: report.id, app, os, proc, counts: {}, timings: {}, gauges: {} };
@@ -161,7 +161,7 @@ async function summary(url, env) {
     all(`SELECT day, COUNT(*) AS installs, SUM(reports) AS reports FROM installs WHERE ${f.where} GROUP BY day ORDER BY day`),
     all(`SELECT app AS name, COUNT(DISTINCT install) AS installs FROM installs WHERE ${f.where} GROUP BY app ORDER BY installs DESC`),
     all(`SELECT os AS name, COUNT(DISTINCT install) AS installs FROM installs WHERE ${f.where} GROUP BY os ORDER BY installs DESC`),
-    all(`SELECT type, frames, MAX(message) AS message, COUNT(*) AS n, MAX(day) AS last, MAX(app) AS app FROM crashes WHERE ${f.where} GROUP BY type, frames ORDER BY n DESC LIMIT 30`),
+    all(`SELECT type, frames, MAX(message) AS message, COUNT(*) AS n, MAX(day) AS last, MAX(app) AS app, GROUP_CONCAT(DISTINCT os) AS os, GROUP_CONCAT(DISTINCT proc) AS proc FROM crashes WHERE ${f.where} GROUP BY type, frames ORDER BY n DESC LIMIT 30`),
     env.DB.prepare("SELECT DISTINCT product, app, os FROM installs ORDER BY app DESC").all().then((r) => r.results),
   ]);
   const active = await env.DB.prepare(`SELECT COUNT(DISTINCT install) AS n FROM installs WHERE ${f.where}`).bind(...f.args).first();
@@ -244,6 +244,7 @@ svg{width:100%;height:120px;display:block}@media (max-width:720px){main{padding:
 <div class="card"><h2>各功能成功率</h2><table id="rates"></table></div></div>
 <div class="two"><div class="card"><h2>稳定性</h2><table id="stability"></table></div><div class="card"><h2>网络</h2><table id="network"></table></div></div>
 <div class="two"><div class="card"><h2>性能与资源</h2><table id="perf"></table></div><div class="card"><h2>版本与平台</h2><table id="dist"></table></div></div>
+<div class="card" style="margin-top:12px"><h2>章节检测和作业失败的原因</h2><table id="reasons"></table></div>
 <div class="card" style="margin-top:12px"><h2>崩溃（按类型和位置归并）</h2><table id="crashes"></table></div>
 </div></main><script>
 const $=(id)=>document.getElementById(id);const esc=(s)=>String(s??"").replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -263,10 +264,14 @@ $("tiles").innerHTML=[["活跃安装",fmt(d.active)],["运行次数",fmt(c("runs
 const feats=[["视频","video.ok","video.fail","video.unconfirmed"],["章节检测","workid.ok","workid.fail"],["课件","document.ok","document.fail"],["直播","live.ok","live.fail"],["作业","homework.submitted","homework.failed","homework.saved"]];
 $("rates").innerHTML=head(["功能","成功","失败","其他","成功率",""])+feats.map(([n,ok,bad,o])=>{const a=c(ok),b=c(bad),x=o?c(o):0,tot=a+b+x;return row([n,fmt(a),fmt(b),fmt(x),pct(a,tot),'<div class="meter"><i style="width:'+(tot?a*100/tot:0)+'%"></i></div>'])}).join("");
 $("stability").innerHTML=head(["项目","次数","每次运行"])+[["遇到验证码","captcha.seen"],["因验证码重新开始","captcha.restart"],["验证码次数用完（转手动）","captcha.skipped"],["重新登录","relogin"],["章节重试","chapter.retry"],["章节检测：读不到题目","workid.err_fetch"],["章节检测：查答案出错","workid.err_answer"],["章节检测：提交被拒绝","workid.err_submit"],["章节检测：重做后仍有错题","workid.err_result"],["章节检测同样原因反复失败（转手动）","workid.stuck"],["登录时加密连接被拦截","run.login_ssl"],["任务进程异常退出","worker.crash"],["任务卡住","worker.hang"],["自动重新开始","worker.restart"],["运行被停止","run.stopped"],["任务代码 / 规则更新出错、已退回自带版本","app.hotfix_bad"],["视频预览失败","preview.fail"],["需要手动完成","other.manual"]].map(([n,k])=>row([n,fmt(c(k)),c("runs")?fmt(c(k)/c("runs")):"—"])).join("");
+const STEP={"workid.err_fetch":"章节检测，打开","workid.err_submit":"章节检测，提交","homework.err_fetch":"作业，打开","homework.err_submit":"作业，提交"};
+const WHY={captcha:"要求输入验证码",closed:"已截止或没有次数",submitted:"已提交过",busy:"操作太频繁",verify:"要求人脸或其他验证",login:"要求登录",access:"没有权限",param:"参数无效",other:"其他说明",page:"返回的是网页",empty:"没有题目",http401:"返回 401",http403:"返回 403",http404:"返回 404",http429:"返回 429",http5xx:"返回 5xx",http_other:"返回其他状态码"};
+const reasons=Object.keys(t).map((k)=>[k,k.lastIndexOf(".")]).filter(([k,i])=>STEP[k.slice(0,i)]&&c(k)).sort((a,b)=>c(b[0])-c(a[0]));
+$("reasons").innerHTML=reasons.length?head(["步骤和原因","次数"])+reasons.map(([k,i])=>row([STEP[k.slice(0,i)]+"："+(WHY[k.slice(i+1)]||esc(k.slice(i+1))),fmt(c(k))])).join(""):"<tr><td>还没有数据（1.2.0 起的版本才会上报原因）</td></tr>";
 $("network").innerHTML=head(["项目","数值"])+[["请求次数",fmt(c("net.requests"))],["失败",fmt(c("net.fail"))+"（"+pct(c("net.fail"),c("net.requests"))+"）"],["超时",fmt(c("net.timeout"))],["超星接口平均耗时",fmt(avgMs("net.cx"))+" ms"],["等待网络恢复",fmt(c("network.wait"))+" 次"],["AI 请求",fmt(c("ai.requests"))+" 次 / "+fmt(c("ai.questions"))+" 题"]].map(row).join("");
 $("perf").innerHTML=head(["项目","平均","最大"])+[["内存峰值（MB）","perf.mem_peak_mb"],["CPU 时间（秒）","perf.cpu_s"],["运行时长（秒）","perf.run_s"],["启动时间（秒）","perf.startup_s"],["并行章节数","cfg.jobs"]].map(([n,k])=>row([n,fmt(avgG(k)),fmt(t[k]?.top)])).join("")+[["视频任务平均耗时","task.video"],["章节检测平均耗时","task.workid"],["课件平均耗时","task.document"]].map(([n,k])=>row([n,fmt(avgMs(k)/1000)+" 秒",""])).join("");
 $("dist").innerHTML=head(["版本","安装数"])+d.versions.map((v)=>row([esc(v.name),fmt(v.installs)])).join("")+head(["平台","安装数"])+d.systems.map((v)=>row([esc(v.name),fmt(v.installs)])).join("");
-$("crashes").innerHTML=d.crashes.length?head(["类型 / 位置","版本","最近","次数"])+d.crashes.map((x)=>{let fr=[];try{fr=JSON.parse(x.frames)}catch{}return row(["<b>"+esc(x.type)+"</b> "+esc(x.message)+"<br><code>"+esc(fr.slice(-3).join(" ← "))+"</code>",esc(x.app),esc(x.last),fmt(x.n)])}).join(""):"<tr><td>这段时间没有崩溃</td></tr>";
+$("crashes").innerHTML=d.crashes.length?head(["类型 / 位置","系统","版本","最近","次数"])+d.crashes.map((x)=>{let fr=[];try{fr=JSON.parse(x.frames)}catch{}return row(["<b>"+esc(x.type)+"</b> "+esc(x.message)+"<br><code>"+esc(fr.slice(-3).join(" ← "))+"</code>",esc(x.os)+"<br>"+esc(x.proc==="gui"?"界面":x.proc==="worker"?"任务":"界面、任务"),esc(x.app),esc(x.last),fmt(x.n)])}).join(""):"<tr><td>这段时间没有崩溃</td></tr>";
 const runs={};for(const r of d.daily)if(r.key==="runs")runs[r.day]=r.value;const days=d.installs.map((x)=>x.day);const max=Math.max(1,...d.installs.map((x)=>x.installs),...Object.values(runs));
 const line=(vals,color)=>days.length<2?"":'<polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+vals.map((v,i)=>(i*600/(days.length-1)).toFixed(1)+","+(114-v*104/max).toFixed(1)).join(" ")+'"/>';
 $("chart").innerHTML=line(d.installs.map((x)=>x.installs),"var(--accent)")+line(days.map((x)=>runs[x]||0),"var(--ok)");

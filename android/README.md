@@ -22,7 +22,7 @@ Kotlin + Jetpack Compose 界面。任务核心是与电脑版共用的 Rust 库 
 
 ## 构建
 
-需要 JDK 17、Android SDK（compileSdk 35）、NDK，以及 Rust：
+需要 JDK 17、Android SDK（compileSdk 37.1）、NDK，以及 Rust：
 
 ```powershell
 rustup target add aarch64-linux-android x86_64-linux-android

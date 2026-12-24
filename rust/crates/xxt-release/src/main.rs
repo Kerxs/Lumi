@@ -8,8 +8,10 @@
 //!   cargo run -p xxt-release -- hotfix build --app <版本> --rules pack.json --note "…"    # values only
 //!   cargo run -p xxt-release -- hotfix revoke <版本> <n>
 //!   cargo run -p xxt-release -- hotfix publish                   # prints the gh commands
+//!   cargo run -p xxt-release -- release notes --files <文件夹> --text <更新内容.md> [--app <版本>]
+//!                                                                # the release page with its download table
 //!
-//! Output: .build/rules/ and .build/hotfix/ (`--out <文件夹>` to write elsewhere, e.g. a dry run).
+//! Output: .build/release/notes.md, .build/rules/ and .build/hotfix/ (`--out <文件夹>` to write elsewhere, e.g. a dry run).
 //! Works on the checkout the current folder is in (`work_root`): for a hot fix, build this tool
 //! from main and run it inside the hot fix branch, e.g.
 //!   cargo run --manifest-path <main>\rust\Cargo.toml -p xxt-release -- hotfix build …
@@ -20,6 +22,7 @@ use xxt_release::*;
 
 const USAGE: &str = "用法：xxt-release rules genkey|build <pack.json> [--app] [--app-min] [--note]|revoke <id>|publish
        xxt-release hotfix build --app <版本> [--artifacts <文件夹>] [--rules <pack.json>] --note \"…\" [--base <提交>]|revoke <版本> <n>|publish
+       xxt-release release notes --files <安装文件所在文件夹> --text <更新内容.md> [--app <版本>]
        都可加 --out <文件夹>";
 
 struct Args {
@@ -144,6 +147,27 @@ fn run(argv: &[String]) -> Result<(), String> {
             for line in hotfix::publish(&out, &load_key()?)? {
                 println!("{line}");
             }
+        }
+        ("release", "notes") => {
+            let a = Args::parse(rest, &["app", "files", "text", "out"])?;
+            let app = match a.opt("app") {
+                Some(v) => v.to_string(),
+                None => app_version(&root)?,
+            };
+            let files = PathBuf::from(a.opt("files").ok_or(USAGE)?);
+            let news = a.opt("text").ok_or(USAGE)?;
+            let news = std::fs::read_to_string(news).map_err(|e| format!("读不了 {news}：{e}"))?;
+            let page = notes::page(&app, &news, &files)?;
+            let out = a.opt("out").map(PathBuf::from).unwrap_or_else(|| default_out("release"));
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            let path = out.join("notes.md");
+            std::fs::write(&path, &page.text).map_err(|e| e.to_string())?;
+            println!("发布页：{}", path.display());
+            if !page.missing.is_empty() {
+                println!("没有找到安装文件，表里没有：{}", page.missing.join("、"));
+            }
+            println!("用户同意后再发布：");
+            println!("{}", notes::publish(&app, &path, &files, &page.files));
         }
         _ => return Err(USAGE.into()),
     }

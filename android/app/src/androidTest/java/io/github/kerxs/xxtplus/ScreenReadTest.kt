@@ -110,7 +110,7 @@ class ScreenReadTest {
     }
 
     /** One HTTP request: the page, a question for the fake TikuAdapter, or the page's 交卷. */
-    private fun serve(s: java.net.Socket) = s.use {
+    private fun serve(s: java.net.Socket): Unit = s.use {
         // bytes, not characters: Content-Length counts bytes and the questions are Chinese
         val input = it.getInputStream()
         val head = java.io.ByteArrayOutputStream()

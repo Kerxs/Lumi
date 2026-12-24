@@ -111,7 +111,7 @@ fun HotfixReveal(label: String, notes: String, close: () -> Unit) {
     val density = LocalDensity.current
     var contentH by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxSize()
-        .background(Color.Black.copy(alpha = 0.376f * g.value))
+        .background(Color.Black.copy(alpha = dim(c.dark) * g.value))
         .pointerInput(Unit) { detectTapGestures { } }) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
@@ -122,12 +122,11 @@ fun HotfixReveal(label: String, notes: String, close: () -> Unit) {
         val t = g.value
         fun mix(a: Float, b: Float) = a + (b - a) * t
         val r = Rect(mix(start.left, end.left), mix(start.top, end.top), mix(start.right, end.right), mix(start.bottom, end.bottom))
-        val corner = mix(start.width * 28f / 128f, with(density) { Dimens.radiusLarge.toPx() })
+        val corner = mix(start.width * 28f / 128f, with(density) { Dimens.radiusDialog.toPx() })
         Box(Modifier
             .offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
             .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
-            .clip(RoundedCornerShape(with(density) { corner.toDp() }))
-            .background(lerp(Color(0xFF0C0D1C), c.surface, t))) {
+            .floating(RoundedCornerShape(with(density) { corner.toDp() }), tint = lerp(Color(0xFF0C0D1C), c.surface, t))) {
             // laid out at the final width from the start: the card grows towards its real size
             Column(Modifier
                 .wrapContentSize(Alignment.TopStart, unbounded = true)

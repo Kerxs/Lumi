@@ -21,6 +21,8 @@ use xxt_core::{hotpatch, rules};
 
 pub type Res<T> = std::result::Result<T, String>;
 
+pub mod notes;
+
 pub const TAG: &str = "hotfix-channel";
 pub const LEGACY_REPO: &str = "Kerxs/XueXiTong-Plus";
 pub const PACK_PREFIX: &str = "xxtplus-rules-";

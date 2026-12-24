@@ -1,42 +1,102 @@
-import { GAP, RADIUS, theme } from './Theme';
-import { Tag, Btn, Card, Hint, Input, Segmented, SwitchRow } from './Components';
-import { nav } from './Nav';
+import { LengthMetrics } from '@kit.ArkUI';
+import { CARDS, PAD, RADIUS, theme } from './Theme';
+import { Btn, Card, Cell, Chip, Hint, Input, OptionRow, Options, ROW, Rule, Segmented, SwitchRow, Tag } from './Components';
+import { iconOf, nav } from './Nav';
 import { core } from '../core/Core';
 import { settings } from '../core/Settings';
 import { Backup, Field, Models, Option } from '../core/Types';
 
 const BLANK: Field = { id: '', type: '', label: '', hint: '', value: '' };
+const APART: FlexSpaceOptions = { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) };
 
 export function fieldKey(f: Field): string {
   return f.id + '/' + f.type + '/' + f.label;
 }
 
-/** A list of settings; the "more" ones only while they are unfolded. */
+/** The rows of a card, a line between them. */
 @ComponentV2
 export struct Fields {
   @Param fields: Field[] = [];
+  /** Something stands above them in the card. */
+  @Param follows: boolean = false;
 
   private live(f: Field): Field {
     return this.fields.find((x: Field) => fieldKey(x) === fieldKey(f)) ?? f;
   }
 
+  private first(f: Field): boolean {
+    return !this.follows && this.fields.length > 0 && fieldKey(this.fields[0]) === fieldKey(f);
+  }
+
   build() {
-    Column({ space: 12 }) {
-      Repeat<Field>(this.fields.filter((f: Field) => f.more !== true || settings.moreOpen)).each((f: RepeatItem<Field>) => {
-        FieldView({ f: this.live(f.item) })
+    Column() {
+      Repeat<Field>(this.fields).each((f: RepeatItem<Field>) => {
+        Column() {
+          if (!this.first(f.item)) {
+            Rule()
+          }
+          FieldView({ f: this.live(f.item) })
+        }.width('100%')
+        .transition(TransitionEffect.asymmetric(TransitionEffect.OPACITY.animation(theme.motion(240)), TransitionEffect.IDENTITY))
       }).key((f: Field) => fieldKey(f))
     }.width('100%')
   }
 }
 
+/** The fields between two headings. */
+interface Part {
+  title: string;
+  fields: Field[];
+}
+
+/** A heading starts a new card and is its title. */
+function parts(fields: Field[]): Part[] {
+  const all: Part[] = [];
+  fields.forEach((f: Field) => {
+    if (f.type === 'heading') {
+      all.push({ title: f.label, fields: [] });
+      return;
+    }
+    if (all.length === 0) {
+      all.push({ title: '', fields: [] });
+    }
+    all[all.length - 1].fields.push(f);
+  });
+  return all.filter((p: Part) => p.fields.length > 0);
+}
+
+/** The cards of one group of settings; the "more" fields only while they are unfolded. */
 @ComponentV2
 export struct GroupCard {
   @Param group: string = '';
+  /** Not right below a page header with the same words. */
+  @Param titled: boolean = true;
+
+  @Computed
+  get cards(): Part[] {
+    return parts((settings.group(this.group)?.fields ?? []).filter((f: Field) => f.more !== true || settings.moreOpen));
+  }
+
+  private live(p: Part): Part {
+    return this.cards.find((x: Part) => x.title === p.title) ?? p;
+  }
+
+  private named(p: Part): boolean {
+    return p.title.length > 0;
+  }
 
   build() {
-    Card({ title: settings.group(this.group)?.title ?? '', subtitle: settings.group(this.group)?.subtitle ?? '' }) {
-      Fields({ fields: settings.group(this.group)?.fields ?? [] })
-    }
+    Column({ space: CARDS }) {
+      Repeat<Part>(this.cards).each((p: RepeatItem<Part>) => {
+        Card({
+          title: this.named(p.item) ? p.item.title : this.titled ? settings.group(this.group)?.title ?? '' : '',
+          subtitle: this.named(p.item) ? '' : settings.group(this.group)?.subtitle ?? '',
+          icon: this.named(p.item) || !this.titled ? undefined : iconOf(this.group)
+        }) {
+          Fields({ fields: this.live(p.item).fields })
+        }
+      }).key((p: Part) => p.title)
+    }.width('100%')
   }
 }
 
@@ -57,42 +117,48 @@ struct FieldView {
 
   build() {
     Column() {
-      if (this.f.type === 'heading') {
-        Text(this.f.label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(theme.c.text).padding({ top: 4 })
-      } else if (this.f.type === 'switch') {
+      if (this.f.type === 'switch') {
         SwitchRow({
           label: this.f.label, hint: this.f.hint, value: this.f.value.toLowerCase() === 'true',
           change: (on: boolean) => settings.set(this.f.id, on ? 'true' : 'false')
         })
       } else if (this.f.type === 'percent') {
-        Column({ space: 4 }) {
+        Cell({ top: ROW, bottom: ROW, gap: 0 }) {
           Row() {
-            Text(this.f.label).fontSize(14).fontColor(theme.c.text).layoutWeight(1)
-            Text(this.percent() + '%').fontSize(14).fontWeight(FontWeight.Medium).fontColor(theme.c.accent)
+            Text(this.f.label).fontSize(15).fontColor(theme.c.text).layoutWeight(1)
+            Text(this.percent() + '%').fontSize(15).fontWeight(600).fontColor(theme.c.accent)
           }.width('100%')
 
           Slider({ value: this.percent(), min: 0, max: 100, step: 5 })
+            .height(44)
             .selectedColor(theme.c.accent)
-            .trackColor(theme.c.sunken)
+            .trackColor(theme.c.fill)
             .blockColor(theme.c.accent)
+            .accessibilityText(this.f.label)
             .onChange((v: number) => settings.set(this.f.id, (v / 100).toFixed(2)))
-          Hint({ text: this.f.hint })
-        }.width('100%').alignItems(HorizontalAlign.Start)
+          if (this.f.hint.length > 0) {
+            Hint({ text: this.f.hint })
+          }
+        }
       } else if (this.f.type === 'number') {
-        Input({
-          label: this.f.label + (this.f.suffix ? '（' + this.f.suffix + '）' : ''), value: this.f.value, bad: this.wrong(),
-          kind: (this.f.decimals ?? 0) > 0 ? InputType.NUMBER_DECIMAL : InputType.Number,
-          hint: this.wrong() ? '范围 ' + this.f.min + ' – ' + this.f.max : this.f.hint,
-          change: (v: string) => settings.set(this.f.id, v.trim())
-        })
+        Cell({ top: ROW, bottom: ROW }) {
+          Input({
+            label: this.f.label + (this.f.suffix ? '（' + this.f.suffix + '）' : ''), value: this.f.value, bad: this.wrong(),
+            kind: (this.f.decimals ?? 0) > 0 ? InputType.NUMBER_DECIMAL : InputType.Number,
+            hint: this.wrong() ? '范围 ' + this.f.min + ' – ' + this.f.max : this.f.hint,
+            change: (v: string) => settings.set(this.f.id, v.trim())
+          })
+        }
       } else if (this.f.type === 'text' || this.f.type === 'secret') {
-        Input({
-          label: this.f.label, value: this.f.value, hint: this.f.hint, secret: this.f.type === 'secret',
-          change: (v: string) => settings.set(this.f.id, v)
-        })
+        Cell({ top: ROW, bottom: ROW }) {
+          Input({
+            label: this.f.label, value: this.f.value, hint: this.f.hint, secret: this.f.type === 'secret',
+            change: (v: string) => settings.set(this.f.id, v)
+          })
+        }
       } else if (this.f.type === 'choice') {
         if (this.f.id === 'tiku.ai_mode') {
-          ModeCards({ value: this.f.value })
+          Modes({ label: this.f.label, value: this.f.value })
         } else {
           Choice({ f: this.f })
         }
@@ -101,7 +167,9 @@ struct FieldView {
       } else if (this.f.type === 'aiprovider') {
         ServiceRow({ label: this.f.label })
       } else if (this.f.type === 'model') {
-        ModelField({ label: this.f.label, value: this.f.value })
+        Cell({ top: ROW, bottom: ROW }) {
+          ModelField({ label: this.f.label, value: this.f.value })
+        }
       } else if (this.f.type === 'backupproviders') {
         Backups()
       } else if (this.f.type === 'more') {
@@ -113,85 +181,75 @@ struct FieldView {
   }
 }
 
-@ComponentV2
-struct Chip {
-  @Param text: string = '';
-  @Param chosen: boolean = false;
-  @Event press: () => void = () => {};
-
-  build() {
-    Text(this.text)
-      .fontSize(13)
-      .fontColor(this.chosen ? theme.c.accent : theme.c.text)
-      .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-      .margin({ right: 8, bottom: 8 })
-      .backgroundColor(this.chosen ? theme.c.accentSoft : theme.c.surface)
-      .border({ width: 1, color: this.chosen ? theme.c.accent : theme.c.border, radius: 8 })
-      .focusable(true)
-      .onClick(() => this.press())
-  }
-}
-
+/** A few short choices share one line, more get a row each. */
 @ComponentV2
 struct Choice {
   @Param f: Field = BLANK;
 
+  private few(): boolean {
+    return (this.f.options ?? []).length <= 3;
+  }
+
   build() {
-    Column({ space: 6 }) {
-      Text(this.f.label).fontSize(14).fontColor(theme.c.text)
-      if ((this.f.options ?? []).length <= 3) {
-        Segmented({
-          options: this.f.options ?? [], value: this.f.value, pick: (v: string) => settings.set(this.f.id, v)
-        })
-      } else {
-        Flex({ wrap: FlexWrap.Wrap }) {
+    Column() {
+      Cell({ top: ROW, bottom: this.few() ? ROW : 0, gap: this.few() ? 8 : 2 }) {
+        Text(this.f.label).fontSize(15).fontColor(theme.c.text)
+        if (this.few()) {
+          Segmented({
+            options: this.f.options ?? [], value: this.f.value, pick: (v: string) => settings.set(this.f.id, v)
+          })
+        }
+        if (this.f.hint.length > 0) {
+          Hint({ text: this.f.hint })
+        }
+      }
+      if (!this.few()) {
+        Options() {
           Repeat<Option>(this.f.options ?? []).each((o: RepeatItem<Option>) => {
-            Chip({
-              text: o.item.label, chosen: o.item.value === this.f.value,
+            OptionRow({
+              title: o.item.label, hint: o.item.hint ?? '', current: o.item.value === this.f.value,
               press: () => settings.set(this.f.id, o.item.value)
             })
           }).key((o: Option) => o.value)
         }
       }
-      Hint({ text: this.f.hint })
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }.width('100%')
   }
 }
 
 interface Mode {
   key: string;
   name: string;
+  tag: string;
   line: string;
-  cost: string;
 }
 
 const MODES: Mode[] = [
-  { key: 'economy', name: '经济', line: '一次问 10 题，只要答案，最省', cost: '费用 ×1' },
-  { key: 'balanced', name: '均衡（推荐）', line: '一次问 5 题，每题先写一句依据', cost: '约 ×1.5' },
-  { key: 'quality', name: '质量', line: '一次问 3 题，写清依据并复核，最准', cost: '约 ×2.2' }
+  { key: 'economy', name: '经济', tag: '', line: '一次问 10 题，只要答案，最省 · 费用 ×1' },
+  { key: 'balanced', name: '均衡', tag: '推荐', line: '一次问 5 题，每题先写一句依据 · 费用约 ×1.5' },
+  { key: 'quality', name: '质量', tag: '', line: '一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2' }
 ];
 
+/** 答题模式: how the AI is asked. */
 @ComponentV2
-struct ModeCards {
+struct Modes {
+  @Param label: string = '';
   @Param value: string = '';
 
   build() {
-    Column({ space: 8 }) {
-      Text('答题模式').fontSize(14).fontColor(theme.c.text)
-      ForEach(MODES, (m: Mode) => {
-        Column({ space: 4 }) {
-          Text(m.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(theme.c.text)
-          Text(m.line).fontSize(13).fontColor(theme.c.muted)
-          Text(m.cost).fontSize(12).fontColor(theme.c.muted)
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-        .border({ width: this.value === m.key ? 2 : 1, color: this.value === m.key ? theme.c.accent : theme.c.border, radius: RADIUS })
-        .focusable(true)
-        .onClick(() => settings.set('tiku.ai_mode', m.key))
-      }, (m: Mode) => m.key)
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    Column() {
+      Cell({ top: ROW, bottom: 0 }) {
+        Text(this.label).fontSize(15).fontColor(theme.c.text)
+      }
+      Options() {
+        ForEach(MODES, (m: Mode) => {
+          OptionRow({
+            title: m.name, tag: m.tag, hint: m.line, current: (this.value.length > 0 ? this.value : 'balanced') === m.key,
+            press: () => settings.set('tiku.ai_mode', m.key)
+          })
+        }, (m: Mode) => m.key)
+      }
+    }.width('100%')
   }
 }
 
@@ -208,40 +266,36 @@ struct Providers {
     return (this.f.choices ?? []).find((x: Option) => x.value === c.value)?.order ?? 0;
   }
 
-  private ticked(): number {
-    return (this.f.choices ?? []).filter((c: Option) => (c.order ?? 0) > 0).length;
+  private some(): boolean {
+    return (this.f.choices ?? []).length > 0;
   }
 
   build() {
-    Column({ space: 8 }) {
-      Text(this.f.label).fontSize(14).fontColor(theme.c.text)
-      Segmented({
-        options: this.f.modes ?? [], value: this.f.mode ?? 'none',
-        pick: (v: string) => settings.set(this.f.id, core.call('answerMode', [this.f.value, v]))
-      })
-      Hint({ text: this.modeHint() })
-      Repeat<Option>(this.f.choices ?? []).each((o: RepeatItem<Option>) => {
-        Row({ space: 8 }) {
-          Checkbox()
-            .select(this.order(o.item) > 0)
-            .selectedColor(theme.c.accent)
-            .focusable(false)
-            .hitTestBehavior(HitTestMode.None)
-          Column({ space: 1 }) {
-            Text(o.item.label + (this.order(o.item) > 0 && this.ticked() > 1 ? '（第 ' + this.order(o.item) + ' 个查询）' : ''))
-              .fontSize(14).fontColor(theme.c.text)
-            Hint({ text: o.item.hint ?? '' })
-          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+    Column() {
+      Cell({ top: ROW, bottom: this.some() ? 0 : ROW, gap: 8 }) {
+        Text(this.f.label).fontSize(15).fontColor(theme.c.text)
+        Segmented({
+          options: this.f.modes ?? [], value: this.f.mode ?? 'none',
+          pick: (v: string) => settings.set(this.f.id, core.call('answerMode', [this.f.value, v]))
+        })
+        if (this.modeHint().length > 0) {
+          Hint({ text: this.modeHint() })
         }
-        .width('100%')
-        .padding({ top: 2, bottom: 2 })
-        .focusable(true)
-        .onClick(() => settings.set(this.f.id, core.call('toggleProvider', [this.f.value, o.item.value])))
-      }).key((o: Option) => o.value)
-      if ((this.f.choices ?? []).length > 0) {
-        Hint({ text: this.f.hint })
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
+      if (this.some()) {
+        Options() {
+          Repeat<Option>(this.f.choices ?? []).each((o: RepeatItem<Option>) => {
+            OptionRow({
+              title: o.item.label, hint: o.item.hint ?? '', multi: true, order: this.order(o.item), current: this.order(o.item) > 0,
+              press: () => settings.set(this.f.id, core.call('toggleProvider', [this.f.value, o.item.value]))
+            })
+          }).key((o: Option) => o.value)
+        }
+        Cell({ top: 0, bottom: ROW }) {
+          Hint({ text: this.f.hint })
+        }
+      }
+    }.width('100%')
   }
 }
 
@@ -251,34 +305,38 @@ struct ServiceRow {
   @Param label: string = '';
 
   build() {
-    Column({ space: 6 }) {
-      Text(this.label).fontSize(14).fontColor(theme.c.text)
+    Cell({ top: ROW, bottom: ROW, gap: 8 }) {
+      Text(this.label).fontSize(15).fontColor(theme.c.text)
       Row({ space: 8 }) {
         Column({ space: 2 }) {
           Text(settings.form.service.name.length > 0 ? settings.form.service.name :
             settings.form.service.endpoint.length > 0 ? '请重新选择' : '未选择')
-            .fontSize(15).fontWeight(FontWeight.Medium).fontColor(theme.c.text)
+            .fontSize(15).fontWeight(600).fontColor(theme.c.text)
           Text(settings.form.service.endpoint.length > 0 ? settings.form.service.endpoint : '国内、海外常用服务，或你自己的服务')
             .fontSize(12).fontColor(theme.c.muted).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
-        Text('更换 ›').fontSize(13).fontColor(theme.c.muted)
+        Text('更换').fontSize(13).fontColor(theme.c.muted)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([theme.c.muted])
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-      .border({ width: 1, color: theme.c.border, radius: RADIUS })
+      .padding({ left: 14, right: 10, top: 10, bottom: 10 })
+      .borderRadius(RADIUS)
+      .backgroundColor(theme.c.fill)
       .focusable(true)
+      .hoverEffect(HoverEffect.Highlight)
       .onClick(() => {
         nav.pickFor = 'primary';
         nav.open('services');
       })
       if ((settings.form.service.console ?? '').length > 0) {
-        Text('获取 API Key ›').fontSize(13).fontColor(theme.c.accent).padding({ top: 4, bottom: 4 })
-          .onClick(() => {
+        Chip({
+          text: '获取 API Key ›', press: () => {
             core.open(settings.form.service.console ?? '');
-          })
+          }
+        })
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }
   }
 }
 
@@ -352,10 +410,10 @@ export struct ModelPicker {
   }
 
   build() {
-    Column({ space: 8 }) {
+    Column({ space: 10 }) {
       Input({ label: this.label, value: this.value, hint: this.text(), change: (v: string) => this.change(v) })
       if (this.models.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap }) {
+        Flex({ wrap: FlexWrap.Wrap, space: APART }) {
           Repeat<string>(this.models.slice(0, 80)).each((m: RepeatItem<string>) => {
             Chip({ text: m.item, chosen: m.item === this.value, press: () => this.change(m.item) })
           }).key((m: string) => m)
@@ -398,10 +456,10 @@ struct Backups {
   }
 
   build() {
-    Column({ space: 8 }) {
-      Row({ space: GAP }) {
+    Cell({ top: ROW, bottom: ROW, gap: 10 }) {
+      Row({ space: PAD }) {
         Column({ space: 2 }) {
-          Text('备用服务商').fontSize(14).fontColor(theme.c.text)
+          Text('备用服务商').fontSize(15).fontColor(theme.c.text)
           Hint({ text: '上面的服务商出错（连不上、超时、Key 无效、额度不足）时按顺序换下一个' })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
@@ -409,7 +467,7 @@ struct Backups {
       }.width('100%')
 
       Repeat<Backup>(settings.form.backups).each((b: RepeatItem<Backup>) => {
-        Column({ space: 6 }) {
+        Column({ space: 10 }) {
           Row({ space: 10 }) {
             Tag({ text: (b.index + 2).toString(), front: theme.c.accent, back: theme.c.accentSoft })
             Column({ space: 1 }) {
@@ -422,7 +480,7 @@ struct Backups {
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }.width('100%')
 
-          Flex({ wrap: FlexWrap.Wrap }) {
+          Flex({ wrap: FlexWrap.Wrap, space: APART }) {
             if (b.index > 0) {
               Chip({
                 text: '上移', press: () => settings.setBackups(core.call('moveBackup',
@@ -444,13 +502,14 @@ struct Backups {
           }
         }
         .width('100%')
-        .padding({ left: 12, right: 4, top: 10, bottom: 2 })
-        .border({ width: 1, color: b.item.problem.length > 0 ? theme.c.warning : theme.c.border, radius: RADIUS })
+        .padding(ROW)
+        .borderRadius(RADIUS)
+        .backgroundColor(theme.c.surfaceAlt)
       }).key((b: Backup) => [b.endpoint, b.model, b.name, b.problem].join('\n'))
       if (settings.form.backups.length === 0) {
         Hint({ text: '还没有备用服务商：上面的服务商出错时，AI 答不了的题会随机作答或留空。', color: theme.c.faint })
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }
   }
 }
 
@@ -460,18 +519,20 @@ struct MoreRow {
   @Param hint: string = '';
 
   build() {
-    Row({ space: 8 }) {
+    Row({ space: ROW }) {
       SymbolGlyph(settings.moreOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16).fontColor([theme.c.muted])
       Column({ space: 2 }) {
-        Text(this.label).fontSize(14).fontColor(theme.c.text)
+        Text(this.label).fontSize(15).fontColor(theme.c.text)
         if (!settings.moreOpen) {
           Hint({ text: this.hint + '，一般不用改', color: theme.c.faint })
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .padding({ top: 10, bottom: 10 })
+    .constraintSize({ minHeight: 52 })
+    .padding({ left: PAD, right: PAD, top: ROW, bottom: ROW })
     .focusable(true)
+    .hoverEffect(HoverEffect.Highlight)
     .onClick(() => {
       settings.moreOpen = !settings.moreOpen;
     })
@@ -508,7 +569,7 @@ struct TestRow {
   }
 
   build() {
-    Column({ space: 6 }) {
+    Cell({ top: ROW, bottom: ROW, gap: 8 }) {
       Btn({
         text: this.state === 'running' ? '正在测试…' : '测试一下', full: true, kind: this.state === 'ok' ? 'secondary' : 'primary',
         on: this.state !== 'running' && settings.get('tiku.endpoint').length > 0 && settings.get('tiku.model').length > 0,
@@ -520,6 +581,6 @@ struct TestRow {
         text: this.state === 'ok' || this.state === 'error' ? this.message : '选好模型后点一下，确认 API Key 和模型都能用',
         color: this.state === 'ok' ? theme.c.success : this.state === 'error' ? theme.c.danger : ''
       })
-    }.width('100%').alignItems(HorizontalAlign.Start)
+    }
   }
 }

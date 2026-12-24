@@ -53,6 +53,9 @@ export_void!(
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_settingsSchema, |env| {
     bridge::settings_schema()
 });
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_palette, |env, color| {
+    xxt_core::palette::theme(&color).to_string()
+});
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_loadSettings, |env, config, template| {
     bridge::load_settings(&config, &template)
 });

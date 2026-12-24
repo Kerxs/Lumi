@@ -1,6 +1,5 @@
 package io.github.kerxs.xxtplus
 
-import android.annotation.SuppressLint
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,15 +23,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -41,16 +40,13 @@ import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +60,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,27 +125,14 @@ fun RunScreen(snackbar: SnackbarHostState, openSettings: () -> Unit, openKeepAli
                 if (left != networkGate) networkGate = left
             }
         }
-        AlertDialog(
-            onDismissRequest = { networkGate = emptyList() },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("先让任务在后台能联网") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("息屏或切到后台后，下面的设置不改，系统会断开本应用的网络：", color = c.muted, fontSize = 13.sp)
-                    networkGate.forEach { (name, why) ->
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surfaceAlt)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Text(name, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(why, color = c.faint, fontSize = 12.sp)
-                        }
-                    }
-                    Text("点“去开启”，在系统弹出的页面里选允许；回来后任务自动开始。", color = c.muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = { XButton("去开启", { KeepAlive.fixBackgroundNetwork(ctx) }, kind = Kind.Primary) },
-            dismissButton = { XButton("仍然开始", { networkGate = emptyList(); start(skipNetworkGate = true) }, kind = Kind.Ghost) },
-        )
+        XDialog("先让任务在后台能联网", { networkGate = emptyList() },
+            confirm = { XButton("去开启", { KeepAlive.fixBackgroundNetwork(ctx) }, kind = Kind.Primary) },
+            dismiss = { XButton("仍然开始", { networkGate = emptyList(); start(skipNetworkGate = true) }, kind = Kind.Ghost) },
+        ) {
+            Text("息屏或切到后台后，下面的设置不改，系统会断开本应用的网络：", color = c.muted, fontSize = 13.sp)
+            networkGate.forEach { (name, why) -> Panel(name, why) }
+            Text("点“去开启”，在系统弹出的页面里选允许；回来后任务自动开始。", color = c.muted, fontSize = 12.sp)
+        }
     }
 
     val accountMissing = SettingsModel.values["common.use_cookies"] != "true" &&
@@ -155,10 +140,11 @@ fun RunScreen(snackbar: SnackbarHostState, openSettings: () -> Unit, openKeepAli
 
     // Short screens: the header, reminders and tiles leave no room for the panes, so the whole
     // panel scrolls and the panes get a fixed height instead of the remaining space.
+    val bar = LocalBarSpace.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val compact = maxHeight < 640.dp
+    val compact = maxHeight - bar.calculateTopPadding() - bar.calculateBottomPadding() < 640.dp
     val outer = if (compact) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
-    Column(outer.padding(horizontal = Dimens.pad), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+    Column(outer.padding(bar).padding(horizontal = Dimens.pad), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
         Spacer(Modifier.size(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -230,8 +216,8 @@ private fun CourseRow(snackbar: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     val names = Courses.selectedNames()
     val ids = SettingsModel.values["common.course_list"].orEmpty()
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radiusLarge)).background(c.surface)
-        .border(1.dp, c.border, RoundedCornerShape(Dimens.radiusLarge)).padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+    Row(Modifier.fillMaxWidth().clip(CardShape).background(c.surface)
+        .padding(start = Dimens.pad, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("课程", color = c.muted, fontSize = 12.sp)
@@ -262,7 +248,7 @@ private fun Stats() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("已完成任务", "", Modifier.weight(1f), count = RunState.finishedTasks, appearDelay = 120, icon = Icons.Outlined.CheckCircle)
             StatTile("运行时长", if (RunState.running) "%02d:%02d:%02d".format(elapsed / 3600, elapsed % 3600 / 60, elapsed % 60) else "",
-                Modifier.weight(1f), appearDelay = 180, icon = Icons.Outlined.AccessTime)
+                Modifier.weight(1f), appearDelay = 180, flashes = false, icon = Icons.Outlined.AccessTime)
         }
     }
 }
@@ -270,21 +256,21 @@ private fun Stats() {
 @Composable
 private fun Empty(text: String, icon: ImageVector? = null) {
     val c = X.colors
-    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(Dimens.radiusLarge)).background(c.surface)
-        .border(1.dp, c.border, RoundedCornerShape(Dimens.radiusLarge)).padding(Dimens.pad), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().clip(CardShape).background(c.surface)
+        .padding(Dimens.pad), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Icon(icon, null, Modifier.size(28.dp), tint = c.faint)
-            Text(text, color = c.faint, fontSize = 13.sp)
+            Text(text, color = c.faint, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
     }
 }
 
-/** Desktop accountBanner: soft fill, coloured border, large radius; tap to act. */
+/** Desktop accountBanner: soft fill, large radius; tap to act. */
 @Composable
 private fun Banner(text: String, bg: Color, fg: Color, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radiusLarge)).background(bg)
-        .border(1.dp, fg.copy(alpha = 0.45f), RoundedCornerShape(Dimens.radiusLarge))
-        .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp).padding(horizontal = Dimens.pad, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart) {
         Text(text, color = fg, fontSize = 12.sp, lineHeight = 18.sp)
     }
 }
@@ -294,7 +280,7 @@ private fun ProgressPane() {
     val c = X.colors
     val items = RunState.progress.values.toList()
     if (items.isEmpty()) { Empty("还没有音视频任务", Icons.Outlined.OndemandVideo); return }
-    XCard(Modifier.fillMaxSize(), title = "音视频任务", subtitle = "${items.count { it.state == "done" }} / ${items.size} 已完成") {
+    XCard(Modifier.fillMaxSize(), fill = true, icon = Icons.Outlined.OndemandVideo, title = "音视频任务", subtitle = "${items.count { it.state == "done" }} / ${items.size} 已完成") {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.name }) { p ->
                 Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -332,17 +318,15 @@ private fun requestFreshPreview(ctx: android.content.Context) {
     runCatching { java.io.File(TaskBridge.dataDir(ctx), "preview_refresh.flag").writeText("refresh") }
 }
 
-/** "‹ 2/4 ›" — steps through the videos being watched / the recent quizzes. */
+/** ‹ 2/4 › — steps through the videos being watched / the recent quizzes. */
 @Composable
 private fun Pager(index: Int, count: Int, onStep: (Int) -> Unit) {
     val c = X.colors
     if (count < 2) return
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("‹", Modifier.clip(RoundedCornerShape(8.dp)).clickable { onStep(-1) }.padding(horizontal = 12.dp, vertical = 4.dp),
-            color = c.text, fontSize = 20.sp)
+        IconTap(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一个", { onStep(-1) }, tint = c.text)
         Text("${index + 1}/$count", color = c.muted, fontSize = 12.sp)
-        Text("›", Modifier.clip(RoundedCornerShape(8.dp)).clickable { onStep(1) }.padding(horizontal = 12.dp, vertical = 4.dp),
-            color = c.text, fontSize = 20.sp)
+        IconTap(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一个", { onStep(1) }, tint = c.text)
     }
 }
 
@@ -404,10 +388,11 @@ private fun VideoPane() {
             Empty(if (RunState.running) "等待视频任务…" else "运行后在这里显示当前视频（静音）", Icons.Outlined.Videocam)
             return@Column
         }
-        if (RunState.previewMode == "grid" && items.size > 1) {
-            // two in a row: left and right; more wrap to the next row
-            XCard(Modifier.fillMaxWidth(), title = "${items.size} 个视频同时预览", subtitle = "静音预览，不可操作") {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // little room is left on a phone with a reminder above: the card scrolls, or the picture would cover its edges
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (RunState.previewMode == "grid" && items.size > 1) {
+                // two in a row: left and right; more wrap to the next row
+                XCard(Modifier.fillMaxWidth(), icon = Icons.Outlined.Videocam, title = "${items.size} 个视频同时预览", subtitle = "静音预览，不可操作") {
                     items.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             pair.forEach { item ->
@@ -420,15 +405,15 @@ private fun VideoPane() {
                         }
                     }
                 }
+                return@Column
             }
-            return@Column
-        }
-        val item = items.firstOrNull { it.title == RunState.videoTitle } ?: items.first()
-        XCard(Modifier.fillMaxWidth(), title = item.title.ifEmpty { "超星视频" }, subtitle = "静音预览，不可操作") {
-            key(item.title) { VideoTile(item, Modifier.fillMaxWidth()) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("与任务进度同步，1 倍速播放。", Modifier.weight(1f), color = c.faint, fontSize = 12.sp)
-                Pager(items.indexOf(item), items.size) { RunState.stepVideo(it) }
+            val item = items.firstOrNull { it.title == RunState.videoTitle } ?: items.first()
+            XCard(Modifier.fillMaxWidth(), icon = Icons.Outlined.Videocam, title = item.title.ifEmpty { "超星视频" }, subtitle = "静音预览，不可操作") {
+                key(item.title) { VideoTile(item, Modifier.fillMaxWidth()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("与任务进度同步，1 倍速播放。", Modifier.weight(1f), color = c.faint, fontSize = 12.sp)
+                    Pager(items.indexOf(item), items.size) { RunState.stepVideo(it) }
+                }
             }
         }
     }
@@ -483,7 +468,7 @@ private fun LogPane() {
     val list = rememberLazyListState()
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-    XCard(Modifier.fillMaxSize(), padding = 12.dp) {
+    XCard(Modifier.fillMaxSize(), fill = true, padding = 12.dp) {
         Segmented(listOf("ALL" to "全部", "INFO" to "信息", "WARNING" to "警告", "ERROR" to "错误"), filter, { filter = it },
             Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -524,31 +509,20 @@ fun RunDialogs(openSettings: () -> Unit = {}) {
             while (left > 0) { delay(1000); left -= 1 }
             RunState.showManualDialog = false
         }
-        AlertDialog(
-            onDismissRequest = { RunState.showManualDialog = false },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("有内容需要手动完成") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("下面的内容程序无法自动完成，需要你到超星手动完成：", color = c.muted, fontSize = 13.sp)
-                    RunState.manualTasks.forEach { t ->
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surfaceAlt)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Text(t.kind + if (t.name.isNotEmpty()) "「${t.name}」" else "", color = c.text, fontSize = 14.sp)
-                            Text("${t.course} / ${t.chapter}", color = c.faint, fontSize = 12.sp)
-                        }
-                    }
-                    if (!RunState.pushConfigured()) {
-                        Text("在“设置 → 通知推送”选择本机通知后，会改为通知提醒。", color = c.muted, fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = { XButton("知道了（$left）", { RunState.showManualDialog = false }, kind = Kind.Primary) },
-            dismissButton = {
+        XDialog("有内容需要手动完成", { RunState.showManualDialog = false },
+            confirm = { XButton("知道了（$left）", { RunState.showManualDialog = false }, kind = Kind.Primary) },
+            dismiss = {
                 if (!RunState.pushConfigured()) XButton("设置通知", { RunState.showManualDialog = false; openSettings() }, kind = Kind.Ghost)
             },
-        )
+        ) {
+            Text("下面的内容程序无法自动完成，需要你到超星手动完成：", color = c.muted, fontSize = 13.sp)
+            RunState.manualTasks.forEach { t ->
+                Panel(t.kind + if (t.name.isNotEmpty()) "「${t.name}」" else "", "${t.course} / ${t.chapter}")
+            }
+            if (!RunState.pushConfigured()) {
+                Text("在“设置 → 通知推送”选择系统通知后，会改为通知提醒。", color = c.muted, fontSize = 12.sp)
+            }
+        }
     }
     RunState.prompt?.let { text ->
         // The task waits for this answer: after a minute it goes on by itself (the default answer).
@@ -557,49 +531,24 @@ fun RunDialogs(openSettings: () -> Unit = {}) {
             while (left > 0) { delay(1000); left -= 1 }
             if (RunState.prompt == text) { RunState.prompt = null; TaskService.send(ctx, TaskService.ACTION_ANSWER, "y") }
         }
-        AlertDialog(
-            onDismissRequest = {},
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("需要确认") },
-            text = { Text(text) },
-            confirmButton = { XButton("继续（$left）", { RunState.prompt = null; TaskService.send(ctx, TaskService.ACTION_ANSWER, "y") }, kind = Kind.Primary) },
-            dismissButton = { XButton("不继续", { RunState.prompt = null; TaskService.send(ctx, TaskService.ACTION_ANSWER, "n") }) },
-        )
+        XDialog("需要确认", {},
+            confirm = { XButton("继续（$left）", { RunState.prompt = null; TaskService.send(ctx, TaskService.ACTION_ANSWER, "y") }, kind = Kind.Primary) },
+            dismiss = { XButton("不继续", { RunState.prompt = null; TaskService.send(ctx, TaskService.ACTION_ANSWER, "n") }) },
+        ) { Text(text) }
     }
     RunState.courses?.let { courses ->
         val checked = remember(courses) { courses.map { false }.toMutableStateList() }
-        AlertDialog(
-            onDismissRequest = {},
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("选择要学习的课程") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("不勾选则学习全部课程。", color = c.muted, fontSize = 12.sp)
-                    courses.forEachIndexed { i, course ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-                                .background(if (checked[i]) c.accentSoft else c.surfaceAlt)
-                                .border(1.dp, if (checked[i]) c.accent else c.border, RoundedCornerShape(Dimens.radius))
-                                .clickable { checked[i] = !checked[i] }.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked[i], onCheckedChange = null,
-                                colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.borderStrong))
-                            Spacer(Modifier.width(8.dp))
-                            Text(course.title, color = c.text, fontSize = 14.sp)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
+        XDialog("选择要学习的课程", {},
+            confirm = {
                 XButton("开始", {
                     val ids = courses.filterIndexed { i, _ -> checked[i] }.map { it.courseId }.distinct().joinToString(",")
                     RunState.courses = null
                     TaskService.send(ctx, TaskService.ACTION_ANSWER, ids)
                 }, kind = Kind.Primary)
             },
-        )
+            options = {
+                courses.forEachIndexed { i, course -> OptionRow(course.title, checked[i], { checked[i] = !checked[i] }, multi = true) }
+            },
+        ) { Text("不勾选则学习全部课程。", color = c.muted, fontSize = 12.sp) }
     }
 }

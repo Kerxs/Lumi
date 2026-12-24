@@ -1,0 +1,275 @@
+// 外观: the pictures of the looks to choose from, and the theme colour's swatches.
+
+import { Theme, Icons, Curves } from "theme.slint";
+import { Glyph, Label, Muted, AppTextField, OptionRow } from "widgets.slint";
+import { Ctl } from "ctl.slint";
+
+// A window in small, in the light or the dark look; `split`: half of each (跟随系统).
+component LookSide inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> black;
+    in property <int> glass;
+    // the size of one unit: the picture is 60 by 42 of them
+    in property <length> u;
+    property <color> line: dark ? #ffffff30 : #00000022;
+    property <color> accent: dark ? Theme.dark-shades.accent : Theme.light-shades.accent;
+    width: 60 * u;
+    height: 42 * u;
+    background: Theme.look-bg(dark, black);
+    animate background { duration: Theme.slow; }
+    for i in 2: Rectangle {
+        x: (5 + i * 26) * u;
+        y: 5 * u;
+        width: 24 * u;
+        height: 11 * u;
+        border-radius: 2.5 * u;
+        background: Theme.look-surface(root.dark, root.black);
+        Rectangle {
+            x: 3 * u;
+            y: 3 * u;
+            width: 10 * u;
+            height: 2 * u;
+            border-radius: 1 * u;
+            background: root.line;
+        }
+        Rectangle {
+            x: 3 * u;
+            y: 6.5 * u;
+            width: 18 * u;
+            height: 1.6 * u;
+            border-radius: 0.8 * u;
+            background: root.line;
+            Rectangle {
+                x: 0;
+                width: parent.width * (i == 0 ? 0.7 : 0.4);
+                border-radius: 0.8 * u;
+                background: root.accent;
+            }
+        }
+    }
+    for i in 3: Rectangle {
+        x: (5 + i * 17) * u;
+        y: 20 * u;
+        width: 16 * u;
+        height: 6 * u;
+        border-radius: 3 * u;
+        background: i == 0 ? root.accent : root.line;
+    }
+    // glass: colours under a pane, drawn long by its edge
+    for c[i] in [#3b82f6, #a855f7, #ec4899, #f97316]: Rectangle {
+        visible: root.glass > 0;
+        x: (12 + i * 10) * u;
+        y: 28.4 * u;
+        width: 6 * u;
+        height: (root.glass > 1 ? 5.6 : 4.6) * u;
+        border-radius: 2.4 * u;
+        background: c;
+        opacity: root.glass > 1 ? 0.85 : 0.5;
+    }
+    Rectangle {
+        x: 5 * u;
+        y: 30 * u;
+        width: 50 * u;
+        height: 8 * u;
+        border-radius: 4 * u;
+        border-width: root.glass > 0 ? max(1px, 0.7 * u) : 0px;
+        border-color: root.line;
+        background: Theme.look-surface(root.dark, root.black).with-alpha(root.glass > 0 ? 0.45 : 1);
+        for i in 4: Rectangle {
+            x: (6 + i * 11.6) * u;
+            width: 3.2 * u;
+            height: 3.2 * u;
+            border-radius: 1.6 * u;
+            background: i == 0 ? root.accent : root.line;
+        }
+    }
+}
+
+export component LookPicture inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> black;
+    in property <bool> split;
+    in property <int> glass;
+    in property <length> u: 1px;
+    width: 60 * u;
+    height: 42 * u;
+    border-radius: 7 * u;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    clip: true;
+    LookSide { x: 0; y: 0; u: root.u; dark: root.dark && !root.split; black: root.black; glass: root.glass; }
+    if split: Rectangle {
+        x: parent.width / 2;
+        y: 0;
+        width: parent.width / 2;
+        height: parent.height;
+        clip: true;
+        LookSide { x: -parent.width; y: 0; u: root.u; dark: true; black: root.black; }
+    }
+}
+
+// What is chosen, beside the big picture.
+export component LookChip inherits Rectangle {
+    in property <string> text;
+    in property <color> dot: transparent;
+    height: 28px;
+    border-radius: 14px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        if dot.alpha > 0: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 12px; height: 12px; border-radius: 6px; background: root.dot; }
+        }
+        Label { text: root.text; font-size: 12px; }
+    }
+}
+
+// One look to choose, with its picture.
+export component LookRow inherits OptionRow {
+    in property <bool> dark;
+    in property <bool> black;
+    in property <bool> split;
+    in property <int> glass;
+    min-height: 58px;
+    pad: 8px;
+    LookPicture { dark: root.dark; black: root.black; split: root.split; glass: root.glass; }
+}
+
+// A round colour; the chosen one has a ring and a tick.
+component Swatch inherits Rectangle {
+    in property <brush> fill;
+    in property <color> ring: Theme.accent;
+    in property <color> tick: #ffffff;
+    in property <string> glyph;
+    in property <string> name;
+    in property <bool> current;
+    callback picked();
+    width: 40px;
+    height: 40px;
+    accessible-role: radio-button;
+    accessible-label: name;
+    accessible-checkable: true;
+    accessible-checked: current;
+    accessible-action-default => { root.picked(); }
+    Rectangle {
+        width: root.current ? 38px : 30px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.current ? root.ring : transparent;
+        animate width { duration: Theme.normal; easing: Curves.pop; }
+        animate border-color { duration: Theme.normal; }
+    }
+    Rectangle {
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.fill;
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff26 : #00000018;
+    }
+    Glyph {
+        text: root.glyph != "" ? root.glyph : Icons.check;
+        font-size: 12px;
+        color: root.tick;
+        opacity: root.glyph != "" || root.current ? 1 : 0;
+        animate opacity { duration: Theme.normal; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// 主题颜色: the presets, and with “+” a rainbow and a field for any other colour.
+export component AccentPicker inherits VerticalLayout {
+    property <bool> open: Ctl.accent-custom;
+    // while a code is typed the field keeps what was typed (#38f), not what it became (#3388FF)
+    property <bool> typing;
+    property <string> accent: Ctl.accent;
+    changed accent => { if (!root.typing) { code.text = root.accent; } }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for s in Ctl.swatches: Swatch {
+            name: s.name;
+            // 黑白 shows both of its sides
+            fill: s.value == "" ? @linear-gradient(90deg, #111111 50%, #f5f5f5 50%) : s.color;
+            ring: s.value == "" ? Theme.text : s.color;
+            tick: s.value == "" ? transparent : #ffffff;
+            current: Ctl.accent == s.value;
+            picked => {
+                root.typing = false;
+                root.open = false;
+                Ctl.set-pref("ui/accent", s.value);
+            }
+        }
+        Swatch {
+            name: "自定义";
+            fill: Ctl.accent-custom ? Theme.accent : Theme.surface-alt;
+            glyph: Ctl.accent-custom ? Icons.check : Icons.add;
+            tick: Ctl.accent-custom ? Theme.accent-text : Theme.text;
+            current: Ctl.accent-custom;
+            picked => { root.open = !root.open; }
+        }
+    }
+    Rectangle {
+        height: root.open ? 44px : 0px;
+        opacity: root.open ? 1 : 0;
+        clip: true;
+        animate height, opacity { duration: Theme.normal; easing: Curves.ease; }
+        HorizontalLayout {
+            height: 34px;
+            y: 10px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                bow := Rectangle {
+                    height: 18px;
+                    min-width: 160px;
+                    border-radius: 9px;
+                    background: @linear-gradient(90deg, #f04242 0%, #f0f042 16.7%, #42f042 33.3%, #42f0f0 50%, #4242f0 66.7%, #f042f0 83.3%, #f04242 100%);
+                    Rectangle {
+                        x: Math.clamp(Ctl.accent-hue / 360, 0, 1) * (parent.width - self.width);
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        border-width: 3px;
+                        border-color: #ffffff;
+                        background: Ctl.accent == "" ? transparent : Theme.accent;
+                        drop-shadow-blur: 4px;
+                        drop-shadow-color: #00000066;
+                    }
+                    slide := TouchArea {
+                        mouse-cursor: pointer;
+                        function at() {
+                            root.typing = false;
+                            Ctl.pick-hue(Math.clamp((self.mouse-x - 9px) / (bow.width - 18px), 0, 1) * 360);
+                        }
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.at(); } }
+                        moved => { self.at(); }
+                    }
+                }
+            }
+            code := AppTextField {
+                width: 112px;
+                placeholder: "#3B82F6";
+                text: Ctl.accent;
+                edited(t) => {
+                    root.typing = true;
+                    Ctl.set-pref("ui/accent-typed", t);
+                }
+            }
+        }
+    }
+    if open && Ctl.accent-wrong: HorizontalLayout { padding-top: 8px; Muted {
+        text: "颜色写成 #RRGGBB，例如 #3B82F6";
+        color: Theme.warning;
+    } }
+}

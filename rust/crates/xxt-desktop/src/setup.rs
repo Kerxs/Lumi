@@ -251,7 +251,7 @@ fn gui(args: &[String]) -> i32 {
             return 1;
         }
     };
-    w.global::<Theme>().set_dark(crate::prefs::system_dark());
+    crate::look::apply(&w.global::<Theme>());
     let dir = default_target(installed.as_ref()).display().to_string();
     w.set_version(VERSION.replacen('-', " ", 1).into()); // 1.1.0-Beta1 -> 1.1.0 Beta1
     w.set_installed_version(installed.map(|i| i.version).or_else(old_version).unwrap_or_default().into());

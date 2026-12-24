@@ -12,8 +12,22 @@ final class Prefs {
     static let shared = Prefs()
     private let store = UserDefaults.standard
 
+    /// system | light | dark
     var theme: String { didSet { store.set(theme, forKey: "theme") } }
+    /// 纯黑: whenever the look is dark.
+    var black: Bool {
+        didSet {
+            store.set(black, forKey: "black")
+            look = Look(black: black, accent: accent)
+        }
+    }
+    /// 主题颜色, and the colours that come of it and of 纯黑.
+    private(set) var accent: Accent
+    private(set) var look: Look
+    /// 液态玻璃: none | standard | ultra
+    var glass: String { didSet { store.set(glass, forKey: "glass") } }
     var motion: Bool { didSet { store.set(motion, forKey: "motion") } }
+    var splash: Bool { didSet { store.set(splash, forKey: "splash") } }
     var alertOnFinish: Bool { didSet { store.set(alertOnFinish, forKey: "alertOnFinish") } }
     var autoUpdate: Bool { didSet { store.set(autoUpdate, forKey: "autoUpdate") } }
     var preview: String { didSet { store.set(preview, forKey: "preview") } }
@@ -24,15 +38,47 @@ final class Prefs {
     }
 
     private init() {
-        store.register(defaults: ["theme": "system", "motion": true, "alertOnFinish": true, "autoUpdate": true, "preview": "single"])
-        theme = store.string(forKey: "theme") ?? "system"
+        store.register(defaults: ["theme": "dark", "motion": true, "splash": true, "alertOnFinish": true, "autoUpdate": true, "preview": "single"])
+        let mode = store.string(forKey: "theme") ?? ""
+        theme = ["system", "light"].contains(mode) ? mode : "dark"
+        let onBlack = store.bool(forKey: "black")
+        // the core's answer is kept, so that starting needs no call; missing, damaged or another colour's: 黑白
+        var picked = Accent.plain
+        if let kept = Accent(json: store.string(forKey: "shades") ?? ""), kept.color == store.string(forKey: "accent") { picked = kept }
+        black = onBlack
+        accent = picked
+        look = Look(black: onBlack, accent: picked)
+        let level = store.string(forKey: "glass") ?? ""
+        glass = ["standard", "ultra"].contains(level) ? level : "none"
         motion = store.bool(forKey: "motion")
+        splash = store.bool(forKey: "splash")
         alertOnFinish = store.bool(forKey: "alertOnFinish")
         autoUpdate = store.bool(forKey: "autoUpdate")
         preview = store.string(forKey: "preview") ?? "single"
         guide = store.integer(forKey: "guide")
         statement = store.integer(forKey: "statement")
         courses = store.data(forKey: "courses").flatMap { try? JSONDecoder().decode([CourseItem].self, from: $0) } ?? []
+    }
+
+    /// Use this colour: "#3B82F6", "38f", "hue=210", or "" for 黑白. False when it is none; then nothing
+    /// changes. `fading`: not while a finger is on the rainbow.
+    @discardableResult
+    func pick(_ text: String, fading: Bool = true) -> Bool {
+        let json = Core.call("palette", [text])
+        guard let new = Accent(json: json) else { return false }
+        if new.color == accent.color { return true }
+        if fading { Theme.fade() }
+        accent = new
+        look = Look(black: black, accent: new)
+        store.set(new.color, forKey: "accent")
+        store.set(json, forKey: "shades")
+        return true
+    }
+
+    /// For the settings menu: "深色 · 蓝 · 动画开".
+    var summary: String {
+        let mode = theme == "system" ? "跟随系统" : theme == "light" ? "浅色" : black ? "纯黑" : "深色"
+        return [mode, accent.name, motion ? "动画开" : "动画关"].joined(separator: " · ")
     }
 }
 

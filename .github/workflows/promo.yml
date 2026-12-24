@@ -24,13 +24,13 @@ jobs:
           - { name: macos, os: macos-26 }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
           key: promo
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Linux packages
@@ -48,7 +48,7 @@ jobs:
           RUN=
           if [ "$RUNNER_OS" = Linux ]; then RUN='xvfb-run -a -s "-screen 0 2560x1600x24"'; fi
           eval "$RUN python promo/ci_footage.py rust/target/promo/xxt-desktop \"$FFMPEG\" \"$RUNNER_TEMP/footage\" ${{ matrix.name }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: footage-${{ matrix.name }}
@@ -59,7 +59,7 @@ jobs:
     name: iPhone simulator
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios-sim
@@ -67,7 +67,7 @@ jobs:
         with:
           workspaces: rust
           key: promo
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Captcha model
@@ -76,7 +76,7 @@ jobs:
           python -c "import zipfile,glob,sys; w=glob.glob(sys.argv[1]+'/ddddocr-*.whl')[0]; z=zipfile.ZipFile(w); open(sys.argv[1]+'/common_old.onnx','wb').write(z.read('ddddocr/common_old.onnx'))" "$RUNNER_TEMP/ddddocr"
       - name: Film
         run: sh build_ios.sh "$RUNNER_TEMP/ddddocr/common_old.onnx" --promo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: footage-ios

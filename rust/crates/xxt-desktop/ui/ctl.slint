@@ -12,6 +12,13 @@ export struct ScreenItem {
     state: string,
 }
 
+// 主题颜色: a colour to choose; value "" is 黑白.
+export struct SwatchItem {
+    name: string,
+    value: string,
+    color: color,
+}
+
 export struct TaskItem {
     name: string,
     // running | done | pending | failed | stopped
@@ -87,6 +94,10 @@ export struct SettingField {
     suffix: string,
     on: bool,
     number: float,
+    // a heading's icon; the first and the last row of its card (fields.rs `group`)
+    icon: string,
+    first: bool,
+    last: bool,
 }
 
 export struct ProviderPick {
@@ -190,7 +201,20 @@ export global Ctl {
     in property <bool> add-learning-count;
     in property <int> target-count: 100;
     callback set-learning(bool, int);
-    in property <string> theme-mode: "system";
+    in property <string> theme-mode: "dark";
+    in property <[SwatchItem]> swatches;
+    in property <string> accent;
+    in property <string> accent-name: "黑白";
+    // none of the swatches; where it is on the rainbow; what was typed is no colour
+    in property <bool> accent-custom;
+    in property <float> accent-hue;
+    in property <bool> accent-wrong;
+    callback pick-hue(float);
+    // 液态玻璃: none | standard | ultra; whether this system has it; it was picked but not to be had
+    in property <string> glass: "none";
+    in property <bool> glass-failed;
+    // the system has glass of its own, which the title bar or the open dialog is made of
+    in property <bool> glass-native;
     in property <bool> animations: true;
     in property <bool> splash: true;
     // this start shows the splash (启动动画 and 界面动画 on; main.rs decides once)

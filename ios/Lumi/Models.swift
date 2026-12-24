@@ -220,5 +220,28 @@ struct Typed: Decodable {
     var ok = false
 }
 
+/// One colour, and its shades for both looks (palette.rs). Colours as "#RRGGBB".
+struct Palette: Decodable {
+    struct Side: Decodable {
+        var accent: String
+        var pressed: String
+        var text: String
+        var soft: String
+    }
+
+    struct Preset: Decodable {
+        var name: String
+        var color: String
+    }
+
+    var valid: Bool
+    var color: String
+    var name: String
+    var hue: Double
+    var light: Side
+    var dark: Side
+    var presets: [Preset]
+}
+
 struct DataStats: Decodable { var logSize: String }
 struct Link: Decodable { var url: String }

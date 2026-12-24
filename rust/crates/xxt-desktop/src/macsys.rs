@@ -3,6 +3,7 @@
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSColor, NSView};
+use slint::winit_030::winit::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::Path;
@@ -162,6 +163,14 @@ mod tests {
             "/private/var/folders/x/T/AppTranslocation/1/d/Lumi.app/Contents/MacOS/lumi"
         )));
         assert!(!installed_bundle(Path::new("/src/target/debug/xxt-desktop")));
+    }
+
+    /// A font that this macOS does not have would show the interface in a mix of others, without bold.
+    #[test]
+    fn the_font_of_the_interface_comes_with_macos() {
+        let font = "Hiragino Sans GB";
+        assert!(include_str!("../ui/theme.slint").contains(&format!("OperatingSystemType.macos ? \"{font}\"")));
+        assert!(Path::new("/System/Library/Fonts").join(format!("{font}.ttc")).is_file());
     }
 
     #[test]

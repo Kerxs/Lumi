@@ -3,23 +3,29 @@ import SwiftUI
 /// A dialog of the run answers by itself after this many seconds, so that the run goes on.
 private let answerAfter = 60
 
-/// A dimmed layer with a card.
+/// A dimmed layer with a card, which fades in and grows from 0.96.
 private struct Modal<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
+    @State private var shown = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
+            // a light page turns grey soon
+            Color.black.opacity(!shown ? 0 : scheme == .dark ? 0.45 : 0.12).ignoresSafeArea()
             VStack(alignment: .leading, spacing: Theme.gap) {
                 Text(title).font(.headline).foregroundStyle(Theme.text)
                 content
             }
             .padding(20)
-            .panel()
+            .floating(radius: Theme.radiusDialog)
             .frame(maxWidth: 460)
             .padding(20)
+            .scaleEffect(shown ? 1 : 0.96)
+            .opacity(shown ? 1 : 0)
         }
+        .onAppear { withAnimation(Theme.motion(0.24)) { shown = true } }
         .accessibilityAddTraits(.isModal)
     }
 }
@@ -33,7 +39,7 @@ private struct Buttons: View {
     var body: some View {
         HStack(spacing: 8) {
             Spacer()
-            if !no.isEmpty { Button(no, action: cancel).buttonStyle(Btn(kind: .ghost)) }
+            if !no.isEmpty { Button(no, action: cancel).buttonStyle(Btn()) }
             Button(yes, action: confirm).buttonStyle(Btn(kind: .primary))
         }
     }
@@ -64,26 +70,16 @@ private struct CourseList: View {
     var body: some View {
         Hint("不勾选则学习全部课程。同一课程有多个班级时会分别完成。")
         ScrollView {
-            LazyVStack(spacing: 6) {
+            LazyVStack(spacing: 2) {
                 ForEach(courses) { c in
                     let on = picked.contains(c.courseId)
-                    Button { if on { picked.remove(c.courseId) } else { picked.insert(c.courseId) } } label: {
-                        HStack(spacing: 8) {
-                            Tick(on: on)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(c.title).font(.subheadline).foregroundStyle(Theme.text)
-                                Text("ID " + c.courseId).font(.caption2).foregroundStyle(Theme.faint)
-                            }
-                            .leading()
-                        }
-                        .padding(8)
-                        .panel(on ? Theme.accentSoft : Theme.surfaceAlt, border: on ? Theme.accent : Theme.border, radius: Theme.radius)
+                    OptionRow(title: c.title, hint: "ID " + c.courseId, on: on, several: true) {
+                        if on { picked.remove(c.courseId) } else { picked.insert(c.courseId) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }
+        .padding(.horizontal, -10) // the words, not the rows, begin where the title does
         .frame(maxHeight: 380)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -177,16 +173,12 @@ private struct FeedbackDialog: View {
                 .lineLimit(4...8)
                 .font(.subheadline)
                 .padding(10)
-                .panel(Theme.surfaceAlt, radius: Theme.radius)
-            Button { log.toggle() } label: {
-                HStack(spacing: 8) {
-                    Tick(on: log)
-                    Text("附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）")
-                        .font(.footnote).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
-                }
+                .foregroundStyle(Theme.text)
+                .panel(border: Theme.border, radius: Theme.radius)
+            OptionRow(title: "附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）", on: log, several: true) {
+                log.toggle()
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(log ? .isSelected : [])
+            .padding(.horizontal, -10)
             Hint("还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。")
             Buttons(yes: "打开反馈页面") {
                 Nav.shared.dialog = nil
@@ -201,7 +193,7 @@ private struct FeedbackDialog: View {
 struct Dialogs: View {
     var body: some View {
         let run = Run.shared
-        Group {
+        ZStack {
             if let courses = run.courses {
                 RunCourses(courses: courses)
             } else if !run.prompt.isEmpty {
@@ -215,6 +207,5 @@ struct Dialogs: View {
                 }
             }
         }
-        .transition(.opacity)
     }
 }

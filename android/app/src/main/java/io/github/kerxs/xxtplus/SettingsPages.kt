@@ -2,22 +2,16 @@ package io.github.kerxs.xxtplus
 
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -25,21 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoMode
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Quiz
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,19 +34,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private data class Section(val id: String, val title: String, val icon: ImageVector, val summary: () -> String)
+private data class Section(val id: String, val title: String, val summary: () -> String)
 
 private const val HOMEPAGE = "https://github.com/Kerxs/Lumi"
 private const val UPSTREAM = "https://github.com/Samueli924/chaoxing"
@@ -85,10 +63,10 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
     }
 
     val sections = listOf(
-        Section("account", "账号", Icons.Filled.Person) {
+        Section("account", "账号") {
             if (values["common.use_cookies"] == "true") "cookies 登录" else values["common.username"].orEmpty().ifEmpty { "未填写" }
         },
-        Section("run", "运行参数", Icons.Filled.Tune) {
+        Section("run", "运行参数") {
             val names = Courses.selectedNames()
             val courses = when {
                 names.isNotEmpty() -> names.joinToString("、")
@@ -97,30 +75,27 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
             }
             "$courses · 1 倍速"
         },
-        Section("auto", "自动完成", Icons.Filled.AutoMode) {
+        Section("auto", "自动完成") {
             fun on(id: String) = values[id] != "false"
             listOfNotNull("视频", "章节检测", "课件".takeIf { on("common.auto_documents") },
                 if (on("common.auto_homework")) (if (on("common.homework_submit")) "作业" else "作业（只保存）") else null)
                 .joinToString("、")
         },
-        Section("tiku", "答题来源", Icons.Filled.Quiz) {
+        Section("tiku", "答题来源") {
             when (answerModeOf(values["tiku.provider"])) { "tiku" -> "题库"; "ai" -> "AI 大模型"; "both" -> "题库 + AI"; else -> "不查找" }
         },
-        Section("answer", "答题", Icons.Filled.TaskAlt) {
+        Section("answer", "答题") {
             if (values["tiku.submit"] == "false") "只保存不提交"
             else "覆盖率 ${((values["tiku.cover_rate"]?.toFloatOrNull() ?: 0.75f) * 100).toInt()}% 时提交"
         },
-        Section("notify", "通知推送", Icons.Filled.Notifications) { groupLabel("notification.provider").ifEmpty { "不推送" } },
-        Section("ui", "界面", Icons.Filled.Palette) {
-            mapOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")[UiPrefs.theme].orEmpty() +
-                if (UiPrefs.motion) " · 动画开" else " · 动画关"
-        },
-        Section("data", "数据与隐私", Icons.Filled.Security) { "分享 / 清除日志、账号数据" },
-        Section("update", "检查更新", Icons.Filled.SystemUpdate) {
+        Section("notify", "通知推送") { groupLabel("notification.provider").ifEmpty { "不推送" } },
+        Section("ui", "外观与动画") { lookSummary() },
+        Section("data", "数据与隐私") { "分享 / 清除日志、账号数据" },
+        Section("update", "检查更新") {
             "当前 ${Updater.displayVersion(ctx)}" + if (Updater.state == "available") " · 有新版本" else ""
         },
-        Section("about", "关于", Icons.Filled.Info) { "Lumi 课光 ${HotLoader.label(ctx)}" },
-        Section("debug", "调试工具", Icons.Filled.Tune) { "断网、假上课、假更新（只在调试版）" },
+        Section("about", "关于") { "Lumi 课光 ${HotLoader.label(ctx)}" },
+        Section("debug", "调试工具") { "断网、假上课、假更新（只在调试版）" },
     )
 
     fun leave() {
@@ -151,21 +126,17 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
     }
     PageSwitch(page, { if (it.isEmpty()) 0 else 1 }) { current ->
         if (current.isEmpty()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.pad),
-                verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBarSpace.current).padding(Dimens.pad),
+                verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
                 PageHeader("设置", "修改后自动保存")
                 // heading → entries → the entry's page (which may open a further one, e.g. 选择服务商)
                 listOf("账号与运行" to listOf("account", "run"), "任务" to listOf("auto", "tiku", "answer", "notify"),
                     "应用" to listOf("ui", "data", "update", "about") + if (debugTools) listOf("debug") else emptyList()
                 ).forEach { (heading, ids) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(heading, Modifier.padding(start = 6.dp), color = X.colors.accent, fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold)
-                        XCard(Modifier.fillMaxWidth(), padding = 6.dp) {
-                            val rows = sections.filter { it.id in ids }
-                            rows.forEachIndexed { i, s ->
-                                MenuRow(s, divider = i < rows.size - 1, alert = s.id in SettingsModel.alerts) { page = s.id }
-                            }
+                    RowsCard(heading) {
+                        sections.filter { it.id in ids }.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider(start = 52.dp)
+                            MenuLine(s.title, s.summary(), sectionIcon(s.id), s.id in SettingsModel.alerts) { page = s.id }
                         }
                     }
                 }
@@ -175,28 +146,25 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
             }
         } else {
             val section = sections.first { it.id == current }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.pad),
-                verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(Dimens.radius)).clickable { leave() },
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = X.colors.text)
-                    }
-                    Spacer(Modifier.size(6.dp))
-                    PageHeader(section.title)
+            // 自动完成, 答题来源, 答题, 通知推送: the shared form; its title is the page's
+            val group = SettingsModel.group(current)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBarSpace.current).padding(Dimens.pad),
+                verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
+                // the arrow, not its 44 dp to tap, begins where the page does
+                Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTap(Icons.AutoMirrored.Filled.ArrowBack, "返回", { leave() }, tint = X.colors.text)
+                    Spacer(Modifier.size(4.dp))
+                    PageHeader(section.title, group?.optString("subtitle").orEmpty())
                 }
                 when (current) {
                     "account" -> AccountPage(snackbar)
                     "run" -> RunParamsPage(snackbar)
-                    "auto" -> SettingsModel.group("auto")?.let { SettingsGroupCard(it) }
-                    "tiku" -> SettingsModel.group("tiku")?.let { SettingsGroupCard(it) }
-                    "answer" -> SettingsModel.group("answer")?.let { SettingsGroupCard(it) }
-                    "notify" -> SettingsModel.group("notify")?.let { SettingsGroupCard(it) }
-                    "ui" -> InterfacePage()
+                    "ui" -> AppearancePage()
                     "data" -> DataPage(snackbar)
                     "update" -> UpdatePage()
+                    "about" -> AboutPage(reopenGuide)
                     "debug" -> DebugPage(snackbar)
-                    else -> AboutPage(reopenGuide)
+                    else -> if (group != null) SettingsGroupCards(group, titled = false)
                 }
             }
         }
@@ -211,28 +179,6 @@ fun answerModeOf(provider: String?): String {
         picked.all { it in ai } -> "ai"
         picked.none { it in ai } -> "tiku"
         else -> "both"
-    }
-}
-
-@Composable
-private fun MenuRow(s: Section, divider: Boolean, alert: Boolean, onClick: () -> Unit) {
-    val c = X.colors
-    Column {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(Dimens.radius)).background(c.accentSoft), contentAlignment = Alignment.Center) {
-                Icon(s.icon, null, tint = c.accent, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(s.title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(s.summary(), color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            // same dot as the 设置 tab: this entry is why it shows
-            if (alert) Box(Modifier.padding(end = 6.dp).size(7.dp).clip(RoundedCornerShape(50)).background(c.danger))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.faint)
-        }
-        if (divider) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(c.border))
     }
 }
 
@@ -257,13 +203,16 @@ private fun AccountPage(snackbar: SnackbarHostState) {
             snackbar.showSnackbar(msg)
         }
     }
-    XCard(Modifier.fillMaxWidth(), title = "超星账号", subtitle = "账号、密码和 cookies 加密保存在本应用的私有目录") {
+    RowsCard("超星账号", "账号、密码和 cookies 加密保存在本应用的私有目录", sectionIcon("account")) {
         BasicFields(listOf("common.use_cookies", "common.username", "common.password"))
         if (SettingsModel.values["common.use_cookies"] == "true") {
-            Text(if (hasCookies) "已导入 cookies.txt。开启后账号密码不参与登录。" else "还没有 cookies.txt，请先导入。",
-                color = if (hasCookies) c.success else c.warning, fontSize = 12.sp)
-            XButton(if (hasCookies) "重新导入 cookies.txt" else "导入 cookies.txt",
-                { picker.launch(arrayOf("text/plain", "*/*")) }, Modifier.fillMaxWidth())
+            RowDivider()
+            Cell(gap = 10.dp) {
+                Text(if (hasCookies) "已导入 cookies.txt。开启后账号密码不参与登录。" else "还没有 cookies.txt，请先导入。",
+                    color = if (hasCookies) c.success else c.warning, fontSize = 12.sp)
+                XButton(if (hasCookies) "重新导入 cookies.txt" else "导入 cookies.txt",
+                    { picker.launch(arrayOf("text/plain", "*/*")) }, Modifier.fillMaxWidth())
+            }
         }
     }
 }
@@ -273,48 +222,30 @@ private fun RunParamsPage(snackbar: SnackbarHostState) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    XCard(Modifier.fillMaxWidth(), title = "课程", subtitle = "留空则开始运行时选择") {
-        val names = Courses.selectedNames()
-        Text(if (names.isEmpty()) "未选择（全部课程或开始时选择）" else "已选：" + names.joinToString("、"),
-            color = c.text, fontSize = 13.sp)
-        XButton(if (Courses.state == "running") "正在识别课程…" else "识别课程", {
-            scope.launch { Courses.detect(ctx)?.let { if (Courses.state == "error") snackbar.showSnackbar(it) } }
-        }, Modifier.fillMaxWidth(), enabled = Courses.state != "running" && !RunState.running)
-        if (Courses.state == "error") Text(Courses.error, color = c.danger, fontSize = 12.sp)
-        BasicFields(listOf("common.course_list"))
+    RowsCard("课程", "留空则开始运行时选择", Icons.AutoMirrored.Outlined.MenuBook) {
+        Cell(gap = 10.dp) {
+            val names = Courses.selectedNames()
+            Text(if (names.isEmpty()) "未选择（全部课程或开始时选择）" else "已选：" + names.joinToString("、"),
+                color = c.text, fontSize = 14.sp)
+            XButton(if (Courses.state == "running") "正在识别课程…" else "识别课程", {
+                scope.launch { Courses.detect(ctx)?.let { if (Courses.state == "error") snackbar.showSnackbar(it) } }
+            }, Modifier.fillMaxWidth(), enabled = Courses.state != "running" && !RunState.running)
+            if (Courses.state == "error") Text(Courses.error, color = c.danger, fontSize = 12.sp)
+        }
+        BasicFields(listOf("common.course_list"), first = false)
     }
-    XCard(Modifier.fillMaxWidth(), title = "运行", subtitle = "并行和重试") {
-        Text("视频统一按 1 倍速完整观看，看完并经平台确认后即完成。", color = c.faint, fontSize = 12.sp)
-        BasicFields(listOf("common.jobs", "common.retry_interval", "common.notopen_action"))
-    }
-}
-
-@Composable
-private fun InterfacePage() {
-    val ctx = LocalContext.current
-    val c = X.colors
-    XCard(Modifier.fillMaxWidth(), title = "外观", subtitle = "与电脑版相同的选项") {
-        Text("主题", color = c.text, fontSize = 14.sp)
-        Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), UiPrefs.theme,
-            { UiPrefs.theme = it; UiPrefs.save(ctx) }, Modifier.fillMaxWidth())
-        SwitchRow("界面动画", "关闭后所有过渡立即完成", UiPrefs.motion) { UiPrefs.motion = it; UiPrefs.save(ctx) }
-        SwitchRow("启动动画", "打开应用时显示开屏动画", UiPrefs.splash) { UiPrefs.splash = it; UiPrefs.save(ctx) }
-        SwitchRow("运行结束提醒", "任务结束时发送通知", UiPrefs.alertOnFinish) { UiPrefs.alertOnFinish = it; UiPrefs.save(ctx) }
+    RowsCard("运行", "并行和重试", sectionIcon("run")) {
+        Cell { Text("视频统一按 1 倍速完整观看，看完并经平台确认后即完成。", color = c.muted, fontSize = 12.sp, lineHeight = 17.sp) }
+        BasicFields(listOf("common.jobs", "common.retry_interval", "common.notopen_action"), first = false)
     }
 }
 
 @Composable
-private fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val c = X.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-        shape = RoundedCornerShape(Dimens.radiusLarge),
-        title = { Text(title) }, text = { Text(message) },
-        confirmButton = { XButton(confirm, { onDismiss(); onConfirm() }, kind = Kind.Danger) },
-        dismissButton = { XButton("取消", onDismiss, kind = Kind.Ghost) },
-    )
-}
+private fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) =
+    XDialog(title, onDismiss,
+        confirm = { XButton(confirm, { onDismiss(); onConfirm() }, kind = Kind.Danger) },
+        dismiss = { XButton("取消", onDismiss, kind = Kind.Ghost) },
+    ) { Text(message) }
 
 @Composable
 private fun DebugPage(snackbar: SnackbarHostState) {
@@ -334,10 +265,11 @@ private fun DebugPage(snackbar: SnackbarHostState) {
             snackbar.showSnackbar(text)
         }
     }
-    XCard(Modifier.fillMaxWidth(), title = "开关", subtitle = "只在调试版里有。开关存在数据文件夹里，任务下次开始时生效") {
+    RowsCard("开关", "只在调试版里有。开关存在数据文件夹里，任务下次开始时生效") {
         SwitchRow("断网", "所有网络请求都按“连接失败”处理，用来看等网络、重试和提示", state.optBoolean("offline")) {
             flip("offline", it, if (it) "调试：已断网" else "调试：网络已恢复")
         }
+        RowDivider()
         SwitchRow("假上课", "开始任务时连手机里的模拟超星：两门调试课程、几段十几秒的视频，有一章要学完前一章才开放；登录总是成功，不改 cookies",
             state.optBoolean("fakeClass")) {
             flip("fakeClass", it, if (it) "调试：下次开始任务时进入假上课" else "调试：假上课已关闭")
@@ -384,8 +316,7 @@ private fun DataPage(snackbar: SnackbarHostState) {
     // 反馈问题：用户写下问题，附上版本、系统、答题设置和（可选）最近一次运行的警告和错误，打开 GitHub 由用户提交
     var feedbackText by rememberSaveable { mutableStateOf("") }
     var feedbackLog by rememberSaveable { mutableStateOf(true) }
-    XCard(Modifier.fillMaxWidth(), title = "匿名使用统计",
-        subtitle = "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、内存、版本），不含账号、课程、题目和日志；默认开启") {
+    RowsCard("匿名使用统计", "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、内存、版本），不含账号、课程、题目和日志；默认开启") {
         SwitchRow("发送匿名统计", "关闭后立即停止，并删除本机还没发送的数据", SettingsModel.values["common.telemetry"] != "false") {
             SettingsModel.values["common.telemetry"] = if (it) "true" else "false"
             scope.launch {
@@ -400,85 +331,63 @@ private fun DataPage(snackbar: SnackbarHostState) {
         XButton("反馈问题", { confirm = "feedback" }, Modifier.fillMaxWidth())
     }
     if (RunState.running) Text("任务运行中，停止后才能清除账号数据或恢复默认设置。", color = c.muted, fontSize = 12.sp)
-    if (confirm == "feedback") {
-        AlertDialog(
-            onDismissRequest = { confirm = "" },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("反馈问题") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("写下遇到的问题，会打开 GitHub 的反馈页面并填好，你在网页上看过、改好后再提交。",
-                        color = c.muted, fontSize = 13.sp)
-                    OutlinedTextField(
-                        value = feedbackText, onValueChange = { feedbackText = it },
-                        placeholder = { Text("遇到了什么问题，在哪一步，原本希望怎样") },
-                        minLines = 4, modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
-                    )
-                    Row(Modifier.fillMaxWidth().clickable { feedbackLog = !feedbackLog },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = feedbackLog, onCheckedChange = null, colors = checkboxColors())
-                        Spacer(Modifier.size(8.dp))
-                        Text("附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）", fontSize = 13.sp)
+    if (confirm == "feedback") XDialog("反馈问题", { confirm = "" },
+        confirm = {
+            XButton("打开反馈页面", {
+                confirm = ""
+                scope.launch {
+                    val url = withContext(Dispatchers.IO) {
+                        runCatching {
+                            JSONObject(TaskBridge.feedback(ctx, SettingsModel.json(), feedbackText, feedbackLog)).optString("url")
+                        }.getOrDefault("")
                     }
-                    Text("还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。",
-                        color = c.muted, fontSize = 12.sp)
+                    if (url.isNotEmpty()) {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        feedbackText = ""
+                    }
                 }
-            },
-            confirmButton = {
-                XButton("打开反馈页面", {
-                    confirm = ""
-                    scope.launch {
-                        val url = withContext(Dispatchers.IO) {
-                            runCatching {
-                                JSONObject(TaskBridge.feedback(ctx, SettingsModel.json(), feedbackText, feedbackLog)).optString("url")
-                            }.getOrDefault("")
-                        }
-                        if (url.isNotEmpty()) {
-                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            feedbackText = ""
-                        }
-                    }
-                }, kind = Kind.Primary)
-            },
-            dismissButton = { XButton("取消", { confirm = "" }, kind = Kind.Ghost) },
+            }, kind = Kind.Primary)
+        },
+        dismiss = { XButton("取消", { confirm = "" }, kind = Kind.Ghost) },
+    ) {
+        Text("写下遇到的问题，会打开 GitHub 的反馈页面并填好，你在网页上看过、改好后再提交。",
+            color = c.muted, fontSize = 13.sp)
+        OutlinedTextField(
+            value = feedbackText, onValueChange = { feedbackText = it },
+            placeholder = { Text("遇到了什么问题，在哪一步，原本希望怎样") },
+            minLines = 4, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
         )
+        CheckRow("附上最近一次运行的警告和错误（账号已打码，密码和 Key 已隐藏，可能含课程和章节名称）", feedbackLog) { feedbackLog = it }
+        Text("还会附上版本、系统和答题相关设置（服务商、模型、答题模式等），不含账号、密码和 API Key。",
+            color = c.muted, fontSize = 12.sp)
     }
 
-    if (confirm == "share") {
-        AlertDialog(
-            onDismissRequest = { confirm = "" },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("分享运行日志") },
-            text = {
-                Text("把最近 3 份运行日志打包成一个 zip，用系统分享发给开发者，方便排查问题。\n\n" +
-                    "日志里账号已打码、密码和 Key 已替换成 ***，但可能包含课程和章节名称。")
-            },
-            confirmButton = {
-                XButton("分享", {
-                    confirm = ""
-                    scope.launch {
-                        val zip = withContext(Dispatchers.IO) { runCatching { TaskBridge.exportLogs(ctx) }.getOrNull() }
-                        if (zip == null) { snackbar.showSnackbar("还没有运行日志"); return@launch }
-                        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", zip)
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/zip"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            putExtra(Intent.EXTRA_SUBJECT, "Lumi 课光 运行日志")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        runCatching {
-                            ctx.startActivity(Intent.createChooser(send, "分享运行日志")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        }.onFailure { snackbar.showSnackbar("无法打开分享：${it.message}") }
+    if (confirm == "share") XDialog("分享运行日志", { confirm = "" },
+        confirm = {
+            XButton("分享", {
+                confirm = ""
+                scope.launch {
+                    val zip = withContext(Dispatchers.IO) { runCatching { TaskBridge.exportLogs(ctx) }.getOrNull() }
+                    if (zip == null) { snackbar.showSnackbar("还没有运行日志"); return@launch }
+                    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", zip)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "Lumi 课光 运行日志")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                }, kind = Kind.Primary)
-            },
-            dismissButton = { XButton("取消", { confirm = "" }, kind = Kind.Ghost) },
-        )
+                    runCatching {
+                        ctx.startActivity(Intent.createChooser(send, "分享运行日志")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    }.onFailure { snackbar.showSnackbar("无法打开分享：${it.message}") }
+                }
+            }, kind = Kind.Primary)
+        },
+        dismiss = { XButton("取消", { confirm = "" }, kind = Kind.Ghost) },
+    ) {
+        Text("把最近 3 份运行日志打包成一个 zip，用系统分享发给开发者，方便排查问题。\n\n" +
+            "日志里账号已打码、密码和 Key 已替换成 ***，但可能包含课程和章节名称。")
     }
 
     when (confirm) {
@@ -511,8 +420,9 @@ private fun UpdatePage() {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${Updater.displayVersion(ctx)}", subtitle = "从 GitHub Releases 检查新版本，下载后校验 SHA-256 再安装") {
+    RowsCard("Lumi 课光 ${Updater.displayVersion(ctx)}", "从 GitHub Releases 检查新版本，下载后校验 SHA-256 再安装", sectionIcon("update")) {
         SwitchRow("启动时自动检查更新", "有新版本时提示", UiPrefs.autoUpdate) { UiPrefs.autoUpdate = it; UiPrefs.save(ctx) }
+        RowDivider()
         val status = when (Updater.state) {
             "checking" -> "正在检查…"
             "latest" -> "已是最新版本"
@@ -522,9 +432,11 @@ private fun UpdatePage() {
             "error" -> Updater.error
             else -> ""
         }
-        if (status.isNotEmpty()) Text(status, color = if (Updater.state == "error") c.danger else c.text, fontSize = 13.sp)
-        XButton("检查更新", { scope.launch { Updater.check(ctx, quiet = false) } }, Modifier.fillMaxWidth(), Kind.Primary,
-            enabled = Updater.state != "checking" && Updater.state != "downloading")
+        Cell(gap = 10.dp) {
+            if (status.isNotEmpty()) Text(status, color = if (Updater.state == "error") c.danger else c.text, fontSize = 13.sp)
+            XButton("检查更新", { scope.launch { Updater.check(ctx, quiet = false) } }, Modifier.fillMaxWidth(), Kind.Primary,
+                enabled = Updater.state != "checking" && Updater.state != "downloading")
+        }
     }
 }
 
@@ -535,7 +447,7 @@ private fun AboutPage(reopenGuide: () -> Unit) {
     fun open(url: String) = runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${HotLoader.label(ctx)}", subtitle = "手机版") {
+    XCard(Modifier.fillMaxWidth(), title = "Lumi 课光 ${HotLoader.label(ctx)}", subtitle = "手机版", icon = sectionIcon("about")) {
         Text("基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，禁止用于盈利；与课程平台官方无任何关联。",
             color = c.text, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

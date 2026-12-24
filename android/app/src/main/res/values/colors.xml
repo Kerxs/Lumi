@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Theme.bg of the desktop app (light / dark in values-night). -->
-    <color name="splash_bg">#F5F5F5</color>
+    <!-- Theme.bg of the dark and the light look (Theme.kt). -->
+    <color name="bg_dark">#111111</color>
+    <color name="bg_light">#F5F5F5</color>
 </resources>

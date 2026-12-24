@@ -1,6 +1,7 @@
 // The ArkTS side of the task core (lumi_core.h): strings in, strings out.
 #include <napi/native_api.h>
 
+#include <cstring>
 #include <string>
 #include <thread>
 
@@ -37,6 +38,45 @@ napi_value Call(napi_env env, napi_callback_info info) {
     napi_value argv[2] = {nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     return Str(env, Request(Text(env, argv[0]), Text(env, argv[1])));
+}
+
+// glass(under, across, pane): the pane of glass over a picture, {width, height, pixels}, or undefined. On the
+// thread that asks: a pane takes a few milliseconds and has to be there with the frame it belongs to.
+napi_value Glass(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    void *under = nullptr;
+    size_t size = 0;
+    int32_t across = 0;
+    napi_value answer = nullptr;
+    napi_get_undefined(env, &answer);
+    if (napi_get_arraybuffer_info(env, argv[0], &under, &size) != napi_ok || under == nullptr ||
+        napi_get_value_int32(env, argv[1], &across) != napi_ok) {
+        return answer;
+    }
+    int32_t w = 0;
+    int32_t h = 0;
+    uint8_t *pixels = lumi_glass(static_cast<uint8_t *>(under), size, across, Text(env, argv[2]).c_str(), &w, &h);
+    if (pixels == nullptr) {
+        return answer;
+    }
+    void *out = nullptr;
+    napi_value buffer = nullptr;
+    const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+    if (napi_create_arraybuffer(env, bytes, &out, &buffer) == napi_ok && out != nullptr) {
+        std::memcpy(out, pixels, bytes);
+        napi_value width = nullptr;
+        napi_value height = nullptr;
+        napi_create_int32(env, w, &width);
+        napi_create_int32(env, h, &height);
+        napi_create_object(env, &answer);
+        napi_set_named_property(env, answer, "width", width);
+        napi_set_named_property(env, answer, "height", height);
+        napi_set_named_property(env, answer, "pixels", buffer);
+    }
+    lumi_free_glass(pixels, w, h);
+    return answer;
 }
 
 struct Work {
@@ -145,6 +185,7 @@ napi_value StartRun(napi_env env, napi_callback_info info) {
 napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor all[] = {
         {"call", nullptr, Call, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"glass", nullptr, Glass, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"callAsync", nullptr, CallAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"run", nullptr, StartRun, nullptr, nullptr, nullptr, napi_default, nullptr},
     };

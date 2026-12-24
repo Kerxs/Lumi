@@ -65,6 +65,8 @@ pub const LABELS: &[(&str, &str)] = &[
     ("workid.err_submit", "章节检测：提交被拒绝"),
     ("workid.err_result", "章节检测：重做后仍有错题"),
     ("workid.err_other", "章节检测：其他错误"),
+    ("workid.err_fetch.http403", "章节检测：打开题目被拒绝（403）"),
+    ("workid.err_submit.closed", "章节检测：已截止或没有作答次数"),
     ("workid.stuck", "章节检测同样原因反复失败（转手动）"),
     ("captcha.seen", "遇到验证码"),
     ("captcha.restart", "因验证码重新开始"),
@@ -109,6 +111,8 @@ struct State {
     counts: BTreeMap<String, i64>,
     timings: BTreeMap<String, (f64, i64)>,
     gauges: BTreeMap<String, f64>,
+    /// When the counters of a running task were last written down (`checkpoint`).
+    kept: Instant,
 }
 
 static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
@@ -120,8 +124,16 @@ static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
         counts: BTreeMap::new(),
         timings: BTreeMap::new(),
         gauges: BTreeMap::new(),
+        kept: Instant::now(),
     })
 });
+
+/// How often a running task writes its counters down (so much of them is lost when it is ended).
+const KEEP_EVERY: Duration = Duration::from_secs(30);
+
+/// Held while the queue file is read and written: a report queued during an upload used to be lost.
+static QUEUE: Mutex<()> = Mutex::new(());
+
 static UPLOADING: Lazy<Mutex<Option<std::thread::JoinHandle<()>>>> = Lazy::new(|| Mutex::new(None));
 
 pub fn configure(enabled: bool, folder: Option<&Path>, process: &str) {
@@ -131,12 +143,15 @@ pub fn configure(enabled: bool, folder: Option<&Path>, process: &str) {
         s.folder = Some(folder.map(Path::to_path_buf).unwrap_or_else(crate::paths::data_dir));
         s.process = if process == "gui" { "gui".into() } else { "worker".into() };
         s.started = Instant::now();
+        s.kept = s.started;
         s.counts.clear();
         s.timings.clear();
         s.gauges.clear();
     }
     if !enabled {
         discard(folder);
+    } else if process != "gui" {
+        recover_run();
     }
 }
 
@@ -153,11 +168,18 @@ pub fn count(key: &str) {
 }
 
 pub fn count_n(key: &str, n: i64) {
-    let mut s = STATE.lock();
-    if !s.enabled || n == 0 || !ok_key(key) {
-        return;
+    {
+        let mut s = STATE.lock();
+        if !s.enabled || n == 0 || !ok_key(key) {
+            return;
+        }
+        *s.counts.entry(key.to_string()).or_insert(0) += n;
+        if s.process == "gui" || s.kept.elapsed() < KEEP_EVERY {
+            return;
+        }
+        s.kept = Instant::now();
     }
-    *s.counts.entry(key.to_string()).or_insert(0) += n;
+    checkpoint();
 }
 
 /// This run's count for a key (tests in other modules check what they recorded).
@@ -216,6 +238,11 @@ pub fn path(f: Option<&Path>) -> PathBuf {
     folder(f).join(STATS_FILE)
 }
 
+/// The counters of the run that is going on, as the report they would make (`checkpoint`).
+fn run_path(f: Option<&Path>) -> PathBuf {
+    folder(f).join("telemetry_run.json")
+}
+
 fn queue_path(f: Option<&Path>, process: Option<&str>) -> PathBuf {
     let p = process.map(str::to_string).unwrap_or_else(|| STATE.lock().process.clone());
     folder(f).join(format!("telemetry_queue_{p}.json"))
@@ -259,14 +286,30 @@ pub fn clear(f: Option<&Path>) {
 }
 
 pub fn discard(f: Option<&Path>) {
-    for file in [path(f), queue_path(f, Some("gui")), queue_path(f, Some("worker"))] {
+    let _q = QUEUE.lock();
+    for file in [path(f), queue_path(f, Some("gui")), queue_path(f, Some("worker")), run_path(f)] {
         let _ = std::fs::remove_file(file);
     }
 }
 
 // ----------------------------------------------------------------- this process
 
+/// This process's own usage; macOS and iOS have no /proc.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn usage() -> Option<libc::rusage> {
+    // SAFETY: getrusage only fills in the struct it is given
+    unsafe {
+        let mut r: libc::rusage = std::mem::zeroed();
+        (libc::getrusage(libc::RUSAGE_SELF, &mut r) == 0).then_some(r)
+    }
+}
+
 pub fn peak_memory_mb() -> f64 {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        // bytes there (kilobytes on Linux)
+        return usage().map(|r| r.ru_maxrss as f64 / 1048576.0).unwrap_or(0.0);
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -278,7 +321,7 @@ pub fn peak_memory_mb() -> f64 {
         }
         0.0
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
     {
         std::fs::read_to_string("/proc/self/status")
             .ok()
@@ -385,6 +428,11 @@ pub fn windows_build() -> u32 {
 }
 
 fn cpu_seconds() -> f64 {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        let secs = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+        return usage().map(|r| secs(r.ru_utime) + secs(r.ru_stime)).unwrap_or(0.0);
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Foundation::FILETIME;
@@ -399,7 +447,7 @@ fn cpu_seconds() -> f64 {
         }
         0.0
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
     {
         // utime + stime (fields 14 and 15) in clock ticks; USER_HZ is 100 on Linux
         std::fs::read_to_string("/proc/self/stat")
@@ -459,15 +507,21 @@ fn report(
     r
 }
 
+fn read_queue(file: &Path) -> Vec<Value> {
+    std::fs::read(file)
+        .ok()
+        .and_then(|r| serde_json::from_slice(&r).ok())
+        .unwrap_or_default()
+}
+
 fn enqueue(report: Value) {
     if serde_json::to_string(&report).map(|s| s.len()).unwrap_or(usize::MAX) > MAX_REPORT_BYTES {
         return;
     }
     let file = queue_path(None, None);
-    let mut queue: Vec<Value> = std::fs::read(&file)
-        .ok()
-        .and_then(|r| serde_json::from_slice(&r).ok())
-        .unwrap_or_default();
+    // not forever: a crash report is written from the panic hook, whatever this process was doing
+    let _q = QUEUE.try_lock_for(Duration::from_secs(2));
+    let mut queue = read_queue(&file);
     queue.push(report);
     if queue.len() > MAX_QUEUE {
         queue.drain(..queue.len() - MAX_QUEUE);
@@ -478,15 +532,59 @@ fn enqueue(report: Value) {
     write(&file, &Value::Array(queue));
 }
 
+/// Memory, CPU time and running time so far (what this system cannot tell is left out: a 0 would
+/// pull the averages down).
+fn measure() {
+    for (key, value) in [("perf.mem_peak_mb", peak_memory_mb()), ("perf.cpu_s", cpu_seconds())] {
+        if value > 0.0 {
+            gauge(key, value);
+        }
+    }
+    let started = STATE.lock().started;
+    gauge("perf.run_s", started.elapsed().as_secs_f64());
+}
+
+/// Writes the running task's counters down every `KEEP_EVERY`. 停止 ends the task process from
+/// outside, and so do a crash, the system and a restart after hanging: everything such a run had
+/// counted was lost. The next run finds the file and reports it (`recover_run`).
+fn checkpoint() {
+    if !enabled() {
+        return;
+    }
+    measure();
+    let (mut counts, timings, gauges) = {
+        let s = STATE.lock();
+        (s.counts.clone(), s.timings.clone(), s.gauges.clone())
+    };
+    *counts.entry("runs".into()).or_insert(0) += 1;
+    write(&run_path(None), &report("run", &counts, &timings, &gauges, None));
+}
+
+/// A run that never came to `save`: its last checkpoint becomes its report.
+fn recover_run() {
+    let file = run_path(None);
+    let Some(left) = std::fs::read(&file).ok().and_then(|r| serde_json::from_slice::<Value>(&r).ok()) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&file);
+    let Some(counts) = left["counts"].as_object().filter(|_| left["kind"] == "run") else {
+        return;
+    };
+    let counts: BTreeMap<String, i64> = counts
+        .iter()
+        .filter(|(k, _)| ok_key(k))
+        .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
+        .collect();
+    add_to_totals(&counts);
+    enqueue(left);
+}
+
 /// End of a run (or of the app): merge into stats.json, queue a report, try to send.
 pub fn save(kind: &str) {
     if !enabled() {
         return;
     }
-    gauge("perf.mem_peak_mb", peak_memory_mb());
-    gauge("perf.cpu_s", cpu_seconds());
-    let started = STATE.lock().started;
-    gauge("perf.run_s", started.elapsed().as_secs_f64());
+    measure();
     let (mut run, timings, gauges) = {
         let mut s = STATE.lock();
         (
@@ -498,9 +596,19 @@ pub fn save(kind: &str) {
     if kind == "run" {
         *run.entry("runs".into()).or_insert(0) += 1;
     }
+    if kind == "run" {
+        let _ = std::fs::remove_file(run_path(None));
+    }
+    add_to_totals(&run);
+    enqueue(report(kind, &run, &timings, &gauges, None));
+    flush(0.0);
+}
+
+/// The totals of this computer (stats.json).
+fn add_to_totals(run: &BTreeMap<String, i64>) {
     let mut data = load(None);
     let mut counts: Map<String, Value> = data.get("counts").and_then(Value::as_object).cloned().unwrap_or_default();
-    for (k, v) in &run {
+    for (k, v) in run {
         let cur = counts.get(k).and_then(Value::as_i64).unwrap_or(0);
         counts.insert(k.clone(), json!(cur + v));
     }
@@ -522,8 +630,6 @@ pub fn save(kind: &str) {
     data.insert("updated".into(), json!(today));
     data.insert("counts".into(), Value::Object(counts));
     write(&path(None), &Value::Object(data));
-    enqueue(report(kind, &run, &timings, &gauges, None));
-    flush(0.0);
 }
 
 // ----------------------------------------------------------------- crashes
@@ -561,7 +667,38 @@ pub fn record_crash(kind: &str, message: &str, frames: &[String], key: &str) {
 }
 
 /// Crash reports for panics: the panic location is inside this program (crate paths only).
+/// Installed once per process: on iOS and HarmonyOS every run is in the same process, and each
+/// further hook would have counted the same panic once more.
 pub fn install_panic_hook(key: &'static str) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| set_panic_hook(key));
+}
+
+/// Where a panic happened, in the characters the server accepts (letters, digits, `_ . /`; at most
+/// 80): "src/scheduler.rs:120" in this program, "i_slint_core_1.19.1/graphics/image.rs:88" in a
+/// library. A "-" in the path made the server refuse the whole crash report.
+fn code_place(file: &str, line: u32) -> String {
+    let f = file.replace('\\', "/");
+    let short = match f.split_once("/registry/src/") {
+        Some((_, r)) => r.split_once('/').map(|(_, r)| r).unwrap_or(r).to_string(),
+        None => match f.rsplit_once("/src/") {
+            Some((_, r)) => format!("src/{r}"),
+            // never a whole path of the computer it was built on
+            None => {
+                let parts: Vec<&str> = f.split('/').collect();
+                parts[parts.len().saturating_sub(3)..].join("/")
+            }
+        },
+    };
+    let safe: Vec<char> = short
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || "_./".contains(c) { c } else { '_' })
+        .collect();
+    let tail: String = safe[safe.len().saturating_sub(80)..].iter().collect();
+    format!("{tail}:{line}")
+}
+
+fn set_panic_hook(key: &'static str) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let msg = info
@@ -570,11 +707,7 @@ pub fn install_panic_hook(key: &'static str) {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        let frame = info.location().map(|l| {
-            let f = l.file().replace('\\', "/");
-            let short = f.rsplit_once("/src/").map(|(_, r)| format!("src/{r}")).unwrap_or(f);
-            format!("{short}:{}", l.line())
-        });
+        let frame = info.location().map(|l| code_place(l.file(), l.line()));
         record_crash("panic", &msg, &frame.into_iter().collect::<Vec<_>>(), key);
         previous(info);
     }));
@@ -726,36 +859,47 @@ fn upgrade_queued(report: &mut Value) {
     }
 }
 
+/// Left behind by the old install (its data folder was taken over): it had higher version numbers,
+/// and what this app sends counts as this app's.
+fn not_ours(report: &Value) -> bool {
+    crate::release::is_newer(report["app"].as_str().unwrap_or(""), &app_version())
+}
+
 fn send_queue() {
     let url = upload_url();
-    if url.is_empty() || !enabled() {
+    if url.is_empty() {
         return;
     }
     let file = queue_path(None, None);
-    let Some(mut left) = std::fs::read(&file)
-        .ok()
-        .and_then(|r| serde_json::from_slice::<Vec<Value>>(&r).ok())
-    else {
-        return;
-    };
-    while !left.is_empty() && enabled() {
-        upgrade_queued(&mut left[0]);
-        match post(&url, &left[0]) {
-            Some(200..=299) => {}
-            // refused for what it is (invalid, too large): sending it again never helps, and
-            // keeping it would hold back every report behind it
-            Some(400 | 413) => debug!("统计报告被服务器拒收，已丢弃"),
-            _ => break,
+    while enabled() {
+        let first = {
+            let _q = QUEUE.lock();
+            read_queue(&file).into_iter().next()
+        };
+        let Some(first) = first else { return };
+        if !not_ours(&first) {
+            let mut report = first.clone();
+            upgrade_queued(&mut report);
+            match post(&url, &report) {
+                Some(200..=299) => {}
+                // refused for what it is (invalid, too large): sending it again never helps, and
+                // keeping it would hold back every report behind it
+                Some(400 | 413) => debug!("统计报告被服务器拒收，已丢弃"),
+                _ => return,
+            }
         }
-        left.remove(0);
-    }
-    if !enabled() {
-        return;
-    }
-    if left.is_empty() {
-        let _ = std::fs::remove_file(&file);
-    } else {
-        write(&file, &Value::Array(left));
+        // taken out at once, from the file as it is now: reports may have been added meanwhile, and
+        // the app may be closed before the rest is sent
+        let _q = QUEUE.lock();
+        let mut queue = read_queue(&file);
+        if let Some(i) = queue.iter().position(|r| *r == first) {
+            queue.remove(i);
+        }
+        if queue.is_empty() {
+            let _ = std::fs::remove_file(&file);
+        } else {
+            write(&file, &Value::Array(queue));
+        }
     }
 }
 
@@ -1009,6 +1153,150 @@ mod tests {
 
         configure(false, d, "worker");
         std::env::remove_var("XXTPLUS_TELEMETRY_URL");
+    }
+
+    /// 停止 on the desktop, a crash, the phone ending the process: `save` never runs, and the whole
+    /// run used to be missing from the statistics. Its counters are kept and reported next time.
+    #[test]
+    fn a_run_that_was_ended_from_outside_is_reported_by_the_next_one() {
+        let _g = crate::testsrv::lock();
+        if !upload_url().is_empty() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let d = Some(dir.path());
+        configure(true, d, "worker");
+        count_n("video.ok", 3);
+        assert!(!run_path(d).exists(), "not at every single count");
+        STATE.lock().kept = Instant::now() - KEEP_EVERY;
+        count("workid.ok");
+        assert!(run_path(d).exists());
+        assert_eq!(pending(d), 0);
+
+        // the process is gone; the next run starts
+        configure(true, d, "worker");
+        assert!(!run_path(d).exists());
+        let q: Vec<Value> = read_queue(&queue_path(d, Some("worker")));
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0]["kind"], "run");
+        assert_eq!(q[0]["counts"], json!({"runs": 1, "video.ok": 3, "workid.ok": 1}));
+        assert!(q[0]["gauges"]["perf.run_s"].is_number(), "{}", q[0]);
+        assert_eq!(load(d)["counts"]["video.ok"], 3);
+
+        // a run that ends by itself is reported once
+        STATE.lock().kept = Instant::now() - KEEP_EVERY;
+        count("video.ok");
+        save("run");
+        assert!(!run_path(d).exists());
+        configure(true, d, "worker");
+        assert_eq!(pending(d), 2);
+        assert_eq!(load(d)["counts"]["runs"], 2);
+
+        // the window keeps no such file, and switching off deletes it
+        STATE.lock().kept = Instant::now() - KEEP_EVERY;
+        count("video.ok");
+        assert!(run_path(d).exists());
+        configure(false, d, "worker");
+        assert!(!run_path(d).exists());
+        configure(true, d, "gui");
+        STATE.lock().kept = Instant::now() - KEEP_EVERY;
+        count("app.start");
+        assert!(!run_path(d).exists());
+        configure(false, d, "worker");
+    }
+
+    /// A report queued while an earlier one is being sent was overwritten by the upload's own copy
+    /// of the queue; a report of the old install in the folder taken over was sent as Lumi's.
+    #[test]
+    fn reports_queued_during_an_upload_are_kept_and_the_old_installs_are_not_sent() {
+        use crate::testsrv::{Reply, Server};
+        let _g = crate::testsrv::lock();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let added = std::sync::atomic::AtomicBool::new(false);
+        let srv = Server::start(move |_| {
+            // while the first one is on its way, the running app queues another
+            if !added.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let file = queue_path(Some(&path), Some("worker"));
+                let mut q = read_queue(&file);
+                q.push(json!({"v": SCHEMA, "kind": "run", "app": app_version(), "counts": {"live.ok": 1}}));
+                write(&file, &Value::Array(q));
+            }
+            Reply::ok("{}")
+        });
+        let d = Some(dir.path());
+        std::env::set_var("XXTPLUS_TELEMETRY_URL", format!("{}/v1/report", srv.origin));
+        configure(true, d, "worker");
+        write(
+            &queue_path(d, Some("worker")),
+            &json!([
+                {"v": SCHEMA, "kind": "run", "app": "99.1.0", "counts": {"runs": 1}},
+                {"v": SCHEMA, "kind": "run", "app": "1.0.1", "counts": {"runs": 1}},
+            ]),
+        );
+        flush(5.0);
+        assert_eq!(pending(d), 0);
+        let sent: Vec<Value> = srv.hits().iter().map(|h| serde_json::from_slice(&h.body).unwrap()).collect();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert_eq!(sent[0]["app"], "1.0.1");
+        assert_eq!(sent[1]["counts"]["live.ok"], 1);
+        configure(false, d, "worker");
+        std::env::remove_var("XXTPLUS_TELEMETRY_URL");
+    }
+
+    /// The server takes only `[A-Za-z0-9_./]{1,80}` before the line: a "-" lost the whole report.
+    #[test]
+    fn code_places_are_what_the_server_accepts() {
+        let place = |f: &str| code_place(f, 7);
+        assert_eq!(place(r"crates\xxt-core\src\scheduler.rs"), "src/scheduler.rs:7");
+        assert_eq!(
+            place(r"C:\Users\me\.cargo\registry\src\index.crates.io-1949cf8c\i-slint-core-1.19.1\graphics\image.rs"),
+            "i_slint_core_1.19.1/graphics/image.rs:7"
+        );
+        assert_eq!(
+            place("/cargo/registry/src/index.crates.io-1949/serde-1.0.2/src/de.rs"),
+            "serde_1.0.2/src/de.rs:7"
+        );
+        assert_eq!(
+            place("/home/me/lumi/rust/patches/i-slint-backend-winit/event_loop.rs"),
+            "patches/i_slint_backend_winit/event_loop.rs:7"
+        );
+        let server = Regex::new(r"^[A-Za-z0-9_./]{1,80}:\d{1,6}$").unwrap();
+        for f in ["/rustc/abc/library/core/src/option.rs", "名字/张三/a b.rs", "", &"x/".repeat(90)] {
+            let p = place(&format!("{f}r"));
+            assert!(server.is_match(&p), "{p}");
+        }
+    }
+
+    /// Every run on iOS / HarmonyOS is in the same process: a second hook counted a panic twice.
+    #[test]
+    fn a_panic_is_recorded_once() {
+        let _g = crate::testsrv::lock();
+        if !upload_url().is_empty() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let d = Some(dir.path());
+        configure(true, d, "worker");
+        install_panic_hook("worker.crash");
+        install_panic_hook("worker.crash");
+        let _ = std::thread::spawn(|| panic!("for the test")).join();
+        let q = read_queue(&queue_path(d, Some("worker")));
+        configure(false, d, "worker");
+        assert_eq!(q.len(), 1, "{q:?}");
+        assert_eq!(q[0]["crash"]["frames"].as_array().unwrap().len(), 1);
+    }
+
+    /// What this system cannot measure is left out, not reported as 0.
+    #[test]
+    fn memory_and_cpu_time_are_measured() {
+        assert!(peak_memory_mb() > 0.0);
+        let until = Instant::now() + Duration::from_millis(120);
+        let mut x = 0u64;
+        while Instant::now() < until {
+            x = std::hint::black_box(x.wrapping_add(1));
+        }
+        assert!(cpu_seconds() > 0.0);
     }
 
     /// What the collector refuses (400 / 413) leaves the queue instead of holding back the rest;

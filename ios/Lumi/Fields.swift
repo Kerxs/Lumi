@@ -1,20 +1,64 @@
 import SwiftUI
 
-/// A list of settings; the "more" ones only while they are unfolded.
+/// The rows of a card, with a line between them.
 struct Fields: View {
     let fields: [Field]
+    /// Something stands above them in the card.
+    var follows = false
 
     var body: some View {
-        ForEach(fields.filter { $0.more != true || Settings.shared.moreOpen }, id: \.key) { FieldView(f: $0) }
+        let first = fields.first?.key
+        ForEach(fields, id: \.key) { f in
+            VStack(alignment: .leading, spacing: 0) {
+                if follows || f.key != first { Rule() }
+                FieldView(f: f)
+            }
+        }
     }
 }
 
+/// The cards of one section: each heading starts a new one and is its title. The "more" settings
+/// only while they are unfolded.
 struct GroupCard: View {
     let id: String
+    /// Not right below a page's header with the same words.
+    var titled = true
+
+    private struct Part: Identifiable {
+        let title: String
+        var fields: [Field] = []
+        var id: String { title }
+    }
+
+    private func parts(_ fields: [Field]) -> [Part] {
+        var all = [Part(title: "")]
+        for f in fields where f.more != true || Settings.shared.moreOpen {
+            if f.type == "heading" {
+                all.append(Part(title: f.label))
+            } else {
+                all[all.count - 1].fields.append(f)
+            }
+        }
+        return all.filter { !$0.fields.isEmpty }
+    }
+
+    private func card(_ p: Part, of g: FieldGroup) -> some View {
+        let own = p.title.isEmpty // begins without a heading: the section's own title
+        let named = own && titled
+        let subtitle = own ? g.subtitle : nil
+        let icon = named ? sectionIcons[id] : nil
+        return Card(title: named ? g.title : p.title, subtitle: subtitle ?? "", icon: icon ?? "") {
+            Fields(fields: p.fields)
+        }
+    }
 
     var body: some View {
         if let g = Settings.shared.group(id) {
-            Card(title: g.title, subtitle: g.subtitle ?? "") { Fields(fields: g.fields) }
+            let all = parts(g.fields)
+            VStack(alignment: .leading, spacing: Theme.between) {
+                ForEach(all) { card($0, of: g) }
+            }
+            .animation(Theme.motion(0.24), value: all.flatMap { $0.fields.map(\.key) }) // rows come and go with other settings
         }
     }
 }
@@ -36,54 +80,52 @@ private struct FieldView: View {
 
     var body: some View {
         switch f.type {
-        case "heading":
-            Text(f.label).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).padding(.top, 4)
         case "switch":
             SwitchRow(label: f.label, hint: f.hint ?? "", on: Binding { f.value.lowercased() == "true" } set: { settings[f.id] = $0 ? "true" : "false" })
         case "percent":
             let percent = ((Double(f.value) ?? 0) * 100).rounded()
-            VStack(alignment: .leading, spacing: 4) {
+            Cell(top: Theme.row, bottom: Theme.row, spacing: 4) {
                 HStack {
                     Text(f.label).font(.subheadline).foregroundStyle(Theme.text).leading()
                     Text("\(Int(percent))%").font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent)
                 }
                 Slider(value: Binding { percent } set: { settings[f.id] = String(format: "%.2f", $0 / 100) }, in: 0...100, step: 5) { Text(f.label) }
                     .tint(Theme.accent)
+                    .frame(minHeight: 44)
                 Hint(f.hint ?? "")
             }
         case "number":
-            Input(label: f.label + (f.suffix.map { "（\($0)）" } ?? ""), value: value,
-                  hint: wrong ? "范围 \(plain(f.min)) – \(plain(f.max))" : f.hint ?? "", bad: wrong,
-                  keyboard: (f.decimals ?? 0) > 0 ? .decimalPad : .numberPad)
-        case "text", "secret":
-            Input(label: f.label, value: value, hint: f.hint ?? "", secret: f.type == "secret")
-        case "choice" where f.id == "tiku.ai_mode":
-            ModeCards(value: value)
-        case "choice":
-            VStack(alignment: .leading, spacing: 6) {
-                Text(f.label).font(.subheadline).foregroundStyle(Theme.text)
-                let options = f.options ?? []
-                if options.count <= 3 {
-                    Segmented(options: options.map { ($0.value, $0.label) }, value: value)
-                } else {
-                    Flow { ForEach(options) { o in Chip(text: o.label, on: o.value == f.value) { settings[f.id] = o.value } } }
-                }
-                Hint(f.hint ?? "")
+            Cell(top: Theme.row, bottom: Theme.row) {
+                Input(label: f.label + (f.suffix.map { "（\($0)）" } ?? ""), value: value,
+                      hint: wrong ? "范围 \(plain(f.min)) – \(plain(f.max))" : f.hint ?? "", bad: wrong,
+                      keyboard: (f.decimals ?? 0) > 0 ? .decimalPad : .numberPad)
             }
+        case "text", "secret":
+            Cell(top: Theme.row, bottom: Theme.row) {
+                Input(label: f.label, value: value, hint: f.hint ?? "", secret: f.type == "secret")
+            }
+        case "choice" where f.id == "tiku.ai_mode":
+            Modes(label: f.label, value: value)
+        case "choice":
+            Choices(f: f, value: value)
         case "providers":
             Providers(f: f)
         case "aiprovider":
             ServiceRow(label: f.label)
         case "model":
-            ModelPicker(label: f.label, value: value, endpoint: settings["tiku.endpoint"], key: settings["tiku.key"])
+            Cell(top: Theme.row, bottom: Theme.row) {
+                ModelPicker(label: f.label, value: value, endpoint: settings["tiku.endpoint"], key: settings["tiku.key"])
+            }
         case "backupproviders":
             Backups()
         case "more":
-            Button { withAnimation(Theme.motion(0.24)) { settings.moreOpen.toggle() } } label: {
-                MenuLine(title: f.label, text: settings.moreOpen ? "" : (f.hint ?? "") + "，一般不用改",
-                         mark: settings.moreOpen ? "chevron.up" : "chevron.down")
+            Options {
+                Button { withAnimation(Theme.motion(0.24)) { settings.moreOpen.toggle() } } label: {
+                    MenuLine(title: f.label, text: settings.moreOpen ? "" : (f.hint ?? "") + "，一般不用改",
+                             mark: settings.moreOpen ? "chevron.up" : "chevron.down")
+                }
+                .buttonStyle(RowPress())
             }
-            .buttonStyle(.plain)
         case "aitest":
             TestRow()
         default:
@@ -92,40 +134,72 @@ private struct FieldView: View {
     }
 }
 
-private struct ModeCards: View {
-    @Binding var value: String
-    private let modes = [
-        ("economy", "经济", "一次问 10 题，只要答案，最省", "费用 ×1"),
-        ("balanced", "均衡（推荐）", "一次问 5 题，每题先写一句依据", "约 ×1.5"),
-        ("quality", "质量", "一次问 3 题，写清依据并复核，最准", "约 ×2.2"),
-    ]
+/// What a list of options is about, above it.
+private struct Heading: View {
+    let text: String
+    var hint = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("答题模式").font(.subheadline).foregroundStyle(Theme.text)
-            ForEach(modes, id: \.0) { m in
-                Button { value = m.0 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(m.1).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
-                        Text(m.2).font(.footnote).foregroundStyle(Theme.muted)
-                        Hint(m.3)
+        Cell(top: Theme.row, bottom: 0, spacing: 2) {
+            Text(text).font(.subheadline).foregroundStyle(Theme.text)
+            Hint(hint)
+        }
+    }
+}
+
+/// A few short choices share one line, more get a row each.
+private struct Choices: View {
+    let f: Field
+    @Binding var value: String
+
+    var body: some View {
+        let options = f.options ?? []
+        if options.count <= 3 {
+            Cell(top: Theme.row, bottom: Theme.row, spacing: 8) {
+                Text(f.label).font(.subheadline).foregroundStyle(Theme.text)
+                Segmented(options: options.map { ($0.value, $0.label) }, value: $value)
+                Hint(f.hint ?? "")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Heading(text: f.label, hint: f.hint ?? "")
+                Options {
+                    ForEach(options) { o in
+                        OptionRow(title: o.label, hint: o.hint ?? "", on: o.value == value) { value = o.value }
                     }
-                    .leading()
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-                    .panel(border: value == m.0 ? Theme.accent : Theme.border, radius: Theme.radius, width: value == m.0 ? 2 : 1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(value == m.0 ? .isSelected : [])
             }
         }
     }
 }
 
-struct Tick: View {
-    let on: Bool
+/// 答题模式: how the AI is asked.
+private struct Modes: View {
+    let label: String
+    @Binding var value: String
+
+    private struct Mode: Identifiable {
+        let id: String
+        let name: String
+        var tag = ""
+        let hint: String
+    }
+
+    private static let all = [
+        Mode(id: "economy", name: "经济", hint: "一次问 10 题，只要答案，最省 · 费用 ×1"),
+        Mode(id: "balanced", name: "均衡", tag: "推荐", hint: "一次问 5 题，每题先写一句依据 · 费用约 ×1.5"),
+        Mode(id: "quality", name: "质量", hint: "一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2"),
+    ]
 
     var body: some View {
-        Image(systemName: on ? "checkmark.square.fill" : "square").font(.title3).foregroundStyle(on ? Theme.accent : Theme.faint)
+        VStack(alignment: .leading, spacing: 0) {
+            Heading(text: label)
+            Options {
+                ForEach(Self.all) { m in
+                    OptionRow(title: m.name, hint: m.hint, tag: m.tag, on: value == m.id) { value = m.id }
+                }
+            }
+        }
     }
 }
 
@@ -135,29 +209,25 @@ private struct Providers: View {
 
     var body: some View {
         let choices = f.choices ?? []
-        let several = choices.filter { ($0.order ?? 0) > 0 }.count > 1
-        VStack(alignment: .leading, spacing: 8) {
-            Text(f.label).font(.subheadline).foregroundStyle(Theme.text)
-            Segmented(options: (f.modes ?? []).map { ($0.value, $0.label) },
-                      value: Binding { f.mode ?? "none" } set: { Settings.shared[f.id] = Core.call("answerMode", [f.value, $0]) })
-            Hint((f.modes ?? []).first { $0.value == f.mode }?.hint ?? "")
-            ForEach(choices) { o in
-                let order = o.order ?? 0
-                Button { Settings.shared[f.id] = Core.call("toggleProvider", [f.value, o.value]) } label: {
-                    HStack(spacing: 8) {
-                        Tick(on: order > 0)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(o.label + (order > 0 && several ? "（第 \(order) 个查询）" : "")).font(.subheadline).foregroundStyle(Theme.text)
-                            Hint(o.hint ?? "")
-                        }
-                        .leading()
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(order > 0 ? .isSelected : [])
+        let modes = f.modes ?? []
+        VStack(alignment: .leading, spacing: 0) {
+            Cell(top: Theme.row, bottom: choices.isEmpty ? Theme.row : 0, spacing: 8) {
+                Text(f.label).font(.subheadline).foregroundStyle(Theme.text)
+                Segmented(options: modes.map { ($0.value, $0.label) },
+                          value: Binding { f.mode ?? "none" } set: { Settings.shared[f.id] = Core.call("answerMode", [f.value, $0]) })
+                Hint(modes.first { $0.value == f.mode }?.hint ?? "")
             }
-            if !choices.isEmpty { Hint(f.hint ?? "") }
+            if !choices.isEmpty {
+                Options { ForEach(choices) { row($0) } }
+                Cell(top: 0, bottom: Theme.row) { Hint(f.hint ?? "") }
+            }
+        }
+    }
+
+    private func row(_ o: Choice) -> some View {
+        let order = o.order ?? 0
+        return OptionRow(title: o.label, hint: o.hint ?? "", on: order > 0, several: true, order: order) {
+            Settings.shared[f.id] = Core.call("toggleProvider", [f.value, o.value])
         }
     }
 }
@@ -168,16 +238,15 @@ private struct ServiceRow: View {
 
     var body: some View {
         let s = Settings.shared.form.service
-        VStack(alignment: .leading, spacing: 6) {
+        Cell(top: Theme.row, bottom: Theme.row, spacing: 8) {
             Text(label).font(.subheadline).foregroundStyle(Theme.text)
             NavigationLink(value: Nav.Page.services(backup: false)) {
                 MenuLine(title: !s.name.isEmpty ? s.name : s.endpoint.isEmpty ? "未选择" : "请重新选择",
                          text: s.endpoint.isEmpty ? "国内、海外常用服务，或你自己的服务" : s.endpoint)
-                    .panel(radius: Theme.radius)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RowPress(filled: true))
             if let c = s.console, !c.isEmpty, let url = URL(string: c) {
-                SwiftUI.Link("获取 API Key", destination: url).font(.footnote).tint(Theme.accent).underline()
+                SwiftUI.Link(destination: url) { ChipFace(text: "获取 API Key") }
             }
         }
     }
@@ -243,8 +312,8 @@ private struct Backups: View {
 
     var body: some View {
         let list = settings.form.backups
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        Cell(top: Theme.row, bottom: Theme.row, spacing: 10) {
+            HStack(spacing: Theme.gap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("备用服务商").font(.subheadline).foregroundStyle(Theme.text)
                     Hint("上面的服务商出错（连不上、超时、Key 无效、额度不足）时按顺序换下一个")
@@ -253,7 +322,7 @@ private struct Backups: View {
                 Button("添加") { edit(-1) }.buttonStyle(Btn()).disabled(!settings.form.canAddBackup)
             }
             ForEach(Array(list.enumerated()), id: \.offset) { i, b in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         Tag(text: "\(i + 2)", front: Theme.accent, back: Theme.accentSoft)
                         VStack(alignment: .leading, spacing: 1) {
@@ -271,7 +340,7 @@ private struct Backups: View {
                 }
                 .leading()
                 .padding(12)
-                .panel(border: b.problem.isEmpty ? Theme.border : Theme.warning, radius: Theme.radius)
+                .panel(Theme.surfaceAlt, radius: Theme.radius)
             }
             if list.isEmpty {
                 Hint("还没有备用服务商：上面的服务商出错时，AI 答不了的题会随机作答或留空。", Theme.faint)
@@ -289,7 +358,7 @@ private struct TestRow: View {
     private var what: [String] { ["tiku.endpoint", "tiku.key", "tiku.model", "tiku.http_proxy"].map { Settings.shared[$0] } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Cell(top: Theme.row, bottom: Theme.row, spacing: 8) {
             Button(busy ? "正在测试…" : "测试一下") {
                 let asked = what
                 busy = true

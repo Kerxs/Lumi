@@ -1,22 +1,6 @@
 package io.github.kerxs.xxtplus
 
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,10 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,39 +69,18 @@ object Courses {
 /** Pick courses after 识别课程; nothing ticked = all courses (desktop CoursePickerDialog). */
 @Composable
 fun CoursePickerDialog(onDone: (List<String>?) -> Unit) {
-    val c = X.colors
     val current = (SettingsModel.values["common.course_list"] ?: "").split(",").map { it.trim() }.toSet()
     val courses = Courses.known
     val checked = remember(courses) { courses.map { it.courseId in current }.toMutableStateList() }
-    AlertDialog(
-        onDismissRequest = { onDone(null) },
-        containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-        shape = RoundedCornerShape(Dimens.radiusLarge),
-        title = { Text("选择要学习的课程") },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("不勾选则学习全部课程。同一课程有多个班级时会分别完成。", color = c.muted, fontSize = 12.sp)
-                courses.forEachIndexed { i, course ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-                            .background(if (checked[i]) c.accentSoft else c.surfaceAlt)
-                            .border(1.dp, if (checked[i]) c.accent else c.border, RoundedCornerShape(Dimens.radius))
-                            .clickable { checked[i] = !checked[i] }.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = checked[i], onCheckedChange = null, colors = checkboxColors())
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(course.title, color = c.text, fontSize = 14.sp)
-                            Text("ID ${course.courseId}", color = c.faint, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
+    XDialog("选择要学习的课程", { onDone(null) },
+        confirm = {
             XButton("确定", { onDone(courses.filterIndexed { i, _ -> checked[i] }.map { it.courseId }) }, kind = Kind.Primary)
         },
-        dismissButton = { XButton("取消", { onDone(null) }, kind = Kind.Ghost) },
-    )
+        dismiss = { XButton("取消", { onDone(null) }, kind = Kind.Ghost) },
+        options = {
+            courses.forEachIndexed { i, course ->
+                OptionRow(course.title, checked[i], { checked[i] = !checked[i] }, hint = "ID ${course.courseId}", multi = true)
+            }
+        },
+    ) { Text("不勾选则学习全部课程。同一课程有多个班级时会分别完成。", color = X.colors.muted, fontSize = 12.sp) }
 }

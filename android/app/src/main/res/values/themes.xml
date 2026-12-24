@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.XxtPlus" parent="android:Theme.Material.Light.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The window before the first frame. Dark, whatever the system is in: 深色 is the default look. -->
+    <style name="Theme.XxtPlus" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/bg_dark</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/bg_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_icon</item>
     </style>
+
+    <!-- For who chose 浅色 or 跟随系统: the system's start window from the next start on, Android 12+
+         (UiPrefs.dressStart). System is the dark one in values-night. -->
+    <style name="Theme.XxtPlus.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/bg_light</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_icon</item>
+    </style>
+    <style name="Theme.XxtPlus.System" parent="Theme.XxtPlus.Light" />
 </resources>

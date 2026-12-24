@@ -4,35 +4,34 @@ import android.Manifest
 import android.content.Context
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -42,6 +41,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,10 +51,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toDrawable
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -62,6 +68,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         UiPrefs.load(this)
+        // until the first frame there is only the window: in the app's look, not the system's
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        window.setBackgroundDrawable(UiPrefs.look(UiPrefs.isDark(night)).bg.toArgb().toDrawable())
         TaskService.createChannels(this)
         // The splash runs on a fresh start only, not when the activity is recreated (rotation, theme).
         val splash = savedInstanceState == null
@@ -157,7 +166,6 @@ fun AppRoot(splash: Boolean) {
     var phase by remember {
         mutableStateOf(if (splash && m.enabled && UiPrefs.splash) SplashPhase.Splash else SplashPhase.Done)
     }
-    val bg by animateColorAsState(c.bg, m.slowSpec(), label = "bg")
 
     LaunchedEffect(attempt) {
         Brand.iconRect = null
@@ -219,11 +227,12 @@ fun AppRoot(splash: Boolean) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(bg)) {
-        when {
+    val page = rememberPage()
+    CompositionLocalProvider(LocalPage provides page) { Box(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxSize().shownAs(page)) { when {
             loadError.isNotEmpty() -> LoadErrorScreen(loadError) { attempt++ }
             !SettingsModel.loaded || phase == SplashPhase.Splash -> if (phase == SplashPhase.Done) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在加载运行组件", color = c.muted) }
             }
             else -> {
                 val brandHidden = phase != SplashPhase.Done
@@ -241,7 +250,8 @@ fun AppRoot(splash: Boolean) {
                     }
                 }
             }
-        }
+        } }
+        Shade()
         SplashOverlay(
             loaded = SettingsModel.loaded || loadError.isNotEmpty(),
             status = "正在加载运行组件",
@@ -259,7 +269,7 @@ fun AppRoot(splash: Boolean) {
             Courses.showPicker = false
             if (ids != null) Courses.choose(ctx, ids)
         }
-    }
+    } }
 }
 
 @Composable
@@ -268,7 +278,7 @@ private fun LoadErrorScreen(message: String, retry: () -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp,
         Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("运行组件没有加载成功", color = c.text, fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp))
+        Text("运行组件没有加载成功", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(message, color = c.danger)
         Text("可以重试；仍然失败请复制错误信息反馈。", color = c.muted)
         XButton("重试", retry, Modifier.fillMaxWidth(), Kind.Primary)
@@ -283,33 +293,14 @@ private fun UpdateDialog() {
     val c = X.colors
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val rel = Updater.release
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { if (Updater.state != "downloading") Updater.showDialog = false },
-        containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(Dimens.radiusLarge),
-        title = {
-            Text(when (Updater.state) {
-                "available", "downloading", "ready" -> "发现新版本 ${rel?.version}"
-                "latest" -> "已是最新版本"
-                else -> "检查更新"
-            })
+    XDialog(
+        when (Updater.state) {
+            "available", "downloading", "ready" -> "发现新版本 ${rel?.version}"
+            "latest" -> "已是最新版本"
+            else -> "检查更新"
         },
-        text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                when (Updater.state) {
-                    "latest" -> Text("当前版本 ${Updater.displayVersion(ctx)} 已是最新。" + Updater.error)
-                    "error" -> Text(Updater.error, color = c.danger)
-                    else -> {
-                        Text("当前版本 ${Updater.displayVersion(ctx)}", color = c.muted)
-                        if (!rel?.notes.isNullOrBlank()) Text(rel!!.notes.take(1200))
-                        if (Updater.state == "downloading") XProgress(Updater.progress)
-                        if (Updater.error.isNotEmpty()) Text(Updater.error, color = c.warning)
-                    }
-                }
-            }
-        },
-        confirmButton = {
+        onDismiss = { if (Updater.state != "downloading") Updater.showDialog = false },
+        confirm = {
             // A newer release is known: download (or retry after a failed download).
             val canDownload = rel != null && Updater.newer(rel.version, Updater.currentVersion(ctx))
             when {
@@ -323,12 +314,23 @@ private fun UpdateDialog() {
                 else -> XButton("关闭", { Updater.showDialog = false })
             }
         },
-        dismissButton = {
+        dismiss = {
             if (Updater.state in setOf("available", "ready", "error") && rel != null) {
                 XButton("稍后", { Updater.showDialog = false }, kind = Kind.Ghost)
             }
         },
-    )
+    ) {
+        when (Updater.state) {
+            "latest" -> Text("当前版本 ${Updater.displayVersion(ctx)} 已是最新。" + Updater.error)
+            "error" -> Text(Updater.error, color = c.danger)
+            else -> {
+                Text("当前版本 ${Updater.displayVersion(ctx)}", color = c.muted)
+                if (!rel?.notes.isNullOrBlank()) Text(rel!!.notes.take(1200))
+                if (Updater.state == "downloading") XProgress(Updater.progress)
+                if (Updater.error.isNotEmpty()) Text(Updater.error, color = c.warning)
+            }
+        }
+    }
 }
 
 @Composable
@@ -349,36 +351,48 @@ private fun MainShell(brandHidden: Boolean, reopenGuide: () -> Unit) {
         selectedIconColor = c.accent, selectedTextColor = c.text, indicatorColor = c.accentSoft,
         unselectedIconColor = c.muted, unselectedTextColor = c.muted,
     )
+    val tabs: @Composable RowScope.() -> Unit = {
+        NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, colors = itemColors,
+            icon = { Icon(Icons.Filled.PlayCircle, null) }, label = { Text("课程任务") })
+        NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, colors = itemColors,
+            icon = {
+                BadgedBox(badge = { if (SettingsModel.alerts.isNotEmpty()) Badge(containerColor = c.danger) }) {
+                    Icon(Icons.Filled.Settings, null)
+                }
+            }, label = { Text("设置") })
+        NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, colors = itemColors,
+            icon = { Icon(Icons.Filled.BatteryChargingFull, null) }, label = { Text("权限") })
+    }
+    // 液态玻璃: the bars float, and the pages go on under them
+    val page = rememberPage()
     Scaffold(
-        containerColor = c.bg,
+        containerColor = if (page == null) c.bg else Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            BrandRow(brandHidden, Modifier.windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = Dimens.pad, end = Dimens.pad, top = 10.dp, bottom = 2.dp))
+            BrandRow(brandHidden, (if (page == null) Modifier else Modifier.fillMaxWidth().floating(RoundedCornerShape(0.dp), page, kind = Floats.Strip))
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = Dimens.pad, end = Dimens.pad, top = 10.dp, bottom = if (page == null) 2.dp else 8.dp))
         },
         bottomBar = {
-            Column(Modifier.graphicsLayer { alpha = shell.value }) {
+            if (page == null) Column(Modifier.graphicsLayer { alpha = shell.value }) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-                NavigationBar(containerColor = c.pane) {
-                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, colors = itemColors,
-                        icon = { Icon(Icons.Filled.PlayCircle, null) }, label = { Text("课程任务") })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, colors = itemColors,
-                        icon = {
-                            BadgedBox(badge = { if (SettingsModel.alerts.isNotEmpty()) Badge(containerColor = c.danger) }) {
-                                Icon(Icons.Filled.Settings, null)
-                            }
-                        }, label = { Text("设置") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, colors = itemColors,
-                        icon = { Icon(Icons.Filled.BatteryChargingFull, null) }, label = { Text("权限") })
-                }
+                NavigationBar(containerColor = c.pane, content = tabs)
+            } else Box(Modifier.graphicsLayer { alpha = shell.value }.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
+                NavigationBar(Modifier.floating(Pill, page, kind = Floats.Bar).height(72.dp), containerColor = Color.Transparent,
+                    windowInsets = WindowInsets(0), content = tabs)
             }
         },
     ) { padding ->
-        PageSwitch(target = tab, index = { it }, modifier = Modifier.padding(padding).graphicsLayer { alpha = shell.value }) { page ->
-            when (page) {
-                0 -> RunScreen(snackbar, openSettings = { tab = 1 }, openKeepAlive = { tab = 2 })
-                1 -> SettingsScreen(snackbar, reopenGuide = reopenGuide)
-                else -> KeepAliveScreen()
+        CompositionLocalProvider(LocalBarSpace provides if (page == null) PaddingValues(0.dp) else padding) {
+            Box(Modifier.fillMaxSize().shownAs(page)) {
+                PageSwitch(target = tab, index = { it },
+                    modifier = (if (page == null) Modifier.padding(padding) else Modifier).graphicsLayer { alpha = shell.value }) { shown ->
+                    when (shown) {
+                        0 -> RunScreen(snackbar, openSettings = { tab = 1 }, openKeepAlive = { tab = 2 })
+                        1 -> SettingsScreen(snackbar, reopenGuide = reopenGuide)
+                        else -> KeepAliveScreen()
+                    }
+                }
             }
         }
     }

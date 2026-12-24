@@ -1,9 +1,9 @@
 // Dialogs drawn inside the main window.
 
-import { Theme, Icons } from "theme.slint";
-import { AppButton, IconButton, Label, Muted, Glyph, AppTextField, AppCheckBox, Segmented, SettingRow, DialogFrame, Divider, Choice } from "widgets.slint";
+import { Theme, Icons, Curves } from "theme.slint";
+import { AppButton, IconButton, Label, Muted, Glyph, AppTextField, AppCheckBox, Segmented, SettingRow, OptionRow, DialogFrame, Divider, Choice } from "widgets.slint";
 import { Ctl, CourseItem, ManualItem, CloudProvider } from "ctl.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "scroll.slint";
 
 export component CourseDialog inherits DialogFrame {
     title: Ctl.courses-select ? "识别到 " + Ctl.courses.length + " 门课程" : "选择要学习的课程";
@@ -23,42 +23,13 @@ export component CourseDialog inherits DialogFrame {
         min-height: 120px;
         preferred-height: min(Ctl.courses.length * 56px + 4px, 380px);
         VerticalLayout {
-            spacing: 6px;
-            for c[i] in Ctl.courses: Rectangle {
-                height: 50px;
-                border-radius: Theme.radius;
-                background: c.picked ? Theme.accent-soft : Theme.surface-alt;
-                animate background { duration: Theme.fast; }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        alignment: center;
-                        AppCheckBox {
-                            width: 20px;
-                            checked: c.picked;
-                            toggled => { Ctl.toggle-course(i); }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Label {
-                            text: c.title;
-                            overflow: elide;
-                        }
-                        Muted {
-                            text: (c.teacher != "" ? c.teacher + " · " : "") + "ID " + c.id + " · 班级 " + c.clazz;
-                            wrap: no-wrap;
-                            overflow: elide;
-                        }
-                    }
-                }
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Ctl.toggle-course(i); }
-                }
+            spacing: 2px;
+            for c[i] in Ctl.courses: OptionRow {
+                multi: true;
+                text: c.title;
+                hint: (c.teacher != "" ? c.teacher + " · " : "") + "ID " + c.id + " · 班级 " + c.clazz;
+                current: c.picked;
+                picked => { Ctl.toggle-course(i); }
             }
         }
     }
@@ -221,8 +192,8 @@ export component HotfixDialog inherits Rectangle {
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    background: shown ? #00000060 : #00000000;
-    animate background { duration: grow; easing: ease-out; }
+    background: shown ? Theme.dim : #00000000;
+    animate background { duration: grow; easing: Curves.ease; }
     TouchArea { }
     card := Rectangle {
         property <length> w: min(460px, root.width - 40px);
@@ -232,9 +203,10 @@ export component HotfixDialog inherits Rectangle {
         width: root.shown ? w : 24px;
         height: root.shown ? h : 24px;
         border-radius: root.shown ? Theme.radius-large : 5.25px;
-        background: root.shown ? Theme.surface : #0c0d1c;
-        animate x, y, width, height, border-radius { duration: root.grow; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        animate background { duration: root.grow; easing: ease-out; }
+        background: root.shown ? Theme.over : #0c0d1c;
+        backdrop-blur: root.shown ? Theme.blur-over : 0px;
+        animate x, y, width, height, border-radius { duration: root.grow; easing: Curves.glide; }
+        animate background { duration: root.grow; easing: Curves.ease; }
         border-width: 1px;
         border-color: Theme.border;
         drop-shadow-blur: 30px;
@@ -248,7 +220,7 @@ export component HotfixDialog inherits Rectangle {
             padding: 20px;
             spacing: 12px;
             opacity: root.shown ? 1 : 0;
-            animate opacity { delay: Theme.motion ? 300ms : 0ms; duration: Theme.normal; easing: ease-out; }
+            animate opacity { delay: Theme.motion ? 300ms : 0ms; duration: Theme.normal; easing: Curves.ease; }
             Label {
                 text: "热更新";
                 font-size: 17px;
@@ -344,9 +316,10 @@ export component ProviderPicker inherits DialogFrame {
         VerticalLayout {
             spacing: 4px;
             for p in Ctl.picker-items: Rectangle {
-                height: 48px;
+                height: 50px;
                 border-radius: Theme.radius;
-                background: pt.has-hover ? Theme.accent-soft : Theme.surface-alt;
+                background: pt.has-hover ? Theme.surface-alt : transparent;
+                animate background { duration: Theme.fast; }
                 HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 6px;

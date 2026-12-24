@@ -49,7 +49,7 @@ fn panel(a: &App) -> Option<ScreenPanel> {
         }
         let w = p.borrow().as_ref()?.clone_strong();
         let t = a.w.global::<Theme>();
-        w.global::<Theme>().set_dark(t.get_dark());
+        crate::look::apply(&w.global::<Theme>());
         w.global::<Theme>().set_motion(t.get_motion());
         Some(w)
     })

@@ -16,7 +16,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
@@ -29,7 +29,7 @@ jobs:
           New-Item -ItemType Directory -Force out/windows-x86_64 | Out-Null
           Copy-Item rust/target/release/chaoxing-worker.exe out/windows-x86_64/
           rust/target/release/chaoxing-worker.exe --version | Out-File -Encoding ascii out/windows-x86_64/version.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: part-windows
           path: out/
@@ -38,7 +38,7 @@ jobs:
     # the same base as the Linux release (glibc 2.35)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
@@ -50,7 +50,7 @@ jobs:
           mkdir -p out/linux-x86_64
           cp rust/target/release/chaoxing-worker out/linux-x86_64/
           rust/target/release/chaoxing-worker --version > out/linux-x86_64/version.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: part-linux
           path: out/
@@ -60,7 +60,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
@@ -78,7 +78,7 @@ jobs:
             codesign --force --sign - out/macos-$arch/chaoxing-worker
             grep '^version' rust/Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/' > out/macos-$arch/version.txt
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: part-macos
           path: out/
@@ -86,7 +86,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
@@ -113,7 +113,7 @@ jobs:
             cp "$RUNNER_TEMP/jni/$abi/libxxtplus.so" "out/android-$abi/"
             grep '^version' rust/Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/' > "out/android-$abi/version.txt"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: part-android
           path: out/
@@ -122,7 +122,7 @@ jobs:
     needs: [windows, linux, macos, android]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: part-*
           merge-multiple: true
@@ -130,7 +130,7 @@ jobs:
       - name: Version
         id: v
         run: echo "version=$(tr -d '\r\n' < hotfix/linux-x86_64/version.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hotfix-${{ steps.v.outputs.version }}
           path: hotfix/

@@ -84,7 +84,6 @@ fun BrandRow(hidden: Boolean, modifier: Modifier = Modifier) {
 }
 
 private const val SPLASH_TEXT = "Lumi 课光"
-private val InOutCubic = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 enum class SplashPhase { Splash, Fly, Done }
 
@@ -136,11 +135,12 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
         launch { tile.animateTo(1f, tween(300, easing = OutBack)) }
         delay(200)
         run.animateTo(360f, tween(640, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)))
+        delay(20)
         launch { open.animateTo(1f, tween(300, easing = OutBack)) }
-        launch { glow.animateTo(1f, tween(280, delayMillis = 120, easing = OutCubic)) }
+        launch { glow.animateTo(1f, tween(260, delayMillis = 120, easing = OutCubic)) }
         delay(380)
-        word.animateTo(1f, tween(340, easing = OutCubic))
-        delay(140)
+        launch { word.animateTo(1f, tween(320, easing = Glide)) }
+        delay(480)
         introDone = true
     }
     LaunchedEffect(introDone && loaded) {
@@ -148,7 +148,8 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
         delay(220)
         onPhase(SplashPhase.Fly)
     }
-    // One clock (ms) for the whole flight: the icon arrives first, then the text, then P, L, U, S.
+    // One clock (ms) for the whole flight: the icon and the first letter leave together, the other
+    // letters 60 ms apart.
     val clock = remember { Animatable(0f) }
     LaunchedEffect(phase) {
         if (phase != SplashPhase.Fly) return@LaunchedEffect
@@ -161,7 +162,7 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
     if (phase == SplashPhase.Done) return
 
     // Splash backdrop: fades away as the logo starts to move, revealing the app underneath.
-    val backdrop by animateFloatAsState(if (phase == SplashPhase.Splash) 1f else 0f, tween(260, easing = OutCubic), label = "backdrop")
+    val backdrop by animateFloatAsState(if (phase == SplashPhase.Splash) 1f else 0f, tween(420, easing = OutCubic), label = "backdrop")
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().alpha(backdrop).background(c.bg)) {
             // Loading status only (no progress bar).
@@ -173,21 +174,16 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
         val start = logoRect
         val target = Brand.iconRect
         val t = clock.value
-        val p = InOutCubic.transform((t / FLIGHT_MS).coerceIn(0f, 1f))
+        val p = Glide.transform((t / FLIGHT_MS).coerceIn(0f, 1f))
         val flying = start != null && target != null && phase == SplashPhase.Fly
         val dx = if (flying) (target!!.left - start!!.left) * p else 0f
         val dy = if (flying) (target!!.top - start!!.top) * p else 0f
         val s1 = if (flying) target!!.width / start!!.width else 1f
         val s = 1f + (s1 - 1f) * p
-        // The wordmark (inside the scaled row) heads for the title and fades out as the pieces arrive.
         val title = Brand.titleRect
         val tr = textRect
-        val (tx, ty) = if (flying && title != null && tr != null) {
-            val finalX = target!!.left + (tr.left - start!!.left) * s1
-            val finalY = target.top + (tr.top - start.top) * s1
-            ((title.left - finalX) / s1) to ((title.top - finalY) / s1)
-        } else 0f to 0f
-        val wordmarkAlpha = if (flying) 1f - ((t - 200f) / 240f).coerceIn(0f, 1f) else 1f
+        // From take-off on the name is its letters (TitlePieces), which start exactly where it stands.
+        val lettersFly = flying && title != null && tr != null
         val density = LocalDensity.current
         // Before the name is out the icon sits in the middle; the row slides left as the name appears.
         val shift = (wordWidth + with(density) { 27.dp.toPx() }) / 2f * (1f - word.value)
@@ -225,11 +221,10 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
                 // The name comes out from behind the icon: clipped to its own box while it slides.
                 Box(if (phase == SplashPhase.Splash) Modifier.clipToBounds() else Modifier) {
                     Box(Modifier.graphicsLayer {
-                        translationX = tx * p - (wordWidth + 27.dp.toPx()) * (1f - word.value)
-                        translationY = ty * p
+                        translationX = -(wordWidth + 27.dp.toPx()) * (1f - word.value)
                     }, contentAlignment = Alignment.CenterStart) {
                         Text(SPLASH_TEXT, color = c.text, fontSize = 40.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.alpha(wordmarkAlpha * word.value.coerceIn(0f, 1f))
+                            modifier = Modifier.alpha(if (lettersFly) 0f else word.value.coerceIn(0f, 1f))
                                 .onGloballyPositioned {
                                     wordWidth = it.size.width.toFloat()
                                     if (phase == SplashPhase.Splash) textRect = it.boundsInRoot()
@@ -238,14 +233,15 @@ fun SplashOverlay(loaded: Boolean, status: String, phase: SplashPhase, onPhase: 
                 }
             }
         }
-        if (flying && title != null && tr != null) TitlePieces(t, tr, title)
+        if (lettersFly) TitlePieces(t, tr!!, title!!)
     }
 }
 
 private const val FLIGHT_MS = 560
 // Characters that fly on their own (spaces only take up room): L, u, m, i, 课, 光.
 private val PIECE_STARTS = BRAND_TITLE.indices.filter { !BRAND_TITLE[it].isWhitespace() }
-private fun pieceDelay(i: Int) = 90 + i * 45           // first one 90 ms after the icon, then every 45 ms
+/** 60 ms after the one before; the place of a space counts, as on the desktop. */
+private fun pieceDelay(i: Int) = PIECE_STARTS[i] * 60
 private val FLIGHT_END = FLIGHT_MS + pieceDelay(PIECE_STARTS.size - 1)
 
 /**
@@ -266,8 +262,7 @@ private fun TitlePieces(t: Float, from: Rect, to: Rect) {
     PIECE_STARTS.forEachIndexed { i, at ->
         val end = at + 1
         val delayMs = pieceDelay(i)
-        val q = InOutCubic.transform(((t - delayMs) / FLIGHT_MS).coerceIn(0f, 1f))
-        val alpha = ((t - (150f + delayMs / 2f)) / 240f).coerceIn(0f, 1f)
+        val q = Glide.transform(((t - delayMs) / FLIGHT_MS).coerceIn(0f, 1f))
         val x0 = from.left + big.getHorizontalPosition(at, true)
         val x1 = to.left + small.getHorizontalPosition(at, true)
         val size = 40f + (15f - 40f) * q
@@ -282,7 +277,6 @@ private fun TitlePieces(t: Float, from: Rect, to: Rect) {
             modifier = Modifier.graphicsLayer {
                 translationX = x0 + (x1 - x0) * q
                 translationY = from.top + dy0 + (to.top + dy1 - from.top - dy0) * q
-                this.alpha = alpha
             })
     }
 }

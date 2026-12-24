@@ -23,8 +23,9 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | zopfli | 0.8 | Apache-2.0 | zip 的依赖（手机分享日志） |
 | ICU4X 组件（icu_*、zerovec 等） | 2.x | Unicode-3.0 | 界面文字排版 |
 | parley、parley_engine | 0.12 | MIT 或 Apache-2.0；parley_engine 有本项目的修改（`rust/patches/README.md`） | 界面文字排版 |
-| tiny-skia、femtovg | 0.12 / 0.28 | BSD-3-Clause / MIT 或 Apache-2.0 | 界面绘制 |
-| objc2 系列 | 见 `Cargo.lock` | MIT（部分为 Zlib 或 Apache-2.0 可选） | macOS 版的窗口、通知和菜单栏 |
+| tiny-skia、femtovg | 0.12 / 0.28 | BSD-3-Clause / MIT 或 Apache-2.0；femtovg 有本项目的修改（`rust/patches/README.md`） | 界面绘制 |
+| Backdrop（[Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)，Copyright 2025 Kyant） | — | Apache-2.0；电脑版、iOS 和鸿蒙版使用移植并修改过的折射和色散公式（`rust/patches/femtovg`、`rust/crates/xxt-core/src/glasspane.rs`），安卓版见下 | 液态玻璃 |
+| objc2 系列 | 见 `Cargo.lock` | MIT（部分为 Zlib 或 Apache-2.0 可选） | macOS 版的窗口、通知、菜单栏和系统的液态玻璃 |
 | jni | 0.21 | MIT 或 Apache-2.0 | 手机版 Kotlin 与 Rust 的接口 |
 | windows（微软） | 0.62 | MIT 或 Apache-2.0 | 电脑版屏幕读题（UI Automation 读取和填写页面） |
 
@@ -47,6 +48,7 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 |---|---|---|
 | Kotlin 标准库、kotlinx.coroutines | Apache-2.0 | 应用代码 |
 | AndroidX、Jetpack Compose、Material 3、Material Icons | Apache-2.0 | 界面 |
+| Backdrop 2.0.1（`io.github.kyant0:backdrop`）、Shapes 1.2.1（`io.github.kyant0:shapes`），Copyright 2025 Kyant | Apache-2.0；`Glass.kt` 里的折射着色器由 Backdrop 的修改而来 | 液态玻璃 |
 
 ### 开发工具（不随发行包分发）
 

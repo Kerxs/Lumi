@@ -6,7 +6,7 @@
 // Shown once per start when 启动动画 and 界面动画 are on (Ctl.splash-run, decided in main.rs).
 // A click skips it. Timers run only while it is on screen. The phone's Splash.kt does the same.
 
-import { Theme } from "theme.slint";
+import { Theme, Curves } from "theme.slint";
 
 // The icon's star on the 128-unit grid (`python assets/render_icon.py outline`), bent with the ring.
 component Star inherits Path {
@@ -44,6 +44,9 @@ export component Splash inherits Rectangle {
     property <float> run: step >= 1 ? 359.9 : 0;
     animate run { duration: 640ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
     property <[string]> letters: ["L", "u", "m", "i", " ", "课", "光"];
+    // what stands before each letter: as wide as the letter is from the name's start. Not the sum of the
+    // letters' own widths, which are rounded up one by one. (The space does not break: one at an end has no width.)
+    property <[string]> before: ["", "L", "Lu", "Lum", "Lumi", "Lumi\u{a0}", "Lumi\u{a0}课"];
     property <length> big-font: 34px;
     property <float> s: brand-font / big-font;
     property <length> icon-size: 96px;
@@ -61,7 +64,7 @@ export component Splash inherits Rectangle {
     Rectangle {
         background: Theme.bg;
         opacity: root.phase >= 2 ? 0 : 1;
-        animate opacity { duration: 420ms; easing: ease-out; }
+        animate opacity { duration: 420ms; easing: Curves.ease; }
     }
     TouchArea {
         enabled: root.phase < 3;
@@ -75,9 +78,9 @@ export component Splash inherits Rectangle {
         width: root.fly ? root.brand-icon-size : root.icon-size;
         height: self.width;
         opacity: root.gone ? 0 : 1;
-        animate x { duration: root.fly ? 560ms : 300ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        animate y, width { duration: 560ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        animate opacity { duration: 260ms; easing: ease-out; }
+        animate x { duration: root.fly ? 560ms : 300ms; easing: Curves.glide; }
+        animate y, width { duration: 560ms; easing: Curves.glide; }
+        animate opacity { duration: 260ms; easing: Curves.ease; }
 
         Image {
             source: @image-url("assets/icon_tile.png");
@@ -86,8 +89,8 @@ export component Splash inherits Rectangle {
             opacity: root.step >= 0 ? 1 : 0;
             transform-origin: { x: self.width / 2, y: self.height / 2 };
             transform-scale: root.step >= 0 ? 1 : 0.55;
-            animate opacity { duration: 160ms; easing: ease-out; }
-            animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            animate opacity { duration: 160ms; easing: Curves.ease; }
+            animate transform-scale { duration: 300ms; easing: Curves.pop; }
         }
         if root.run > 1 && root.phase < 2: Ring {
             width: parent.width;
@@ -112,7 +115,7 @@ export component Splash inherits Rectangle {
             transform-origin: { x: self.width * 88.04 / 128, y: self.height * 39.96 / 128 };
             transform-scale: root.step >= 2 ? 1 : 0.05;
             animate opacity { duration: 80ms; }
-            animate transform-scale { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            animate transform-scale { duration: 300ms; easing: Curves.pop; }
         }
         // the icon itself: its soft light comes up over the drawn one; this picture is what lands
         Image {
@@ -120,7 +123,7 @@ export component Splash inherits Rectangle {
             width: parent.width;
             height: parent.height;
             opacity: root.step >= 2 ? 1 : 0;
-            animate opacity { duration: 260ms; delay: 120ms; easing: ease-out; }
+            animate opacity { duration: 260ms; delay: 120ms; easing: Curves.ease; }
         }
     }
 
@@ -138,6 +141,13 @@ export component Splash inherits Rectangle {
             for ch[i] in root.letters: Rectangle {
                 width: t.preferred-width;
                 height: t.preferred-height;
+                // eight times as large, so that the rounding does not show
+                start := Text {
+                    text: root.before[i];
+                    font-size: root.brand-font * 8;
+                    font-weight: 700;
+                    visible: false;
+                }
                 t := Text {
                     text: ch;
                     font-size: root.big-font;
@@ -145,7 +155,7 @@ export component Splash inherits Rectangle {
                     color: Theme.text;
                     opacity: root.step < 3 || root.gone ? 0 : 1;
                     // before: tucked behind the icon; flying: the brand's own letter position
-                    x: root.fly ? root.brand-x + parent.x * root.s - clip-box.x - word.x - parent.x
+                    x: root.fly ? root.brand-x + (i == 0 ? 0px : start.preferred-width / 8) - clip-box.x - word.x - parent.x
                        : root.step >= 3 ? 0 : -(parent.x + parent.width + root.gap);
                     y: root.fly ? (48px - self.preferred-height * root.s) / 2 - clip-box.y : 0;
                     transform-origin: { x: 0, y: 0 };
@@ -154,9 +164,9 @@ export component Splash inherits Rectangle {
                     animate x {
                         duration: root.fly ? 560ms : 320ms;
                         delay: i * (root.fly ? 60ms : 30ms);
-                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                        easing: Curves.glide;
                     }
-                    animate y, transform-scale { duration: 560ms; delay: i * 60ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    animate y, transform-scale { duration: 560ms; delay: i * 60ms; easing: Curves.glide; }
                 }
             }
         }

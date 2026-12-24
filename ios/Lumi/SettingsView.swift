@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// The SF Symbol of a section: in the menu, and above its cards.
+let sectionIcons = [
+    "account": "person", "run": "slider.horizontal.3", "auto": "checkmark.circle", "tiku": "book", "answer": "checklist",
+    "notify": "bell", "ui": "paintpalette", "data": "lock.shield", "update": "arrow.down.circle", "about": "info.circle",
+]
+
 /// 设置: a menu, and its pages.
 struct SettingsView: View {
     private var settings: Settings { .shared }
@@ -14,7 +20,6 @@ struct SettingsView: View {
 
     private var menu: [(String, [Entry])] {
         let s = settings.form.summaries
-        let theme = ["dark": "深色", "light": "浅色"][prefs.theme] ?? "跟随系统"
         return [
             ("账号与运行", [
                 Entry(id: "account", title: "账号", page: .account, text: s.account),
@@ -27,13 +32,21 @@ struct SettingsView: View {
                 Entry(id: "notify", title: "通知推送", page: .group("notify"), text: s.notify),
             ]),
             ("应用", [
-                Entry(id: "ui", title: "界面", page: .looks, text: theme + (prefs.motion ? " · 动画开" : " · 动画关")),
+                Entry(id: "ui", title: "外观与动画", page: .looks, text: prefs.summary),
                 Entry(id: "data", title: "数据与隐私", page: .data, text: "导出 / 清除日志、账号数据、反馈"),
                 Entry(id: "update", title: "检查更新", page: .update,
                       text: "当前 " + shownVersion + (Updates.shared.found == nil ? "" : " · 有新版本")),
                 Entry(id: "about", title: "关于", page: .about, text: "Lumi 课光 " + Updates.shared.label),
             ]),
         ]
+    }
+
+    private func line(_ e: Entry) -> some View {
+        NavigationLink(value: e.page) {
+            MenuLine(title: e.title, text: e.text, icon: sectionIcons[e.id] ?? "", alert: settings.alerts.contains(e.id))
+        }
+        .buttonStyle(RowPress())
+        .accessibilityIdentifier("menu-" + e.id)
     }
 
     var body: some View {
@@ -44,24 +57,14 @@ struct SettingsView: View {
                     Text("设置").font(.title2.bold()).foregroundStyle(Theme.text)
                     Hint("修改后自动保存")
                 }
+                .padding(.horizontal, 4)
                 ForEach(menu, id: \.0) { title, entries in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(title).font(.footnote.weight(.medium)).foregroundStyle(Theme.accent).padding(.leading, 6)
-                        Card(inner: 6) {
-                            VStack(spacing: 0) {
-                                ForEach(entries) { e in
-                                    NavigationLink(value: e.page) {
-                                        MenuLine(title: e.title, text: e.text, alert: settings.alerts.contains(e.id))
-                                    }
-                                    .accessibilityIdentifier("menu-" + e.id)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
+                    Card(title: title) {
+                        Options { ForEach(entries) { line($0) } }
                     }
                 }
                 if Run.shared.running {
-                    Hint("正在运行的任务使用开始时的设置，修改在下次开始时生效。")
+                    Hint("正在运行的任务使用开始时的设置，修改在下次开始时生效。").padding(.horizontal, 8)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -81,18 +84,22 @@ struct SettingsPage: View {
         switch page {
         case .account:
             PageBody {
-                Card(title: "超星账号", subtitle: "账号、密码和 cookies 加密保存在本应用的私有目录") { AccountFields() }
+                Card(title: "超星账号", subtitle: "账号、密码和 cookies 加密保存在本应用的私有目录", icon: "person") { AccountFields() }
             }
             .navigationTitle("账号")
         case .run: RunParams()
         case .group(let id):
             PageBody {
-                GroupCard(id: id)
+                GroupCard(id: id, titled: false)
                 if id == "notify" {
-                    Button("允许系统通知") {
-                        Task { Nav.shared.say(await Notices.ask() ? "系统通知已允许" : "请在系统设置 → 通知里允许 Lumi 课光 发送通知") }
+                    Card {
+                        Cell {
+                            Button("允许系统通知") {
+                                Task { Nav.shared.say(await Notices.ask() ? "系统通知已允许" : "请在系统设置 → 通知里允许 Lumi 课光 发送通知") }
+                            }
+                            .buttonStyle(Btn(full: true))
+                        }
                     }
-                    .buttonStyle(Btn(full: true))
                 }
             }
             .navigationTitle(["auto": "自动完成", "tiku": "答题来源", "answer": "答题", "notify": "通知推送"][id] ?? "")
@@ -126,17 +133,20 @@ struct AccountFields: View {
     var body: some View {
         Fields(fields: Settings.shared.basic("common.use_cookies", "common.username", "common.password"))
         if Settings.shared.isOn("common.use_cookies") {
-            Hint(hasCookies ? "已导入 cookies.txt。开启后账号密码不参与登录。" : "还没有 cookies.txt，请先导入。",
-                 hasCookies ? Theme.success : Theme.warning)
-            Button(hasCookies ? "重新导入 cookies.txt" : "导入 cookies.txt") { picking = true }
-                .buttonStyle(Btn(full: true))
-                .fileImporter(isPresented: $picking, allowedContentTypes: [.plainText, .data]) { r in
-                    do {
-                        try take(r.get())
-                    } catch {
-                        Nav.shared.say("导入失败，请重新选择文件")
+            Rule()
+            Cell(top: Theme.row) {
+                Hint(hasCookies ? "已导入 cookies.txt。开启后账号密码不参与登录。" : "还没有 cookies.txt，请先导入。",
+                     hasCookies ? Theme.success : Theme.warning)
+                Button(hasCookies ? "重新导入 cookies.txt" : "导入 cookies.txt") { picking = true }
+                    .buttonStyle(Btn(full: true))
+                    .fileImporter(isPresented: $picking, allowedContentTypes: [.plainText, .data]) { r in
+                        do {
+                            try take(r.get())
+                        } catch {
+                            Nav.shared.say("导入失败，请重新选择文件")
+                        }
                     }
-                }
+            }
         }
     }
 }
@@ -146,37 +156,24 @@ private struct RunParams: View {
 
     var body: some View {
         PageBody {
-            Card(title: "课程", subtitle: "留空则开始运行时选择") {
-                Text(settings.courseText).font(.footnote).foregroundStyle(Theme.text)
-                Button(settings.detecting ? "正在识别课程…" : "识别课程") {
-                    Task { if await settings.detect() { Nav.shared.dialog = .picker } }
+            Card(title: "课程", subtitle: "留空则开始运行时选择", icon: "books.vertical") {
+                Cell(bottom: Theme.row) {
+                    Text(settings.courseText).font(.footnote).foregroundStyle(Theme.text)
+                    Button(settings.detecting ? "正在识别课程…" : "识别课程") {
+                        Task { if await settings.detect() { Nav.shared.dialog = .picker } }
+                    }
+                    .buttonStyle(Btn(full: true))
+                    .disabled(settings.detecting || Run.shared.running)
+                    Hint(settings.detectError, Theme.danger)
                 }
-                .buttonStyle(Btn(full: true))
-                .disabled(settings.detecting || Run.shared.running)
-                Hint(settings.detectError, Theme.danger)
-                Fields(fields: settings.basic("common.course_list"))
+                Fields(fields: settings.basic("common.course_list"), follows: true)
             }
-            Card(title: "运行", subtitle: "并行和重试") {
-                Hint("视频统一按 1 倍速完整观看，看完并经平台确认后即完成。")
-                Fields(fields: settings.basic("common.jobs", "common.retry_interval", "common.notopen_action"))
+            Card(title: "运行", subtitle: "并行和重试", icon: sectionIcons["run"] ?? "") {
+                Cell(top: Theme.row, bottom: Theme.row) { Hint("视频统一按 1 倍速完整观看，看完并经平台确认后即完成。") }
+                Fields(fields: settings.basic("common.jobs", "common.retry_interval", "common.notopen_action"), follows: true)
             }
         }
         .navigationTitle("运行参数")
-    }
-}
-
-private struct LooksPage: View {
-    var body: some View {
-        @Bindable var prefs = Prefs.shared
-        PageBody {
-            Card(title: "外观") {
-                Text("主题").font(.subheadline).foregroundStyle(Theme.text)
-                Segmented(options: [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")], value: $prefs.theme)
-                SwitchRow(label: "界面动画", hint: "关闭后所有过渡立即完成", on: $prefs.motion)
-                SwitchRow(label: "运行结束提醒", hint: "任务结束时发送通知", on: $prefs.alertOnFinish)
-            }
-        }
-        .navigationTitle("界面")
     }
 }
 
@@ -233,10 +230,9 @@ private struct DataPage: View {
         }
     }
 
-    var body: some View {
-        let running = Run.shared.running
-        PageBody {
-            Card(title: "运行日志", subtitle: "当前占用 \(size)。账号已打码、密码和 Key 已隐藏，但可能包含课程和章节名称") {
+    private var logs: some View {
+        Card(title: "运行日志", subtitle: "当前占用 \(size)。账号已打码、密码和 Key 已隐藏，但可能包含课程和章节名称", icon: "doc.text") {
+            Cell {
                 Button("导出日志") {
                     Task {
                         let path = await Core.later("exportLogs", [URL.cachesDirectory.appending(path: "shared").path])
@@ -246,19 +242,30 @@ private struct DataPage: View {
                 .buttonStyle(Btn(kind: .primary, full: true))
                 Button("清除日志") { ask = .logs }.buttonStyle(Btn(full: true))
             }
-            Card(title: "账号数据", subtitle: "清除保存的账号、密码和 cookies") {
-                Button("清除账号数据") { ask = .account }.buttonStyle(Btn(kind: .danger, full: true)).disabled(running)
+        }
+    }
+
+    var body: some View {
+        let running = Run.shared.running
+        PageBody {
+            logs
+            Card(title: "账号数据", subtitle: "清除保存的账号、密码和 cookies", icon: "person") {
+                Cell {
+                    Button("清除账号数据") { ask = .account }.buttonStyle(Btn(kind: .danger, full: true)).disabled(running)
+                }
             }
-            Card(title: "恢复默认设置", subtitle: "答题、推送等设置恢复默认，账号信息保留") {
-                Button("恢复默认设置") { ask = .reset }.buttonStyle(Btn(full: true)).disabled(running)
+            Card(title: "恢复默认设置", subtitle: "答题、推送等设置恢复默认，账号信息保留", icon: "arrow.counterclockwise") {
+                Cell { Button("恢复默认设置") { ask = .reset }.buttonStyle(Btn(full: true)).disabled(running) }
             }
-            Card(title: "匿名使用统计", subtitle: "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、内存、版本），不含账号、课程、题目和日志；默认开启") {
+            Card(title: "匿名使用统计", subtitle: "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、内存、版本），不含账号、课程、题目和日志；默认开启",
+                 icon: "chart.bar") {
                 TelemetrySwitch()
             }
-            Card(title: "反馈问题", subtitle: "写下问题，自动附上版本、系统、答题设置和最近一次运行的错误，打开 GitHub 反馈页面由你提交") {
-                Button("反馈问题") { Nav.shared.dialog = .feedback }.buttonStyle(Btn(full: true))
+            Card(title: "反馈问题", subtitle: "写下问题，自动附上版本、系统、答题设置和最近一次运行的错误，打开 GitHub 反馈页面由你提交",
+                 icon: "exclamationmark.bubble") {
+                Cell { Button("反馈问题") { Nav.shared.dialog = .feedback }.buttonStyle(Btn(full: true)) }
             }
-            if running { Hint("任务运行中，停止后才能清除账号数据或恢复默认设置。") }
+            if running { Hint("任务运行中，停止后才能清除账号数据或恢复默认设置。").padding(.horizontal, 8) }
         }
         .navigationTitle("数据与隐私")
         .task { size = Core.read(DataStats.self, await Core.later("dataStats"))?.logSize ?? "" }
@@ -275,16 +282,19 @@ private struct UpdatePage: View {
         @Bindable var prefs = Prefs.shared
         @Bindable var updates = Updates.shared
         PageBody {
-            Card(title: "Lumi 课光 " + shownVersion, subtitle: "从 GitHub Releases 检查新版本") {
+            Card(title: "Lumi 课光 " + shownVersion, subtitle: "从 GitHub Releases 检查新版本", icon: sectionIcons["update"] ?? "") {
                 SwitchRow(label: "启动时自动检查更新", hint: "有新版本时提示", on: $prefs.autoUpdate)
-                Hint(updates.text)
-                if let f = updates.found {
-                    Banner(text: "有新版本 \(f.version)，点这里查看", warn: false) { updates.asking = true }
+                Rule()
+                Cell {
+                    Hint(updates.text)
+                    if let f = updates.found {
+                        Banner(text: "有新版本 \(f.version)，点这里查看", warn: false) { updates.asking = true }
+                    }
+                    Button("检查更新") { Task { await updates.check(byUser: true) } }
+                        .buttonStyle(Btn(kind: .primary, full: true))
+                        .disabled(updates.busy)
+                    Hint("系统不允许应用自己更新：下载新的 ipa 后，用与安装时相同的方法和 Apple ID 签名并安装，设置会保留。")
                 }
-                Button("检查更新") { Task { await updates.check(byUser: true) } }
-                    .buttonStyle(Btn(kind: .primary, full: true))
-                    .disabled(updates.busy)
-                Hint("系统不允许应用自己更新：下载新的 ipa 后，用与安装时相同的方法和 Apple ID 签名并安装，设置会保留。")
             }
         }
         .navigationTitle("检查更新")
@@ -296,12 +306,14 @@ private struct AboutPage: View {
 
     var body: some View {
         PageBody {
-            Card(title: "Lumi 课光 " + Updates.shared.label, subtitle: "iPhone 和 iPad 版") {
-                Text("基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，禁止用于盈利；与课程平台官方无任何关联。")
-                    .font(.footnote).foregroundStyle(Theme.text)
-                Button("项目主页") { open(URL(string: "https://github.com/Kerxs/Lumi")!) }.buttonStyle(Btn(full: true))
-                Button("原仓库") { open(URL(string: "https://github.com/Samueli924/chaoxing")!) }.buttonStyle(Btn(full: true))
-                Button("重新打开开始引导") { Nav.shared.guide = true }.buttonStyle(Btn(full: true))
+            Card(title: "Lumi 课光 " + Updates.shared.label, subtitle: "iPhone 和 iPad 版", icon: sectionIcons["about"] ?? "") {
+                Cell {
+                    Text("基于开源项目 Samueli924/chaoxing，遵循 GPL-3.0 协议，禁止用于盈利；与课程平台官方无任何关联。")
+                        .font(.footnote).foregroundStyle(Theme.text)
+                    Button("项目主页") { open(URL(string: "https://github.com/Kerxs/Lumi")!) }.buttonStyle(Btn(full: true))
+                    Button("原仓库") { open(URL(string: "https://github.com/Samueli924/chaoxing")!) }.buttonStyle(Btn(full: true))
+                    Button("重新打开开始引导") { Nav.shared.guide = true }.buttonStyle(Btn(full: true))
+                }
             }
         }
         .navigationTitle("关于")

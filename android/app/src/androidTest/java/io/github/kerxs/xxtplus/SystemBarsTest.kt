@@ -27,7 +27,7 @@ class SystemBarsTest {
     @After
     fun restore() {
         prefs.edit().apply { if (before == null) remove("theme") else putString("theme", before) }.commit()
-        instrumentation.runOnMainSync { UiPrefs.theme = before ?: "system" }
+        instrumentation.runOnMainSync { UiPrefs.theme = before ?: "dark" }
     }
 
     /** Dark icons on the status and the navigation bar; the theme is applied with the next frame, so wait for [want]. */

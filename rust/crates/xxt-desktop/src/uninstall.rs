@@ -67,7 +67,7 @@ pub fn entry(args: &[String]) -> i32 {
         Ok(w) => w,
         Err(_) => return 1,
     };
-    w.global::<crate::Theme>().set_dark(crate::prefs::system_dark());
+    crate::look::apply(&w.global::<crate::Theme>());
     let version = ws::read_installed()
         .filter(|i| {
             i.location

@@ -364,9 +364,62 @@ fn plain(verify: bool) -> Client {
 // ---------------------------------------------------------------- 言溪
 
 struct Yanxi {
+    api: String,
     tokens: Vec<String>,
     state: Mutex<(usize, i64)>, // token index, times left
+    /// Seconds before the next try, times the number of tries so far.
+    backoff: f64,
+    /// Questions in a row it did not answer at all.
+    silent: std::sync::atomic::AtomicU32,
     client: Client,
+}
+
+const YANXI_API: &str = "https://tk.enncy.cn/query";
+const YANXI_TRIES: u32 = 3;
+/// A failure that took this many seconds is not tried again, and after `YANXI_SILENT` questions
+/// without a reply each gets one try: a service that is down must not hold up a whole test.
+const YANXI_SLOW: f64 = 8.0;
+const YANXI_SILENT: u32 = 3;
+/// Times left of a token that has not been asked yet.
+const YANXI_TIMES: i64 = 100;
+
+impl Yanxi {
+    /// One reply as JSON. A lost connection, 429, 5xx and a page instead of JSON are tried again
+    /// (upstream #635: one hiccup used to cost the question its answer); 401 / 403 are not.
+    fn ask(&self, title: &str, token: &str) -> Option<Value> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let started = Instant::now();
+        let tries = if self.silent.load(Relaxed) < YANXI_SILENT { YANXI_TRIES } else { 1 };
+        for attempt in 1..=tries {
+            let req = Request::get(&self.api)
+                .query("question", title)
+                .query("token", token)
+                .timeout_all(30.0);
+            let problem = match self.client.send(req) {
+                Ok(r) if r.status == 200 => match r.json() {
+                    Some(j) if j.is_object() => {
+                        self.silent.store(0, Relaxed);
+                        return Some(j);
+                    }
+                    _ => "返回的不是有效数据".to_string(),
+                },
+                Ok(r) if r.status == 429 || r.status >= 500 => format!("HTTP {}", r.status),
+                Ok(r) => {
+                    error!("言溪题库查询失败（HTTP {}）", r.status);
+                    return None;
+                }
+                Err(e) => e.to_string(),
+            };
+            if attempt == tries || started.elapsed().as_secs_f64() > YANXI_SLOW || crate::stop::requested() {
+                error!("言溪题库 查询单个题目发生异常: {}", problem);
+                self.silent.fetch_add(1, Relaxed);
+                return None;
+            }
+            warn!("言溪题库 {}，稍后重试 ({}/{})", problem, attempt, tries);
+            crate::stop::sleep(self.backoff * attempt as f64);
+        }
+        None
+    }
 }
 
 impl Source for Yanxi {
@@ -386,27 +439,21 @@ impl Source for Yanxi {
                 error!("TOKEN用完, 请自行更换再重启脚本");
                 return None;
             };
-            let req = Request::get("https://tk.enncy.cn/query")
-                .query("question", &q.title)
-                .query("token", token)
-                .timeout_all(30.0);
-            let res = match self.client.send(req) {
-                Ok(r) => r,
-                Err(e) => {
-                    error!("言溪题库 查询单个题目发生异常: {}", e);
-                    return None;
-                }
+            let j = self.ask(&q.title, token)?;
+            // null is no answer: it used to be handed in as the word "None"
+            let answer = match &j["data"]["answer"] {
+                Value::Null => String::new(),
+                v => py_str(v).trim().to_string(),
             };
-            if res.status != 200 {
-                error!("言溪题库查询失败:\n{}", res.text());
-                return None;
-            }
-            let j = res.json()?;
-            if !crate::util::truthy(&j["code"]) {
-                let answer = py_str(&j["data"]["answer"]);
+            let ok = crate::util::truthy(&j["code"]) && j["code"].as_str() != Some("0") && j["data"].is_object();
+            if !ok {
                 if times == 0 || answer.contains("次数不足") {
                     info!("TOKEN查询次数不足, 将会更换并重新搜题");
-                    self.state.lock().0 += 1;
+                    let mut s = self.state.lock();
+                    // another question may have moved on already: then its token is the next one
+                    if s.0 == idx {
+                        *s = (idx + 1, YANXI_TIMES);
+                    }
                     continue;
                 }
                 let left = j["data"].get("times").map(py_str).unwrap_or_else(|| format!("{times}(仅参考)"));
@@ -414,9 +461,12 @@ impl Source for Yanxi {
                 return None;
             }
             if let Some(t) = j["data"]["times"].as_i64() {
-                self.state.lock().1 = t;
+                let mut s = self.state.lock();
+                if s.0 == idx {
+                    s.1 = t;
+                }
             }
-            return Some(py_str(&j["data"]["answer"]).trim().to_string());
+            return Some(answer).filter(|a| !a.is_empty());
         }
     }
 }
@@ -483,7 +533,13 @@ impl Go {
                 return None;
             };
             let code = py_str(j.get("code").unwrap_or(&json!(""))).trim().parse::<i64>().unwrap_or(0);
-            let answer = j.get("data").map(py_str).unwrap_or_default().trim().to_string();
+            let answer = j
+                .get("data")
+                .filter(|v| !v.is_null())
+                .map(py_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             let msg = j.get("msg").map(py_str).unwrap_or_default().trim().to_string();
             let raw = format!("{answer} {msg}");
             let throttled = ["流控限制", "速度太快", "并发限制", "忙不过来"].iter().any(|k| raw.contains(k));
@@ -1724,8 +1780,11 @@ fn new_like() -> Like {
 fn make_source(name: &str) -> Option<Box<dyn Source>> {
     Some(match name {
         "TikuYanxi" => Box::new(Yanxi {
+            api: YANXI_API.into(),
             tokens: vec![],
-            state: Mutex::new((0, 100)),
+            state: Mutex::new((0, YANXI_TIMES)),
+            backoff: 1.5,
+            silent: Default::default(),
             client: plain(true),
         }),
         "TikuGo" => Box::new(Go {
@@ -1915,8 +1974,9 @@ impl Tiku {
         true
     }
 
-    fn type_ok(&self, answer: &str, qtype: &str) -> bool {
-        matching::check_answer(answer, qtype, &self.true_list, &self.false_list, false)
+    fn type_ok(&self, answer: &str, q: &Question) -> bool {
+        matching::check_answer(answer, &q.qtype, &self.true_list, &self.false_list, false)
+            || matching::is_an_option(answer, &q.qtype, &q.options)
     }
 
     /// Answers for every question (titles are cleaned in place). The
@@ -1939,7 +1999,8 @@ impl Tiku {
                 pending.push(i);
                 continue;
             }
-            match cache.get(&q.title) {
+            // "None": what older versions kept when 言溪题库 had no answer
+            match cache.get(&q.title).filter(|a| a.trim() != "None") {
                 Some(a) => {
                     info!("从缓存中获取答案：{} -> {}", q.title, a);
                     let origin = cache.get_origin(&q.title).unwrap_or_else(|| "tiku".into());
@@ -1968,7 +2029,7 @@ impl Tiku {
                 Some(a) => {
                     info!("从{}获取答案：{} -> {}", self.name, q.title, a);
                     // the fallback chain already checked each source's answer
-                    if self.fallback || self.type_ok(&a, &q.qtype) {
+                    if self.fallback || self.type_ok(&a, q) {
                         let origin = origin.unwrap_or_else(|| "tiku".into());
                         cache.add(&q.title, &a, Some(&origin));
                         results[i] = (Some(a), Some(origin));
@@ -2001,7 +2062,7 @@ impl Tiku {
                     .map(|a| a.trim().to_string())
                     .filter(|a| !a.is_empty());
                 match a {
-                    Some(a) if self.type_ok(&a, &qs[i].qtype) => {
+                    Some(a) if self.type_ok(&a, &qs[i]) => {
                         info!("{} 命中答案: {} -> {}", s.name(), qs[i].title, a);
                         results[i] = (Some(a), Some(s.origin().to_string()));
                     }
@@ -2027,6 +2088,87 @@ pub fn reset_run_state() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn yanxi(origin: &str, tokens: &[&str]) -> Yanxi {
+        Yanxi {
+            api: format!("{origin}/query"),
+            tokens: tokens.iter().map(|t| t.to_string()).collect(),
+            state: Mutex::new((0, YANXI_TIMES)),
+            backoff: 0.0,
+            silent: Default::default(),
+            client: plain(true),
+        }
+    }
+
+    /// A service that is down costs a test no more time than one try for each question.
+    #[test]
+    fn yanxi_that_is_down_is_asked_once() {
+        use crate::testsrv::{Reply, Server};
+        let _g = crate::testsrv::lock();
+        let q = Question {
+            title: "一加一等于几".into(),
+            ..Default::default()
+        };
+        let up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = up.clone();
+        let srv = Server::start(move |_| match seen.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Reply::new(200, r#"{"code":1,"data":{"answer":"二"}}"#),
+            false => Reply::new(503, ""),
+        });
+        let y = yanxi(&srv.origin, &["a"]);
+        let ask = || {
+            let before = srv.hits().len();
+            (y.query(&q, &[]), srv.hits().len() - before)
+        };
+        for _ in 0..3 {
+            assert_eq!(ask(), (None, 3));
+        }
+        assert_eq!(ask(), (None, 1));
+        up.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(ask(), (Some("二".into()), 1));
+        up.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(ask(), (None, 3), "it answered in between");
+    }
+
+    /// Upstream #635: `"answer": null` was handed in as "None", and one 502 lost the question.
+    #[test]
+    fn yanxi_tries_again_and_null_is_no_answer() {
+        use crate::testsrv::{Reply, Server};
+        let _g = crate::testsrv::lock();
+        let q = Question {
+            title: "一加一等于几".into(),
+            ..Default::default()
+        };
+        // each reply in turn, the last one again and again
+        let ask = |replies: Vec<(u16, &'static str)>, tokens: &[&str]| {
+            let n = std::sync::atomic::AtomicUsize::new(0);
+            let srv = Server::start(move |_| {
+                let i = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (status, body) = replies[i.min(replies.len() - 1)];
+                Reply::new(status, body)
+            });
+            let got = yanxi(&srv.origin, tokens).query(&q, &[]);
+            (got, srv.hits().len())
+        };
+        const OK: &str = r#"{"code":1,"data":{"answer":" 二 ","times":9}}"#;
+        assert_eq!(ask(vec![(200, OK)], &["a"]), (Some("二".into()), 1));
+        assert_eq!(ask(vec![(502, "bad"), (429, "slow"), (200, OK)], &["a"]), (Some("二".into()), 3));
+        assert_eq!(ask(vec![(200, "<html>"), (200, OK)], &["a"]), (Some("二".into()), 2));
+        assert_eq!(ask(vec![(503, "")], &["a"]), (None, 3));
+        assert_eq!(ask(vec![(403, "")], &["a"]), (None, 1), "a refusal is final");
+        assert_eq!(ask(vec![(200, r#"{"code":1,"data":{"answer":null}}"#)], &["a"]), (None, 1));
+        assert_eq!(ask(vec![(200, r#"{"code":1,"data":{"answer":""}}"#)], &["a"]), (None, 1));
+        assert_eq!(
+            ask(vec![(200, r#"{"code":"0","message":"x","data":{"answer":"没有找到"}}"#)], &["a"]),
+            (None, 1),
+            "a message is no answer"
+        );
+        assert_eq!(ask(vec![(200, r#"{"code":1,"data":[]}"#)], &["a"]), (None, 1));
+        // used up: the next token, with its own count
+        const EMPTY: &str = r#"{"code":0,"data":{"answer":"次数不足"}}"#;
+        assert_eq!(ask(vec![(200, EMPTY), (200, OK)], &["a", "b"]), (Some("二".into()), 2));
+        assert_eq!(ask(vec![(200, EMPTY)], &["a", "b"]), (None, 2));
+    }
 
     #[test]
     fn content_filter_switches_question_only() {

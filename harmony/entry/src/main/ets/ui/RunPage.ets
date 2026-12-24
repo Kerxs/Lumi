@@ -1,6 +1,7 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { GAP, PAD, RADIUS, RADIUS_LARGE, theme } from './Theme';
-import { Tag, Banner, Bar, Btn, Card, Empty, Pill, Segmented, Tile } from './Components';
+import { BACK, GAP, PAD, RADIUS, RADIUS_LARGE, theme } from './Theme';
+import { glass } from './Glass';
+import { Banner, Bar, Btn, Card, Cell, Empty, GroupTitle, Pill, ROW, Segmented, Tag, Tile } from './Components';
 import { nav } from './Nav';
 import { run } from '../core/Run';
 import { settings } from '../core/Settings';
@@ -20,6 +21,13 @@ function clock(s: number): string {
 @ComponentV2
 export struct RunPage {
   @Local pane: string = 'tasks';
+  @Local side: number = 0; // none until a pane is picked
+
+  private pick(v: string): void {
+    const order = ['tasks', 'video', 'work', 'log'];
+    this.side = order.indexOf(v) >= order.indexOf(this.pane) ? 1 : -1;
+    this.pane = v;
+  }
 
   build() {
     if (nav.wide) {
@@ -28,16 +36,18 @@ export struct RunPage {
           Controls()
           Segmented({
             options: [{ value: 'tasks', label: '任务' }, { value: 'log', label: '日志' }],
-            value: this.pane === 'log' ? 'log' : 'tasks',
-            pick: (v: string) => {
-              this.pane = v;
-            }
+            value: this.pane === 'log' ? 'log' : 'tasks', bare: true,
+            pick: (v: string) => this.pick(v)
           })
           Column() {
             if (this.pane === 'log') {
-              LogPane()
+              Column() {
+                LogPane()
+              }.width('100%').height('100%').transition(theme.page(this.side))
             } else {
-              TaskPane()
+              Column() {
+                TaskPane()
+              }.width('100%').height('100%').transition(theme.page(this.side))
             }
           }.layoutWeight(1).width('100%')
         }.layoutWeight(1).height('100%')
@@ -59,24 +69,30 @@ export struct RunPage {
           Segmented({
             options: [{ value: 'tasks', label: '任务' }, { value: 'video', label: '视频' },
               { value: 'work', label: '答题' }, { value: 'log', label: '日志' }],
-            value: this.pane,
-            pick: (v: string) => {
-              this.pane = v;
-            }
+            value: this.pane, bare: true,
+            pick: (v: string) => this.pick(v)
           })
           Column() {
             if (this.pane === 'video') {
-              VideoPane()
+              Column() {
+                VideoPane()
+              }.width('100%').transition(theme.page(this.side))
             } else if (this.pane === 'work') {
-              WorkPane()
+              Column() {
+                WorkPane()
+              }.width('100%').height('100%').transition(theme.page(this.side))
             } else if (this.pane === 'log') {
-              LogPane()
+              Column() {
+                LogPane()
+              }.width('100%').height('100%').transition(theme.page(this.side))
             } else {
-              TaskPane()
+              Column() {
+                TaskPane()
+              }.width('100%').height('100%').transition(theme.page(this.side))
             }
           }.width('100%').height(this.pane === 'video' ? 'auto' : 440)
-        }.width('100%').padding(PAD)
-      }.width('100%').height('100%').scrollBar(BarState.Off).align(Alignment.Top)
+        }.width('100%').padding({ left: PAD, right: PAD, top: PAD, bottom: PAD + nav.under })
+      }.width('100%').height('100%').scrollBar(BarState.Off).align(Alignment.Top).onDidScroll(() => glass.moved())
     }
   }
 }
@@ -106,7 +122,7 @@ struct Controls {
           Text('开始、暂停和查看任务进度').fontSize(12).fontColor(theme.c.muted)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
-        Pill({ kind: run.kind, text: run.status })
+        Pill({ kind: run.kind, text: run.status, breathes: run.kind === 'running' })
       }.width('100%')
 
       if (settings.problem.length > 0) {
@@ -115,7 +131,7 @@ struct Controls {
       Row({ space: 8 }) {
         Column() {
           Btn({
-            text: run.starting ? '正在启动…' : '开始运行', kind: 'primary', full: true,
+            text: run.starting ? '正在启动…' : '开始运行', kind: 'primary', full: true, bare: true,
             on: !run.running && !run.starting, press: () => {
               this.start();
             }
@@ -124,7 +140,7 @@ struct Controls {
 
         Column() {
           Btn({
-            text: run.paused ? '继续' : '暂停', kind: run.paused ? 'primary' : 'warning', full: true,
+            text: run.paused ? '继续' : '暂停', kind: run.paused ? 'primary' : 'warning', full: true, bare: true,
             on: run.running && !run.stopping, press: () => run.pause(!run.paused)
           })
         }.layoutWeight(1)
@@ -140,7 +156,7 @@ struct Controls {
       Row({ space: 10 }) {
         Column({ space: 2 }) {
           Text('课程').fontSize(12).fontColor(theme.c.muted)
-          Text(settings.courseText()).fontSize(13).fontColor(theme.c.text).maxLines(1)
+          Text(settings.courseText()).fontSize(14).fontColor(theme.c.text).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
@@ -151,9 +167,9 @@ struct Controls {
         })
       }
       .width('100%')
-      .padding({ left: 12, right: 10, top: 10, bottom: 10 })
+      .padding({ left: PAD, right: 10, top: 10, bottom: 10 })
       .backgroundColor(theme.c.surface)
-      .border({ width: 1, color: theme.c.border, radius: RADIUS_LARGE })
+      .borderRadius(RADIUS_LARGE)
 
       if (run.manual.length > 0) {
         Banner({
@@ -164,13 +180,13 @@ struct Controls {
         })
       }
       Row({ space: 8 }) {
-        Tile({ label: '当前课程', value: run.course })
-        Tile({ label: '当前章节', value: run.chapter })
+        Tile({ label: '当前课程', icon: $r('sys.symbol.book'), value: run.course })
+        Tile({ label: '当前章节', icon: $r('sys.symbol.doc_text'), value: run.chapter, after: 60 })
       }.width('100%')
 
       Row({ space: 8 }) {
-        Tile({ label: '已完成任务', value: run.finished.toString() })
-        Tile({ label: '运行时长', value: run.running ? clock(run.seconds) : '' })
+        Tile({ label: '已完成任务', icon: $r('sys.symbol.checkmark_circle'), count: run.finished, after: 120 })
+        Tile({ label: '运行时长', icon: $r('sys.symbol.clock'), value: run.running ? clock(run.seconds) : '', flashes: false, after: 180 })
       }.width('100%')
     }.width('100%')
   }
@@ -204,10 +220,12 @@ struct TaskPane {
     if (run.progress.length === 0) {
       Empty({ text: '还没有音视频任务' })
     } else {
-      Column({ space: 12 }) {
-        Text('音视频任务　' + run.progress.filter((r: TaskRow) => r.state === 'done').length + ' / ' +
-        run.progress.length + ' 已完成').fontSize(13).fontColor(theme.c.muted).width('100%')
-        List({ space: 12 }) {
+      Column({ space: 9 }) {
+        GroupTitle({
+          title: '音视频任务', icon: $r('sys.symbol.video'),
+          subtitle: run.progress.filter((r: TaskRow) => r.state === 'done').length + ' / ' + run.progress.length + ' 已完成'
+        })
+        List({ space: 16 }) {
           Repeat<TaskRow>(run.progress).each((r: RepeatItem<TaskRow>) => {
             ListItem() {
               Column({ space: 6 }) {
@@ -221,13 +239,19 @@ struct TaskPane {
               }
             }
           }).key((r: TaskRow) => r.name)
-        }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+        .contentStartOffset(PAD)
+        .contentEndOffset(PAD)
+        .padding({ left: PAD, right: PAD })
+        .backgroundColor(theme.c.surface)
+        .borderRadius(RADIUS_LARGE)
       }
       .width('100%')
       .height('100%')
-      .padding(14)
-      .backgroundColor(theme.c.surface)
-      .border({ width: 1, color: theme.c.border, radius: RADIUS_LARGE })
+      .transition(theme.appear())
     }
   }
 }
@@ -305,7 +329,7 @@ struct VideoPane {
     Column({ space: 8 }) {
       Segmented({
         options: [{ value: 'single', label: '普通' }, { value: 'grid', label: '网格' }, { value: 'off', label: '关闭' }],
-        value: prefs.preview,
+        value: prefs.preview, bare: true,
         pick: (v: string) => {
           prefs.preview = v;
           prefs.save();
@@ -316,29 +340,37 @@ struct VideoPane {
       } else if (run.videos.length === 0 || !run.foreground) {
         Empty({ text: run.running ? '等待视频任务…' : '运行后在这里显示当前视频（静音）' })
       } else if (prefs.preview === 'grid' && run.videos.length > 1) {
-        Card({ title: run.videos.length + ' 个视频同时预览', subtitle: '静音预览，不可操作' }) {
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
-            Repeat<VideoItem>(run.videos).each((v: RepeatItem<VideoItem>) => {
-              Column({ space: 2 }) {
-                VideoTile({ item: this.live(v.item) })
-                Text(v.item.title).fontSize(11).fontColor(theme.c.faint).maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }.width('49%').margin({ bottom: 6 })
-            }).key((v: VideoItem) => v.title)
+        Card({
+          title: run.videos.length + ' 个视频同时预览', subtitle: '静音预览，不可操作', icon: $r('sys.symbol.video')
+        }) {
+          Cell() {
+            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+              Repeat<VideoItem>(run.videos).each((v: RepeatItem<VideoItem>) => {
+                Column({ space: 2 }) {
+                  VideoTile({ item: this.live(v.item) })
+                  Text(v.item.title).fontSize(11).fontColor(theme.c.faint).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.width('49%').margin({ bottom: 6 })
+              }).key((v: VideoItem) => v.title)
+            }
           }
         }
       } else {
         // Repeat with one item: another video gets a player of its own
         Repeat<VideoItem>(run.videos.filter((v: VideoItem) => v.title === run.video)).each((v: RepeatItem<VideoItem>) => {
-          Card({ title: v.item.title.length > 0 ? v.item.title : '超星视频', subtitle: '静音预览，不可操作' }) {
-            VideoTile({ item: this.live(v.item) })
-            Row() {
-              Text('与任务进度同步，1 倍速播放。').fontSize(12).fontColor(theme.c.faint).layoutWeight(1)
-              Pager({
-                index: run.videos.findIndex((x: VideoItem) => x.title === run.video), count: run.videos.length,
-                step: (by: number) => run.stepVideo(by)
-              })
-            }.width('100%')
+          Card({
+            title: v.item.title.length > 0 ? v.item.title : '超星视频', subtitle: '静音预览，不可操作', icon: $r('sys.symbol.video')
+          }) {
+            Cell() {
+              VideoTile({ item: this.live(v.item) })
+              Row() {
+                Text('与任务进度同步，1 倍速播放。').fontSize(12).fontColor(theme.c.faint).layoutWeight(1)
+                Pager({
+                  index: run.videos.findIndex((x: VideoItem) => x.title === run.video), count: run.videos.length,
+                  step: (by: number) => run.stepVideo(by)
+                })
+              }.width('100%')
+            }
           }
         }).key((v: VideoItem) => v.title)
       }
@@ -397,7 +429,7 @@ struct WorkPane {
         List({ space: 8 }) {
           Repeat<Question>(run.shownWork()?.questions ?? []).each((q: RepeatItem<Question>) => {
             ListItem() {
-              QuestionCard({ q: this.live(q.item), searching: run.shownWork()?.phase === 'questions' })
+              QuestionCard({ q: this.live(q.item), searching: run.shownWork()?.phase === 'questions', quiz: run.work, place: q.index })
             }
           }).key((q: Question) => run.work + '/' + q.index)
         }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
@@ -406,10 +438,78 @@ struct WorkPane {
   }
 }
 
+/** Answers that were shown already: they are simply there when the card comes back into view. */
+const seen: Set<string> = new Set<string>();
+
+/** The options of an answer light up, a written answer is typed out. */
 @ComponentV2
 struct QuestionCard {
   @Param q: Question = { index: 0, type: '', title: '', options: '', answer: '', source: '' };
   @Param searching: boolean = false;
+  @Param quiz: number = 0;
+  @Param place: number = 0;
+  /** The key whose answer is out, and how much of it is written. */
+  @Local out: string = '';
+  @Local typed: number = 0;
+  private wait: number = -1;
+  private typing: number = -1;
+
+  @Computed
+  get answered(): string {
+    return this.quiz + '/' + this.q.index + '/' + this.q.answer;
+  }
+
+  aboutToAppear(): void {
+    this.reveal();
+  }
+
+  aboutToDisappear(): void {
+    clearTimeout(this.wait);
+    clearInterval(this.typing);
+  }
+
+  @Monitor('answered')
+  reveal(): void {
+    clearTimeout(this.wait);
+    clearInterval(this.typing);
+    const key = this.answered;
+    const count = this.q.answer.length;
+    if (!prefs.motion || seen.has(key)) {
+      this.typed = count;
+      this.out = key;
+      return;
+    }
+    seen.add(key);
+    this.typed = 0;
+    this.wait = setTimeout(() => {
+      this.out = key;
+      if (count > 0) {
+        this.typing = setInterval(() => {
+          this.typed += 1;
+          if (this.typed >= count) {
+            clearInterval(this.typing);
+          }
+        }, Math.min(45, Math.max(16, 1200 / count)));
+      }
+    }, Math.min(this.place * 120, 600) + 260);
+  }
+
+  private revealed(): boolean {
+    return this.out === this.answered;
+  }
+
+  private written(): string {
+    const answer = this.q.answer;
+    if (answer.length === 0) {
+      return this.searching ? '查找中…' : '（未填写）';
+    }
+    const n = this.revealed() ? this.typed : 0;
+    return answer.slice(0, n) + (n < answer.length ? '▍' : '');
+  }
+
+  private lit(o: Option): boolean {
+    return o.value.length > 0 && this.revealed();
+  }
 
   private options(): Option[] {
     const q = this.q;
@@ -462,35 +562,44 @@ struct QuestionCard {
         Text(this.q.index + '.').fontSize(14).fontWeight(FontWeight.Medium).fontColor(theme.c.text)
         Tag({ text: this.typeName(), front: theme.c.accent, back: theme.c.accentSoft })
         Blank()
-        this.source()
+        Row() {
+          this.source()
+        }.opacity(this.revealed() ? 1 : 0).animation(theme.motion(240))
       }.width('100%')
 
       Text(this.q.title).fontSize(14).fontColor(theme.c.text)
       if (this.options().length > 0) {
         ForEach(this.options(), (o: Option) => {
-          Text(o.label)
-            .width('100%')
-            .fontSize(13)
-            .fontColor(theme.c.text)
-            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-            .backgroundColor(o.value.length > 0 ? theme.c.accentSoft : theme.c.surface)
-            .border({ width: 1, color: o.value.length > 0 ? theme.c.accent : theme.c.border, radius: 6 })
+          Row({ space: 8 }) {
+            SymbolGlyph(this.lit(o) ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
+              .fontSize(16)
+              .fontColor([this.lit(o) ? theme.c.accent : theme.c.faint])
+              .scale({ x: this.lit(o) ? 1 : 0.92, y: this.lit(o) ? 1 : 0.92 })
+              .animation(theme.motion(240, BACK))
+            Text(o.label).fontSize(13).fontColor(theme.c.text).layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .borderRadius(RADIUS)
+          .backgroundColor(this.lit(o) ? theme.c.accentSoft : theme.c.surfaceAlt)
+          .animation(theme.own(380))
         }, (o: Option, i: number) => i + o.value + o.label)
       } else {
-        Text(this.q.answer.length > 0 ? this.q.answer : this.searching ? '查找中…' : '（未填写）')
+        Text(this.written())
           .width('100%')
           .fontSize(13)
           .fontColor(this.q.answer.length > 0 ? theme.c.text : theme.c.faint)
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .backgroundColor(theme.c.surface)
-          .border({ width: 1, color: this.q.answer.length > 0 ? theme.c.accent : theme.c.border, radius: 6 })
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .borderRadius(RADIUS)
+          .backgroundColor(this.q.answer.length > 0 && this.revealed() ? theme.c.accentSoft : theme.c.surfaceAlt)
+          .animation(theme.own(380))
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding(12)
-    .backgroundColor(theme.c.surfaceAlt)
-    .border({ width: 1, color: theme.c.border, radius: RADIUS })
+    .padding(PAD)
+    .backgroundColor(theme.c.surface)
+    .borderRadius(RADIUS_LARGE)
   }
 }
 
@@ -591,8 +700,8 @@ struct LogPane {
     }
     .width('100%')
     .height('100%')
-    .padding(12)
+    .padding(ROW)
     .backgroundColor(theme.c.surface)
-    .border({ width: 1, color: theme.c.border, radius: RADIUS_LARGE })
+    .borderRadius(RADIUS_LARGE)
   }
 }

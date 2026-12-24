@@ -1,5 +1,6 @@
 //! Test driver for screenshots (never used by people): `XXTPLUS_UI_SCRIPT` holds steps separated
 //! by `;`, run one every 700 ms. Steps: `page=run|settings`, `section=<id>`, `theme=light|dark`,
+//! `pref=<key>:<value>`, `scroll=<px>` (a turn of the wheel over the page),
 //! `guide`, `guide-next`, `guide-close`, `dialog=courses|prompt|manual|close|update|picker`,
 //! `close-dialogs`, `fake-run` (sample tasks, logs and a quiz), `splash` (show the start-up splash
 //! again), `snap=<file.png>`, `quit`.
@@ -44,6 +45,12 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
         "page" => c.set_page(ss(v)),
         "section" => c.invoke_pick_section(ss(v)),
         "theme" => c.invoke_set_pref(ss("ui/theme"), ss(v)),
+        // any preference as the settings page sets it: pref=ui/accent:#3B82F6
+        "pref" => {
+            if let Some((key, value)) = v.split_once(':') {
+                c.invoke_set_pref(ss(key), ss(value));
+            }
+        }
         "guide" => c.invoke_restart_guide(),
         "guide-next" => c.invoke_guide_next(),
         // what a click on a setting does (e.g. an answer-mode card): field=tiku.ai_mode:economy
@@ -143,6 +150,15 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
         "fake-run" => fake_run(a),
         "start" => c.invoke_start(),
         "panel" => c.invoke_show_panel(v == "work"),
+        // the wheel over the right part of the window, in px: "scroll=-300" goes down
+        "scroll" => {
+            let size = a.w.window().size().to_logical(a.w.window().scale_factor());
+            a.w.window().dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(size.width * 0.6, size.height * 0.6),
+                delta_x: 0.0,
+                delta_y: v.parse().unwrap_or(0.0),
+            });
+        }
         "snap" => snap(a, v),
         "winsnap" => winsnap(a, v),
         // the start-up splash once more (screenshots of it, the promo videos' opening)

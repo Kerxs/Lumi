@@ -94,6 +94,33 @@ test("panic locations without a function name are accepted (file:line)", async (
   assert.notEqual((await post(e, report({ kind: "crash", counts: { "worker.crash": 1 }, timings: {}, gauges: {}, crash: bad }))).status, 200);
 });
 
+test("crashes inside a library are kept (its folder name has a dash)", async () => {
+  const e = env();
+  const crash = { type: "panic", message: "x", frames: ["src/index.crates.io-1949cf8c6b5b557f/i-slint-core-1.19.1/graphics/image.rs:88"] };
+  const sent = report({ kind: "crash", proc: "gui", os: "macOS 26", counts: { "app.crash": 1 }, timings: {}, gauges: {}, crash });
+  assert.equal((await post(e, sent)).status, 200);
+  const d = await (await get(e, "/api/summary", "a-long-admin-password")).json();
+  assert.deepEqual(d.crashes.map((c) => [c.os, c.proc, c.n]), [["macOS 26", "gui", 1]]);
+});
+
+test("test builds are listed under their own version", async () => {
+  assert.equal(clean(report({ app: "1.2.0-Beta4" })).app, "1.2.0-Beta4");
+  assert.equal(clean(report({ app: "1.2.0" })).app, "1.2.0");
+  for (const app of ["1.2.0-张三", "1.2.0-Beta", "1.2.0-Beta4 x", "1.2.0-user@example.com", ""]) {
+    assert.equal(clean(report({ app })).app, "unknown", app);
+  }
+  const e = env();
+  await post(e, report({ app: "1.2.0-Beta4" }));
+  assert.equal(e.DB.raw.prepare("SELECT product FROM installs").get().product, "lumi");
+});
+
+test("the reasons of failed quizzes and homework are only fixed names", async () => {
+  const e = env();
+  const counts = { "workid.err_fetch.http403": 5, "workid.err_submit.param": 2, "homework.err_fetch.closed": 1 };
+  assert.equal((await post(e, report({ counts }))).status, 200);
+  assert.equal(clean(report({ counts: { "workid.err_submit.作答次数已用完": 1 } })), null);
+});
+
 test("the dashboard data needs the admin password", async () => {
   const e = env();
   await post(e, report());

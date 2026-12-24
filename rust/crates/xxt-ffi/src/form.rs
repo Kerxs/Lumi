@@ -39,8 +39,7 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 
 /// The core's phone texts, for apps that also run on tablets and computers.
 fn any_device(hint: &str) -> String {
-    hint.replace("直接显示在手机通知栏", "直接显示在系统通知里")
-        .replace("手机要能访问到", "这台设备要能访问到")
+    hint.replace("手机要能访问到", "这台设备要能访问到")
 }
 
 fn picked(value: &str) -> Vec<String> {
@@ -80,6 +79,13 @@ fn field(f: &Value, values: &Values) -> Option<Value> {
     out.remove("show");
     let value = values.get(text(f, "id")).cloned().unwrap_or_else(|| text(f, "default").to_string());
     out.insert("hint".into(), json!(any_device(text(f, "hint"))));
+    if text(f, "id") == "common.hot_update" {
+        // no programs are downloaded here (hotpatch.rs), only values, and those are used at once
+        out.insert(
+            "hint".into(),
+            json!("小修复不用重装：打开应用时检查，更新的是读取超星页面用的规则，马上生效"),
+        );
+    }
     if text(f, "type") == "providers" {
         providers_field(&mut out, &value);
     }

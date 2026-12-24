@@ -17,7 +17,8 @@
         "description": "$string:module_desc",
         "icon": "$media:app_icon",
         "label": "$string:app_name",
-        "startWindowIcon": "$media:brand_icon",
+        // the splash (Splash.ets) draws the icon: the system's start window is only the background
+        "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window",
         "exported": true,
         "launchType": "singleton",

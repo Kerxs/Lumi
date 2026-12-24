@@ -12,8 +12,12 @@ slint::include_modules!();
 mod adaptive;
 mod app;
 mod fields;
+mod glass;
 mod hotfixbadge;
 mod localmodels;
+mod look;
+#[cfg(target_os = "macos")]
+mod macglass;
 #[cfg(target_os = "macos")]
 mod macsys;
 mod prefs;
@@ -131,6 +135,9 @@ fn sync_maximized(a: &App) {
     let max = with_winit(a, |w| w.is_maximized()).unwrap_or(false);
     a.w.global::<Ctl>().set_maximized(max);
     winsys::round_corners(hwnd(a), !max);
+    // the glass behind the window has corners of its own there
+    #[cfg(target_os = "macos")]
+    glass::apply(a);
 }
 
 /// 界面动画 is on and the window is on screen: worth animating.
@@ -422,6 +429,7 @@ fn main() {
                 with_winit(a, |w| w.set_maximized(true));
             }
             sync_maximized(a);
+            glass::apply(a);
             updater::check_on_startup(a);
             screenread::refresh_hotkey(a);
             hotfixbadge::watch(a);

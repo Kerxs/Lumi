@@ -29,8 +29,8 @@ struct ServicesPage: View {
 
     var body: some View {
         PageBody {
-            Card(inner: 6) {
-                VStack(spacing: 0) {
+            Card {
+                Options {
                     ForEach(Settings.shared.form.regions) { r in
                         NavigationLink(value: Nav.Page.region(r.id, backup: backup)) { MenuLine(title: r.label, text: text(r)) }
                     }
@@ -40,9 +40,9 @@ struct ServicesPage: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RowPress())
             }
-            Hint("都需要兼容 OpenAI 接口。海外服务在国内通常需要网络代理。")
+            Hint("都需要兼容 OpenAI 接口。海外服务在国内通常需要网络代理。").padding(.horizontal, 8)
         }
         .navigationTitle("选择服务商")
     }
@@ -60,31 +60,28 @@ struct RegionPage: View {
         settings.set(changes)
     }
 
+    private func row(_ s: Service, _ now: String) -> some View {
+        HStack(spacing: 4) {
+            OptionRow(title: s.name, hint: s.endpoint, on: s.endpoint == now, short: true) { pick(s.endpoint, backup: backup) }
+            if s.custom == true {
+                Button("删除") { remove(s) }.buttonStyle(Btn(kind: .ghost))
+            }
+        }
+    }
+
     var body: some View {
         let region = settings.form.regions.first { $0.id == id }
         let now = backup ? Nav.shared.draft.endpoint : settings.form.service.endpoint
         PageBody {
             if let list = region?.services, !list.isEmpty {
-                Card(inner: 6) {
-                    VStack(spacing: 0) {
-                        ForEach(list) { s in
-                            HStack {
-                                Button { pick(s.endpoint, backup: backup) } label: {
-                                    MenuLine(title: s.name, text: s.endpoint, mark: s.endpoint == now ? "checkmark" : "")
-                                }
-                                .buttonStyle(.plain)
-                                if s.custom == true {
-                                    Button("删除") { remove(s) }.buttonStyle(Btn(kind: .ghost))
-                                }
-                            }
-                        }
-                    }
+                Card {
+                    Options { ForEach(list) { row($0, now) } }
                 }
             }
             if id == "custom" {
                 AddService(backup: backup)
             } else {
-                Hint("选好后到“API Key”里填写这个服务的密钥。")
+                Hint("选好后到“API Key”里填写这个服务的密钥。").padding(.horizontal, 8)
             }
         }
         .navigationTitle(region?.label ?? "")
@@ -98,22 +95,26 @@ private struct AddService: View {
     @State private var error = ""
 
     var body: some View {
-        Card(title: "添加自定义服务", subtitle: "中转站、公司内部网关等兼容 OpenAI 接口的服务") {
-            Input(label: "名称", value: $name)
-            Input(label: "接口地址", value: $url, hint: error.isEmpty ? "地址填到 /v1，不要带 /chat/completions" : error,
-                  bad: !error.isEmpty, keyboard: .URL, example: "https://api.example.com/v1")
-                .onChange(of: url) { error = "" }
-            Button("保存并使用") {
-                let saved = Settings.shared["tiku.custom_providers"]
-                guard let r = Core.read(Saved.self, Core.call("addCustomProvider", [saved, name, url])) else { return }
-                if r.ok == true, let list = r.value {
-                    Settings.shared["tiku.custom_providers"] = list
-                    pick(r.endpoint ?? "", backup: backup)
-                } else {
-                    error = r.error ?? ""
-                }
+        Card(title: "添加自定义服务", subtitle: "中转站、公司内部网关等兼容 OpenAI 接口的服务", icon: "plus.circle") {
+            Cell(top: Theme.row, bottom: Theme.row) { Input(label: "名称", value: $name) }
+            Rule()
+            Cell(top: Theme.row) {
+                Input(label: "接口地址", value: $url, hint: error.isEmpty ? "地址填到 /v1，不要带 /chat/completions" : error,
+                      bad: !error.isEmpty, keyboard: .URL, example: "https://api.example.com/v1")
+                    .onChange(of: url) { error = "" }
+                Button("保存并使用") { save() }.buttonStyle(Btn(kind: .primary, full: true))
             }
-            .buttonStyle(Btn(kind: .primary, full: true))
+        }
+    }
+
+    private func save() {
+        let saved = Settings.shared["tiku.custom_providers"]
+        guard let r = Core.read(Saved.self, Core.call("addCustomProvider", [saved, name, url])) else { return }
+        if r.ok == true, let list = r.value {
+            Settings.shared["tiku.custom_providers"] = list
+            pick(r.endpoint ?? "", backup: backup)
+        } else {
+            error = r.error ?? ""
         }
     }
 }
@@ -137,27 +138,36 @@ struct LanPage: View {
         pick(server.endpoint, backup: false)
     }
 
+    private func detect() {
+        busy = true
+        error = ""
+        found = []
+        Task {
+            let r = Core.read(LanAnswer.self, await Core.later("detectLanModels", [host]))
+            busy = false
+            found = r?.found ?? []
+            error = r?.ok == true ? "" : (r?.error ?? "检测失败") + "。第一次检测时系统会询问是否允许访问本地网络，允许后再试一次。"
+        }
+    }
+
     var body: some View {
         PageBody {
-            Card(title: "检测", subtitle: "在电脑上先启动模型服务（llama.cpp、Ollama、LM Studio 等），填电脑的局域网地址") {
-                Input(label: "电脑的局域网地址", value: $host, hint: error.isEmpty ? "检测后点一个模型即可使用" : error,
-                      bad: !error.isEmpty, keyboard: .URL, example: "192.168.1.10")
-                Button(busy ? "正在检测…" : "检测") {
-                    busy = true
-                    error = ""
-                    found = []
-                    Task {
-                        let r = Core.read(LanAnswer.self, await Core.later("detectLanModels", [host]))
-                        busy = false
-                        found = r?.found ?? []
-                        error = r?.ok == true ? "" : (r?.error ?? "检测失败") + "。第一次检测时系统会询问是否允许访问本地网络，允许后再试一次。"
-                    }
+            Card(title: "检测", subtitle: "在电脑上先启动模型服务（llama.cpp、Ollama、LM Studio 等），填电脑的局域网地址", icon: "desktopcomputer") {
+                Cell {
+                    Input(label: "电脑的局域网地址", value: $host, hint: error.isEmpty ? "检测后点一个模型即可使用" : error,
+                          bad: !error.isEmpty, keyboard: .URL, example: "192.168.1.10")
+                    Button(busy ? "正在检测…" : "检测") { detect() }
+                        .buttonStyle(Btn(full: true))
+                        .disabled(busy || host.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .buttonStyle(Btn(full: true))
-                .disabled(busy || host.trimmingCharacters(in: .whitespaces).isEmpty)
-                ForEach(found) { s in
-                    ForEach(s.models, id: \.self) { m in
-                        Button { use(s, m) } label: { MenuLine(title: m, text: s.endpoint) }.buttonStyle(.plain)
+                if !found.isEmpty {
+                    Rule()
+                    Options {
+                        ForEach(found) { s in
+                            ForEach(s.models, id: \.self) { m in
+                                Button { use(s, m) } label: { MenuLine(title: m, text: s.endpoint) }.buttonStyle(RowPress())
+                            }
+                        }
                     }
                 }
             }
@@ -171,30 +181,35 @@ struct BackupPage: View {
     let index: Int
     @State private var error = ""
 
+    private func save() {
+        let d = Nav.shared.draft
+        let args = [Settings.shared.backupList, "\(index)", d.endpoint, d.key, d.model]
+        guard let r = Core.read(Saved.self, Core.call("saveBackup", args)) else { return }
+        error = r.error ?? ""
+        if error.isEmpty, let list = r.value {
+            Settings.shared.backupList = list
+            Nav.shared.pages.removeLast()
+        }
+    }
+
     var body: some View {
         @Bindable var nav = Nav.shared
         let all = Settings.shared.form.regions.flatMap(\.services)
         let name = all.first { $0.endpoint == nav.draft.endpoint }?.name ?? (nav.draft.endpoint.isEmpty ? "选择服务商" : nav.draft.endpoint)
         PageBody {
             Card {
-                NavigationLink(value: Nav.Page.services(backup: true)) {
-                    MenuLine(title: name, text: nav.draft.endpoint).panel(radius: Theme.radius)
+                Cell(top: Theme.row, bottom: Theme.row) {
+                    NavigationLink(value: Nav.Page.services(backup: true)) { MenuLine(title: name, text: nav.draft.endpoint) }
+                        .buttonStyle(RowPress(filled: true))
                 }
-                .buttonStyle(.plain)
-                Input(label: "API Key", value: $nav.draft.key, secret: true)
-                ModelPicker(label: "模型名称", value: $nav.draft.model, endpoint: nav.draft.endpoint, key: nav.draft.key)
-                Hint(error, Theme.warning)
-                Button("保存") {
-                    let d = nav.draft
-                    let args = [Settings.shared.backupList, "\(index)", d.endpoint, d.key, d.model]
-                    guard let r = Core.read(Saved.self, Core.call("saveBackup", args)) else { return }
-                    error = r.error ?? ""
-                    if error.isEmpty, let list = r.value {
-                        Settings.shared.backupList = list
-                        nav.pages.removeLast()
-                    }
+                Rule()
+                Cell(top: Theme.row, bottom: Theme.row) { Input(label: "API Key", value: $nav.draft.key, secret: true) }
+                Rule()
+                Cell(top: Theme.row) {
+                    ModelPicker(label: "模型名称", value: $nav.draft.model, endpoint: nav.draft.endpoint, key: nav.draft.key)
+                    Hint(error, Theme.warning)
+                    Button("保存") { save() }.buttonStyle(Btn(kind: .primary, full: true))
                 }
-                .buttonStyle(Btn(kind: .primary, full: true))
             }
         }
         .navigationTitle(index < 0 ? "添加备用服务商" : "编辑备用服务商")

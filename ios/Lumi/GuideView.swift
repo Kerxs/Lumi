@@ -28,31 +28,32 @@ struct GuideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            HStack(spacing: 10) {
-                Image("Brand").resizable().frame(width: 34, height: 34).accessibilityHidden(true)
-                Text("Lumi 课光").font(.headline).foregroundStyle(Theme.text)
-            }
-            Bar(percent: Double(at + 1) * 100 / Double(pages.count))
+            BrandRow()
+            Steps(count: pages.count, at: at)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.rawValue).font(.title2.bold()).foregroundStyle(Theme.text)
                 Hint("开始引导 · 第 \(at + 1) / \(pages.count) 步")
             }
+            .paging(at)
             // the settings of the third page open pages of their own (选择服务商)
             GuidePages {
                 switch page {
                 case .statement: statementPage
                 case .account:
-                    Card(title: "超星账号", subtitle: "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选") { AccountFields() }
+                    Card(title: "超星账号", subtitle: "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选", icon: "person") {
+                        AccountFields()
+                    }
                 case .tiku:
-                    GroupCard(id: "tiku")
+                    GroupCard(id: "tiku", titled: false)
                     GroupCard(id: "answer")
-                    Hint(problem, Theme.warning)
+                    if !problem.isEmpty { Hint(problem, Theme.warning).padding(.horizontal, 8) }
                     GroupCard(id: "auto")
-                    Card(title: "匿名统计", subtitle: "默认开启，只有数字，不含账号、课程、题目和日志") { TelemetrySwitch() }
+                    Card(title: "匿名统计", subtitle: "默认开启，只有数字，不含账号、课程、题目和日志", icon: "chart.bar") { TelemetrySwitch() }
                 case .ready: readyPage
                 }
             }
             .id(at)
+            .paging(at)
             HStack(spacing: 8) {
                 if at > 0 { Button("上一步") { at -= 1 }.buttonStyle(Btn()) }
                 Spacer()
@@ -69,30 +70,76 @@ struct GuideView: View {
     }
 
     @ViewBuilder private var statementPage: some View {
-        Hint("欢迎使用 Lumi 课光。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源，就可以开始了。")
-        Card { Text(statement).font(.footnote).foregroundStyle(Theme.text) }
-        Hint("请在下面完整输入一遍上面的声明（空格和换行不计）：")
-        TextField("在这里输入免责声明全文", text: $text, axis: .vertical)
-            .lineLimit(6...12)
-            .font(.subheadline)
-            .autocorrectionDisabled()
-            .padding(10)
-            .panel(radius: Theme.radius)
-            .onChange(of: text) { typed = Core.read(Typed.self, Core.call("disclaimerTyped", [text])) ?? Typed() }
-        Bar(percent: Double(typed.done) * 100 / Double(max(1, typed.total)), color: typed.ok ? Theme.success : Theme.accent)
-        Hint("\(typed.done) / \(typed.total)")
+        Hint("欢迎使用 Lumi 课光。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源，就可以开始了。").padding(.horizontal, 8)
+        Card { Cell { Text(statement).font(.footnote).foregroundStyle(Theme.text) } }
+        VStack(alignment: .leading, spacing: 9) {
+            Hint("请在下面完整输入一遍上面的声明（空格和换行不计）：").padding(.horizontal, 8)
+            TextField("在这里输入免责声明全文", text: $text, axis: .vertical)
+                .lineLimit(6...12)
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .autocorrectionDisabled()
+                .padding(12)
+                .panel(border: Theme.border, radius: Theme.radius)
+                .onChange(of: text) { typed = Core.read(Typed.self, Core.call("disclaimerTyped", [text])) ?? Typed() }
+            Bar(percent: Double(typed.done) * 100 / Double(max(1, typed.total)), color: typed.ok ? Theme.success : Theme.accent)
+            Hint("\(typed.done) / \(typed.total)").padding(.horizontal, 8)
+        }
     }
 
     private var readyPage: some View {
-        Card(title: "开始之前") {
-            Group {
-                Text("自动化不能保证 100% 成功：视频可能因验证码、网络或平台规则中断，章节检测和作业可能答错；随堂练习、阅读、问卷、讨论等内容需要你手动完成。")
-                Text("iPhone 和 iPad 上切到后台可能暂停：请让 Lumi 课光 留在屏幕上并接上电源，运行时屏幕会保持常亮。iOS 26 起会向系统申请在后台继续，但系统随时可能结束它，锁屏后也可能停下。暂停的时间不算观看时长，回到应用后自动继续。")
+        Card(title: "开始之前", icon: "info.circle") {
+            Cell {
+                Group {
+                    Text("自动化不能保证 100% 成功：视频可能因验证码、网络或平台规则中断，章节检测和作业可能答错；随堂练习、阅读、问卷、讨论等内容需要你手动完成。")
+                    Text("iPhone 和 iPad 上切到后台可能暂停：请让 Lumi 课光 留在屏幕上并接上电源，运行时屏幕会保持常亮。iOS 26 起会向系统申请在后台继续，但系统随时可能结束它，锁屏后也可能停下。暂停的时间不算观看时长，回到应用后自动继续。")
+                }
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                Hint("点“开始使用”后会询问是否允许通知：任务结束、出错或需要你处理时提醒。")
             }
-            .font(.subheadline)
-            .foregroundStyle(Theme.text)
-            Hint("点“开始使用”后会询问是否允许通知：任务结束、出错或需要你处理时提醒。")
         }
+    }
+}
+
+/// Where the guide is: a dot for each page, and the line to the next one fills when a page is done.
+private struct Steps: View {
+    let count: Int
+    let at: Int
+
+    private func dot(_ i: Int) -> some View {
+        ZStack {
+            Circle().fill(i <= at ? Theme.accent : Theme.fill)
+            if i < at {
+                Image(systemName: "checkmark").foregroundStyle(Theme.accentText)
+            } else {
+                Text("\(i + 1)").foregroundStyle(i == at ? Theme.accentText : Theme.muted)
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .frame(width: 26, height: 26)
+        .animation(Theme.motion(0.24), value: at)
+        .scaleEffect(i == at ? 1.08 : 1)
+        .animation(Theme.motion(0.24, Theme.back), value: at)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { i in
+                dot(i)
+                if i < count - 1 {
+                    ZStack {
+                        Theme.border
+                        Theme.accent.scaleEffect(x: i < at ? 1 : 0, anchor: .leading)
+                    }
+                    .frame(height: 2)
+                    .clipShape(.capsule)
+                    .padding(.horizontal, 4)
+                    .animation(Theme.motion(0.38), value: at)
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -103,9 +150,10 @@ private struct GuidePages<Content: View>: View {
     var body: some View {
         @Bindable var nav = Nav.shared
         NavigationStack(path: $nav.pages) {
-            ScrollView { VStack(alignment: .leading, spacing: Theme.gap) { content }.leading() }
+            ScrollView { VStack(alignment: .leading, spacing: Theme.between) { content }.leading() }
                 .scrollDismissesKeyboard(.interactively)
                 .background(Theme.bg)
+                .bars()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Nav.Page.self) { SettingsPage(page: $0).navigationBarTitleDisplayMode(.inline) }
         }

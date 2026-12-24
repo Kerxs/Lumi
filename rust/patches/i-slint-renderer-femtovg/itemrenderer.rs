@@ -12,7 +12,7 @@ use i_slint_core::graphics::ResolvedBrush;
 use i_slint_core::graphics::boxshadowcache::BoxShadowCache;
 use i_slint_core::graphics::euclid::{self};
 use i_slint_core::graphics::rendering_metrics_collector::RenderingMetrics;
-use i_slint_core::graphics::{IntRect, Point, Size};
+use i_slint_core::graphics::{IntRect, Point, Rgba8Pixel, SharedPixelBuffer, Size};
 use i_slint_core::item_rendering::{
     BorderRectLayout, CachedRenderingData, ItemCache, ItemRenderer, LayerRenderer,
     RenderBorderRectangle, RenderImage, RenderRectangle, RenderText,
@@ -99,6 +99,22 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     /// track the state manually since femtovg don't have accessor for its state
     state: Vec<State>,
     metrics: RenderingMetrics,
+    // Lumi: a frame parted at a pane of glass, see `glass::set_host`.
+    /// Where the part above the pane goes; `None`: the frame stays whole.
+    pub(super) above: Option<Rc<Texture<R>>>,
+    pub(super) split: Option<Split>,
+    /// How many panes there were.
+    pub(super) panes: usize,
+    /// The next rectangle is the ground of the pane that the system draws.
+    ground: bool,
+}
+
+/// The pane at which the frame was parted, in the window's pixels.
+pub(super) struct Split {
+    pub rect: PhysicalRect,
+    pub radius: f32,
+    pub opacity: f32,
+    target: femtovg::RenderTarget,
 }
 
 fn append_rect_with_radius_to_path(
@@ -289,6 +305,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         }
         // TODO: cache path in item to avoid re-tesselation
         let path = rect_to_path(geometry);
+        if std::mem::take(&mut self.ground) {
+            return self.cut_out(&path);
+        }
         let paint = match self.brush_to_paint(rect.background(), geometry.size) {
             Some(paint) => paint,
             None => return,
@@ -309,6 +328,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         let Some(layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
             return;
         };
+        if std::mem::take(&mut self.ground) {
+            let path = rect_with_radius_to_path(layout.background_rect, layout.background_radius);
+            return self.cut_out(&path);
+        }
 
         let fill_paint = self.brush_to_paint(rect.background(), layout.brush_size);
 
@@ -1273,6 +1296,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                 current_render_target: render_target,
             }],
             metrics: RenderingMetrics { layers_created: Some(0), ..Default::default() },
+            above: None,
+            split: None,
+            panes: 0,
+            ground: false,
         }
     }
 
@@ -1378,8 +1405,136 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             PhysicalRect::from_size(size * self.scale_factor),
             backdrop_blur.logical_border_radius() * self.scale_factor,
         );
+        // Lumi: the blurred pane becomes a lens, or the frame is parted here, see `glass`.
+        if self.part(backdrop_blur, size) {
+            return;
+        }
         // Errors leave the target untouched, so the backdrop just stays sharp.
-        let _ = self.canvas.borrow_mut().blur_path(&path, femtovg::FillRule::NonZero, sigma);
+        let mut canvas = self.canvas.borrow_mut();
+        let _ = canvas.blur_path(&path, femtovg::FillRule::NonZero, sigma);
+        let size = size * self.scale_factor;
+        let radius = backdrop_blur.logical_border_radius() * self.scale_factor;
+        let radius = radius.top_left.max(radius.bottom_right);
+        if let Some(lens) =
+            crate::glass::lens(size.width, size.height, radius, self.scale_factor.get())
+        {
+            let _ = canvas.lens_path(&path, [size.width, size.height], &lens);
+        }
+    }
+
+    /// Lumi: from the last pane on everything goes to `above`. True when this is that pane.
+    fn part(
+        &mut self,
+        backdrop_blur: Pin<&i_slint_core::items::BackdropBlur>,
+        size: LogicalSize,
+    ) -> bool {
+        let scale = self.scale_factor.get();
+        let pane = size * self.scale_factor;
+        let radius = backdrop_blur.logical_border_radius() * self.scale_factor;
+        let radius = radius.top_left.max(radius.bottom_right);
+        if !crate::glass::is_pane(pane.width, pane.height, radius, scale) {
+            return false;
+        }
+        self.panes += 1;
+        let Some(above) = self.above.as_ref().filter(|_| self.panes == crate::glass::expected())
+        else {
+            return false;
+        };
+        let target = self.state[0].current_render_target;
+        let whole = above.size().unwrap_or_default();
+        let mut canvas = self.canvas.borrow_mut();
+        // Not inside a layer, and neither turned nor stretched.
+        let [a, b, c, d, x, y] = canvas.transform().0;
+        if self.current_render_target() != target
+            || !(b.approx_eq(&0.) && c.approx_eq(&0.) && a.approx_eq(&d) && a > 0.)
+        {
+            return false;
+        }
+        canvas.set_render_target(above.as_render_target());
+        canvas.clear_rect(0, 0, whole.width, whole.height, femtovg::Color::rgba(0, 0, 0, 0));
+        drop(canvas);
+        self.split = Some(Split {
+            rect: PhysicalRect::new(PhysicalPoint::new(x, y), pane * a),
+            radius: radius * a,
+            opacity: self.state.last().unwrap().global_alpha,
+            target,
+        });
+        let above = above.as_render_target();
+        for state in &mut self.state {
+            if state.current_render_target == target {
+                state.current_render_target = above;
+            }
+        }
+        self.ground = true;
+        true
+    }
+
+    /// Lumi: the pane has no ground of its own, and no shadow on it.
+    fn cut_out(&self, path: &femtovg::Path) {
+        self.canvas.borrow_mut().save_with(|canvas| {
+            canvas.set_global_alpha(1.);
+            canvas.global_composite_operation(femtovg::CompositeOperation::DestinationOut);
+            canvas.fill_path(path, &femtovg::Paint::color(femtovg::Color::black()));
+        });
+    }
+
+    /// Lumi: puts what was drawn after the pane on the window, all but what stands on the pane.
+    pub(super) fn join(&mut self) -> Option<Split> {
+        let split = self.split.take()?;
+        let above = self.above.as_ref()?;
+        let size = above.size()?;
+        let (width, height) = (size.width as f32, size.height as f32);
+        let mut path = femtovg::Path::new();
+        path.rect(0., 0., width, height);
+        let r = split.rect;
+        path.rounded_rect(r.origin.x, r.origin.y, r.size.width, r.size.height, split.radius);
+        let paint = above.as_paint().with_fill_rule(femtovg::FillRule::EvenOdd);
+        let mut canvas = self.canvas.borrow_mut();
+        canvas.set_render_target(split.target);
+        canvas.reset();
+        canvas.fill_path(&path, &paint);
+        Some(split)
+    }
+
+    /// Lumi: what stands on the pane, as a picture of its size. Draws at once and selects another target.
+    pub(super) fn picture(
+        &self,
+        split: &Split,
+        flush: impl Fn(&mut Canvas<R>),
+    ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+        use rgb::ComponentBytes;
+        let above = self.above.as_ref()?;
+        let whole = above.size()?;
+        let (x, y) = (split.rect.origin.x.round(), split.rect.origin.y.round());
+        let (width, height) = (split.rect.size.width.round(), split.rect.size.height.round());
+        if width < 1. || height < 1. {
+            return None;
+        }
+        let mut canvas = self.canvas.borrow_mut();
+        // `screenshot()` turns the rows round, so not `FLIP_Y`
+        let id = canvas
+            .create_image_empty(
+                width as usize,
+                height as usize,
+                femtovg::PixelFormat::Rgba8,
+                femtovg::ImageFlags::PREMULTIPLIED,
+            )
+            .ok()?;
+        canvas.set_render_target(femtovg::RenderTarget::Image(id));
+        canvas.reset();
+        canvas.clear_rect(0, 0, width as u32, height as u32, femtovg::Color::rgba(0, 0, 0, 0));
+        let mut path = femtovg::Path::new();
+        path.rect(0., 0., width, height);
+        let (w, h) = (whole.width as f32, whole.height as f32);
+        let paint = femtovg::Paint::image(above.id(), -x, -y, w, h, 0., 1.).with_anti_alias(false);
+        canvas.fill_path(&path, &paint);
+        flush(&mut canvas);
+        let shot = canvas.screenshot().ok();
+        canvas.set_render_target(split.target);
+        flush(&mut canvas);
+        canvas.delete_image(id);
+        let shot = shot.filter(|s| (s.width(), s.height()) == (width as usize, height as usize))?;
+        Some(SharedPixelBuffer::clone_from_slice(shot.buf().as_bytes(), width as u32, height as u32))
     }
 
     fn render_and_blend_layer(&mut self, alpha_tint: f32, item_rc: &ItemRc) -> RenderingResult {

@@ -3,7 +3,6 @@ package io.github.kerxs.xxtplus
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -12,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,13 +31,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,24 +64,12 @@ import kotlinx.coroutines.launch
 fun PageHeader(title: String, subtitle: String = "") {
     val c = X.colors
     Column {
-        Text(title, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        if (subtitle.isNotEmpty()) Text(subtitle, color = c.muted, fontSize = 12.sp)
+        Text(title, Modifier.semantics { heading() }, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (subtitle.isNotEmpty()) Text(subtitle, color = c.muted, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }
 
 // 设置 is in SettingsPages.kt (二级菜单).
-
-@Composable
-fun SwitchRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val c = X.colors
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = c.text, fontSize = 14.sp)
-            if (hint.isNotEmpty()) Text(hint, color = c.muted, fontSize = 12.sp)
-        }
-        Switch(checked = checked, onCheckedChange = onChange, colors = switchColors())
-    }
-}
 
 // ------------------------------------------------------------------ 后台保活
 
@@ -114,7 +97,7 @@ fun KeepAliveContent() {
     var autostart by remember { mutableStateOf(KeepAlive.autostartConfirmed(ctx)) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }  // re-read on resume
 
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
         Text("视频要按真实时长上报进度，任务会运行很久。请完成下面三项，任务才能在息屏和切到后台时继续运行；运行时建议连接充电器。",
             color = c.text, fontSize = 14.sp)
         StepCard(
@@ -132,26 +115,18 @@ fun KeepAliveContent() {
             consequence = KeepAlive.CONSEQUENCE_BATTERY, done = ignoring, action = "关闭电池优化", appearDelay = 60,
             onAction = { KeepAlive.requestIgnoreBatteryOptimizations(ctx) },
         )
-        XCard(Modifier.fillMaxWidth(), appearDelay = 120) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("3. 自启动与后台运行", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                StatusPill(if (autostart) "running" else "idle", if (autostart) "已确认" else "未设置")
-            }
-            Text("${vendor.name}：这些开关由手机厂商提供，应用无法替你打开，也无法检测是否已打开。请按下面的步骤手动设置：",
+        XCard(Modifier.fillMaxWidth(), title = "3. 允许后台运行", appearDelay = 120,
+            trailing = { StatusPill(if (autostart) "running" else "idle", if (autostart) "已确认" else "未设置") }) {
+            Text("${vendor.name}：这个开关在手机厂商的设置里，应用不能替你打开，也查不到有没有打开。有的手机叫它“自启动”，作用是允许应用留在后台；Lumi 课光不会在开机时自己打开。步骤：",
                 color = c.text, fontSize = 13.sp)
             vendor.steps.forEach { Text("• $it", color = c.text, fontSize = 13.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                XButton("打开自启动设置", { KeepAlive.openAutostartSettings(ctx) }, Modifier.weight(1f))
+                XButton("打开后台设置", { KeepAlive.openAutostartSettings(ctx) }, Modifier.weight(1f))
                 XButton("应用详情", { KeepAlive.openAppDetails(ctx) }, Modifier.weight(1f))
             }
             Text("如果按钮打开的不是对应页面，请在系统设置里按上面的路径查找（不同系统版本位置略有不同）。",
                 color = c.muted, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).clickable {
-                autostart = !autostart; KeepAlive.setAutostartConfirmed(ctx, autostart)
-            }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = autostart, onCheckedChange = null, colors = checkboxColors())
-                Text("我已按上面的步骤设置好", color = c.text, fontSize = 14.sp)
-            }
+            CheckRow("我已按上面的步骤设置好", autostart) { autostart = it; KeepAlive.setAutostartConfirmed(ctx, it) }
             Consequence(KeepAlive.CONSEQUENCE_AUTOSTART, visible = !autostart)
         }
         // 屏幕读题: only once it is on in the settings
@@ -192,23 +167,23 @@ private fun Consequence(text: String, visible: Boolean = true) {
 @Composable
 private fun StepCard(title: String, body: String, consequence: String, done: Boolean, action: String,
                      appearDelay: Int, onAction: () -> Unit) {
-    val c = X.colors
-    XCard(Modifier.fillMaxWidth(), appearDelay = appearDelay) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            StatusPill(if (done) "running" else "idle", if (done) "已完成" else "未设置")
-        }
-        Text(body, color = c.text, fontSize = 13.sp)
+    val m = X.motion
+    XCard(Modifier.fillMaxWidth(), title = title, appearDelay = appearDelay,
+        trailing = { StatusPill(if (done) "running" else "idle", if (done) "已完成" else "未设置") }) {
+        Text(body, color = X.colors.text, fontSize = 13.sp)
         Consequence(consequence, visible = !done)
-        AnimatedVisibility(!done) { XButton(action, onAction, Modifier.fillMaxWidth(), Kind.Primary) }
+        AnimatedVisibility(!done, enter = fadeIn(tween(m.normal)) + expandVertically(tween(m.normal)),
+            exit = fadeOut(tween(m.fast)) + shrinkVertically(tween(m.normal))) {
+            XButton(action, onAction, Modifier.fillMaxWidth(), Kind.Primary)
+        }
     }
 }
 
 @Composable
 fun KeepAliveScreen() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.pad),
-        verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-        PageHeader("权限设置", "通知、电池优化、自启动：让任务在息屏和后台时继续运行")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBarSpace.current).padding(Dimens.pad),
+        verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
+        PageHeader("权限设置", "通知、电池优化、后台运行：息屏和切到后台时任务才不会停")
         KeepAliveContent()
     }
 }
@@ -232,16 +207,15 @@ private fun StepIndicator(count: Int, step: Int) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         for (i in 0 until count) {
             val reached = i <= step
-            val bg by animateColorAsState(if (reached) c.accent else c.surfaceAlt, m.normalSpec(), label = "dot")
+            val bg = stateColor(if (reached) c.accent else c.fill, reached, m.normalSpec())
             val sc by animateFloatAsState(if (i == step) 1.08f else 1f, tween(m.normal, easing = OutBack), label = "dotS")
-            Box(Modifier.size(26.dp).scale(sc).clip(CircleShape).background(bg)
-                .border(1.dp, if (reached) c.accent else c.border, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(26.dp).scale(sc).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
                 if (i < step) Icon(Icons.Filled.Check, null, tint = c.accentText, modifier = Modifier.size(14.dp))
                 else Text("${i + 1}", color = if (reached) c.accentText else c.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
             if (i < count - 1) {
                 val fill by animateFloatAsState(if (i < step) 1f else 0f, m.slowSpec(), label = "line")
-                Box(Modifier.weight(1f).padding(horizontal = 4.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(c.border)) {
+                Box(Modifier.weight(1f).padding(horizontal = 4.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(c.borderStrong)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(c.accent))
                 }
             }
@@ -299,22 +273,13 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
         }
     }
 
-    if (unfinished.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { unfinished = emptyList() },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("权限设置还没有完成") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("以下设置还没有完成，可能导致：", fontSize = 14.sp)
-                    unfinished.forEach { (_, consequence) -> Consequence(consequence) }
-                    Text("之后可以在“权限”页面继续设置。", color = c.muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = { XButton("去完成设置", { unfinished = emptyList() }, kind = Kind.Primary) },
-            dismissButton = { XButton("仍然开始", { unfinished = emptyList(); onDone() }, kind = Kind.Ghost) },
-        )
+    if (unfinished.isNotEmpty()) XDialog("权限设置还没有完成", { unfinished = emptyList() },
+        confirm = { XButton("去完成设置", { unfinished = emptyList() }, kind = Kind.Primary) },
+        dismiss = { XButton("仍然开始", { unfinished = emptyList(); onDone() }, kind = Kind.Ghost) },
+    ) {
+        Text("以下设置还没有完成，可能导致：")
+        unfinished.forEach { (_, consequence) -> Consequence(consequence) }
+        Text("之后可以在“权限”页面继续设置。", color = c.muted, fontSize = 12.sp)
     }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.pad).padding(top = 10.dp, bottom = Dimens.pad)) {
@@ -330,35 +295,38 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
         }
         Spacer(Modifier.height(Dimens.gap))
         PageSwitch(step, { pages.indexOf(it) }, Modifier.weight(1f).fillMaxWidth()) { s ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
                 when (s) {
-                    0 -> XCard(Modifier.fillMaxWidth(), title = "欢迎使用Lumi 课光 手机版") {
-                        Text("与电脑版使用同一套任务逻辑。接下来几步完成：", color = c.text, fontSize = 14.sp)
+                    0 -> XCard(Modifier.fillMaxWidth(), title = "欢迎使用 Lumi 课光") {
+                        Text("接下来几步完成：", color = c.text, fontSize = 14.sp)
                         listOf("阅读免责声明", "填写超星账号", "选择自动完成的内容（课件、作业）", "选择章节检测和作业的答题来源",
-                            "权限设置（允许通知、关闭电池优化、自启动与后台运行）").forEach {
+                            "权限设置（允许通知、关闭电池优化、后台运行）").forEach {
                             Text("• $it", color = c.text, fontSize = 14.sp)
                         }
                         Text("任务结束和出错时默认用本机通知提醒，可在“设置 → 通知推送”里改成其他推送服务。之后都可以在“设置”和“权限”里修改。",
                             color = c.muted, fontSize = 12.sp)
                     }
                     1 -> {
-                        Text("欢迎使用Lumi 课光 手机版。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源、完成权限设置，就可以开始了。",
+                        Text("欢迎使用 Lumi 课光。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源、完成权限设置，就可以开始了。",
                             color = c.muted, fontSize = 13.sp)
-                        XCard(Modifier.fillMaxWidth(), padding = 14.dp) {
-                            SelectionContainer { Text(DISCLAIMER, color = c.text, fontSize = 13.sp) }
+                        XCard(Modifier.fillMaxWidth()) {
+                            SelectionContainer { Text(DISCLAIMER, color = c.text, fontSize = 13.sp, lineHeight = 20.sp) }
                         }
-                        Text("请在下面完整输入一遍上面的声明（空格和换行不计）：", color = c.muted, fontSize = 12.sp)
-                        val done = normalize(typed).length
-                        OutlinedTextField(value = typed, onValueChange = { typed = it },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), shape = RoundedCornerShape(Dimens.radius),
-                            placeholder = { Text("在这里输入免责声明全文") }, colors = fieldColors())
-                        XProgress(done.toFloat() / target.length, color = if (canNext) c.success else c.accent)
-                        Text("$done / ${target.length}", color = c.muted, fontSize = 12.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("请在下面完整输入一遍上面的声明（空格和换行不计）：", color = c.muted, fontSize = 12.sp)
+                            val done = normalize(typed).length
+                            OutlinedTextField(value = typed, onValueChange = { typed = it },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), shape = RoundedCornerShape(Dimens.radius),
+                                placeholder = { Text("在这里输入免责声明全文") }, colors = fieldColors())
+                            XProgress(done.toFloat() / target.length, color = if (canNext) c.success else c.accent)
+                            Text("$done / ${target.length}", color = c.muted, fontSize = 12.sp)
+                        }
                     }
-                    2 -> XCard(Modifier.fillMaxWidth(), title = "超星账号", subtitle = "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选") {
+                    2 -> RowsCard("超星账号", "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选", sectionIcon("account")) {
                         BasicFields(listOf("common.use_cookies", "common.username", "common.password"))
                         if (SettingsModel.values["common.use_cookies"] == "true") {
-                            Text("请在“设置 → 账号”里导入 cookies.txt。", color = c.warning, fontSize = 12.sp)
+                            RowDivider()
+                            Cell { Text("请在“设置 → 账号”里导入 cookies.txt。", color = c.warning, fontSize = 12.sp) }
                         }
                     }
                     3 -> {
@@ -366,18 +334,20 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                             Text("• 视频（含音频）：按 1 倍速完整观看，平台确认后完成", color = c.text, fontSize = 14.sp)
                             Text("• 章节检测：用下一步设置的题库或 AI 查答案，达到覆盖率时提交", color = c.text, fontSize = 14.sp)
                         }
-                        SettingsModel.group("auto")?.let { SettingsGroupCard(it, appearDelay = 60) }
+                        // the page's header says 自动完成 already
+                        SettingsModel.group("auto")?.let { SettingsGroupCards(it, titled = false, appearDelay = 60) }
                         Text("作业会用答题来源自动作答，打开“作业自动提交”时直接提交；随堂练习只在上课时开放几分钟，需要你自己完成，发现后会提醒。之后可以在“设置 → 自动完成”里修改。",
                             color = c.muted, fontSize = 12.sp)
                     }
                     4 -> {
-                        SettingsModel.group("tiku")?.let { SettingsGroupCard(it) }
-                        SettingsModel.group("answer")?.let { SettingsGroupCard(it, appearDelay = 60) }
+                        // the page's header says 答题来源 already
+                        SettingsModel.group("tiku")?.let { SettingsGroupCards(it, titled = false) }
+                        SettingsModel.group("answer")?.let { SettingsGroupCards(it, appearDelay = 60) }
                         if (problem.isNotEmpty()) Consequence(problem)
                         if (!newOnly) {
                             // What used to be two pages of their own: both have defaults, shown to look over.
-                            SettingsModel.group("auto")?.let { SettingsGroupCard(it, appearDelay = 120) }
-                            XCard(Modifier.fillMaxWidth(), title = "匿名统计", subtitle = "默认开启，只有数字，不含账号、课程、题目和日志") {
+                            SettingsModel.group("auto")?.let { SettingsGroupCards(it, appearDelay = 120) }
+                            RowsCard("匿名统计", "默认开启，只有数字，不含账号、课程、题目和日志", sectionIcon("data")) {
                                 SwitchRow("发送匿名统计", "之后可以在“设置 → 数据与隐私”里随时关闭",
                                     SettingsModel.values["common.telemetry"] != "false") {
                                     SettingsModel.values["common.telemetry"] = if (it) "true" else "false"
@@ -386,11 +356,15 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                         }
                     }
                     Guide.TELEMETRY_PAGE -> {
-                        XCard(Modifier.fillMaxWidth(), title = "匿名统计", subtitle = "默认开启，可以现在就关掉") {
-                            Text("为了知道哪些功能容易出问题、该先修什么，Lumi 课光 会统计匿名的使用数据。之后也能在“设置 → 数据与隐私”里随时更改。",
-                                color = c.muted, fontSize = 13.sp)
-                            Text("只统计数字：各类任务成功 / 失败的次数和耗时、验证码和网络错误的次数、启动时间和内存占用、版本和系统版本；程序出错时再加上错误类型和出错的代码位置。", color = c.text, fontSize = 13.sp)
-                            Text("不收集账号、密码、cookies、课程和题目内容、答案、AI 对话、文件和日志。", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        // the page's header says 匿名统计 already
+                        RowsCard(subtitle = "默认开启，可以现在就关掉") {
+                            Cell {
+                                Text("为了知道哪些功能容易出问题、该先修什么，Lumi 课光 会统计匿名的使用数据。之后也能在“设置 → 数据与隐私”里随时更改。",
+                                    color = c.muted, fontSize = 13.sp)
+                                Text("只统计数字：各类任务成功 / 失败的次数和耗时、验证码和网络错误的次数、启动时间和内存占用、版本和系统版本；程序出错时再加上错误类型和出错的代码位置。", color = c.text, fontSize = 13.sp)
+                                Text("不收集账号、密码、cookies、课程和题目内容、答案、AI 对话、文件和日志。", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            RowDivider()
                             SwitchRow("发送匿名统计", "关闭后立即停止，并删除本机还没发送的数据",
                                 SettingsModel.values["common.telemetry"] != "false") {
                                 SettingsModel.values["common.telemetry"] = if (it) "true" else "false"   // saved by 下一步 / 完成
@@ -400,25 +374,23 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                     Guide.UPGRADE_PAGE -> {
                         // Same content as the desktop UpgradePage: only what is new; the settings are the next page.
                         Text("这次更新让 AI 答题更准，也更好控制费用。下一步可以直接设置。", color = c.muted, fontSize = 13.sp)
-                        UpgradeSection("AI 答题模式")
-                        Text("三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。", color = c.muted, fontSize = 13.sp)
-                        ModeCards(pickable = false)
-                        UpgradeSection("多 AI 审题")
-                        ReviewStep("1", "两个 AI 服务商分别作答")
-                        ReviewStep("2", "答案一致就采用，不一致请第三个裁决")
-                        ReviewStep("3", "仍没有多数：算没查到，不会靠猜提交")
-                        Text("需要在“备用服务商”里再加一个服务商（加两个才能裁决），AI 费用约为 2～3 倍。", color = c.muted, fontSize = 13.sp)
-                        UpgradeSection("其他改进")
-                        Text("· 作业查到答案的题不够“最低题库覆盖率”时只保存、不提交，不再随机作答。\n· 热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。",
-                            color = c.text, fontSize = 13.sp)
+                        RowsCard("AI 答题模式", "三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。") { ModeRows(pickable = false) }
+                        RowsCard("多 AI 审题", appearDelay = 60) {
+                            ReviewSteps("两个 AI 服务商分别作答", "答案一致就采用，不一致请第三个裁决", "仍没有多数：算没查到，不会靠猜提交")
+                            RowDivider()
+                            Cell { Text("需要在“备用服务商”里再加一个服务商（加两个才能裁决），AI 费用约为 2～3 倍。", color = c.muted, fontSize = 13.sp) }
+                        }
+                        XCard(Modifier.fillMaxWidth(), title = "其他改进", appearDelay = 120) {
+                            Text("· 作业查到答案的题不够“最低题库覆盖率”时只保存、不提交，不再随机作答。\n· 热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。",
+                                color = c.text, fontSize = 13.sp, lineHeight = 20.sp)
+                        }
                     }
                     Guide.UPGRADE_SETTINGS_PAGE -> {
                         Text("之后也能在“设置 → 答题来源”里修改。", color = c.muted, fontSize = 13.sp)
                         // the settings only show while AI answers questions (their `show` rule)
                         if (shownFields(Guide.UPGRADE_FIELDS).isNotEmpty()) {
-                            UpgradeSection("AI 答题模式")
-                            ModeCards(pickable = true)
-                            XCard(Modifier.fillMaxWidth()) { FieldsById(Guide.UPGRADE_FIELDS) }
+                            RowsCard("AI 答题模式") { ModeRows(pickable = true) }
+                            RowsCard { FieldsById(Guide.UPGRADE_FIELDS) }
                             val n = aiServiceCount()
                             Text(when {
                                 n >= 3 -> "已配置 $n 个 AI 服务商：可以审题，也能裁决。"
@@ -430,11 +402,9 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                     Guide.UPGRADE_SCREEN_PAGE -> {
                         // Same content as the desktop UpgradeScreenPage (the phone has a 读题 button instead of a hotkey).
                         Text("屏幕读题：随堂练习、课堂活动和考试，也能帮你读题、作答、填写。", color = c.muted, fontSize = 13.sp)
-                        ReviewStep("1", "打开题目页面")
-                        ReviewStep("2", "点屏幕边上的“读题”按钮")
-                        ReviewStep("3", "读题、查答案、填写；查到的题够多才自动交卷")
+                        RowsCard { ReviewSteps("打开题目页面", "点屏幕边上的“读题”按钮", "读题、查答案、填写；查到的题够多才自动交卷") }
                         Text("· 答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。\n· 只在你点按钮时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。",
-                            color = c.text, fontSize = 13.sp)
+                            color = c.text, fontSize = 13.sp, lineHeight = 20.sp)
                         Text("默认关闭，在“设置 → 屏幕读题”里打开，再按提示打开无障碍服务。考试中使用可能违反学校规定，后果由你自行承担。",
                             color = c.muted, fontSize = 13.sp)
                     }
@@ -471,63 +441,39 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
 
 // ---------------------------------------------------------------- the 1.1.0 update pages (desktop onboarding.slint)
 
-@Composable
-private fun UpgradeSection(title: String) {
-    Text(title, color = X.colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-}
-
-private data class Mode(val key: String, val name: String, val line: String, val cost: Int, val costText: String)
+private data class Mode(val key: String, val name: String, val line: String)
 
 private val MODES = listOf(
-    Mode("economy", "经济", "一次问 10 题，只要答案，最省", 1, "费用 ×1"),
-    Mode("balanced", "均衡", "一次问 5 题，每题先写一句依据", 2, "约 ×1.5"),
-    Mode("quality", "质量", "一次问 3 题，写清依据并复核，最准", 3, "约 ×2.2"),
+    Mode("economy", "经济", "一次问 10 题，只要答案，最省 · 费用 ×1"),
+    Mode("balanced", "均衡", "一次问 5 题，每题先写一句依据 · 费用约 ×1.5"),
+    Mode("quality", "质量", "一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2"),
 )
 
 /** The three answer modes (the update guide and 设置 → 答题来源); [pickable]: tapping one sets `tiku.ai_mode`. */
 @Composable
-internal fun ModeCards(pickable: Boolean) {
-    val c = X.colors
+internal fun ModeRows(pickable: Boolean) {
     val current = SettingsModel.values["tiku.ai_mode"]?.trim()?.lowercase()
         .takeIf { it in MODES.map { m -> m.key } } ?: "balanced"
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Options {
         MODES.forEach { m ->
-            val selected = pickable && m.key == current
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surface)
-                .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.border, RoundedCornerShape(Dimens.radius))
-                .then(if (pickable) Modifier.clickable { SettingsModel.values["tiku.ai_mode"] = m.key } else Modifier)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(m.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        if (m.key == "balanced") Text("推荐", color = c.accent, fontSize = 11.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.accentSoft).padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
-                    Text(m.line, color = c.muted, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(3) { i ->
-                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (i < m.cost) c.accent else c.borderStrong))
-                        }
-                        Text(m.costText, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp))
-                    }
-                }
-                if (pickable) Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp))
-                    .border(if (selected) 5.dp else 1.5.dp, if (selected) c.accent else c.borderStrong, RoundedCornerShape(9.dp)))
-            }
+            OptionRow(m.name, pickable && m.key == current, if (pickable) ({ SettingsModel.values["tiku.ai_mode"] = m.key }) else null,
+                hint = m.line, tag = if (m.key == "balanced") "推荐" else "")
         }
     }
 }
 
+/** What happens one after the other, as numbered rows of a card. */
 @Composable
-private fun ReviewStep(n: String, text: String) {
+private fun ReviewSteps(vararg steps: String) {
     val c = X.colors
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surface)
-        .border(1.dp, c.border, RoundedCornerShape(Dimens.radius)).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-            Text(n, color = c.surface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    steps.forEachIndexed { i, text ->
+        if (i > 0) RowDivider(start = 50.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = Dimens.pad, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                Text("${i + 1}", color = c.accentText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(text, color = c.text, fontSize = 14.sp)
         }
-        Text(text, color = c.text, fontSize = 13.sp)
     }
 }

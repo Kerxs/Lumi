@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -22,9 +24,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,33 +36,37 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,8 +75,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -78,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -189,39 +201,66 @@ fun fieldColors(): TextFieldColors {
 @Composable
 fun switchColors() = X.colors.let { c ->
     SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.accentText,
-        uncheckedTrackColor = c.sunken, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.borderStrong)
-}
-
-@Composable
-fun checkboxColors() = X.colors.let { c ->
-    CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.borderStrong, checkmarkColor = c.accentText)
-}
-
-@Composable
-private fun chipColors() = X.colors.let { c ->
-    FilterChipDefaults.filterChipColors(containerColor = c.surface, labelColor = c.text,
-        selectedContainerColor = c.accentSoft, selectedLabelColor = c.accent)
-}
-
-@Composable
-private fun chipBorder(selected: Boolean) = X.colors.let { c ->
-    FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = c.border, selectedBorderColor = c.accent)
+        uncheckedTrackColor = c.fill, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.borderStrong)
 }
 
 // ---------------------------------------------------------------- cards
 
+/** The icons of the settings: their entry in the menu, and the card that carries their name elsewhere. */
+fun sectionIcon(id: String): ImageVector = when (id) {
+    "account" -> Icons.Filled.Person
+    "auto" -> Icons.Filled.AutoMode
+    "tiku" -> Icons.Filled.Quiz
+    "answer" -> Icons.Filled.TaskAlt
+    "notify" -> Icons.Filled.Notifications
+    "ui" -> Icons.Filled.Palette
+    "data" -> Icons.Filled.Security
+    "update" -> Icons.Filled.SystemUpdate
+    "about" -> Icons.Filled.Info
+    else -> Icons.Filled.Tune
+}
+
+private class FieldGroup(val heading: JSONObject?, val fields: MutableList<JSONObject> = mutableListOf())
+
+/**
+ * One group of the form. Every heading in it starts a card and is that card's title, like on the
+ * desktop (fields.rs); what stands before the first one gets the group's own title, or none when the
+ * page's header already says it ([titled] false).
+ */
 @Composable
-fun SettingsGroupCard(group: JSONObject, appearDelay: Int = 0) {
-    XCard(Modifier.fillMaxWidth(), title = group.optString("title"), subtitle = group.optString("subtitle"),
-        appearDelay = appearDelay) {
-        group.optJSONArray("fields").objects().forEach { f -> AnimatedField(f) }
+fun SettingsGroupCards(group: JSONObject, titled: Boolean = true, appearDelay: Int = 0) {
+    val m = X.motion
+    val values = SettingsModel.values
+    val groups = remember(group) {
+        val list = mutableListOf(FieldGroup(null))
+        group.optJSONArray("fields").objects().forEach {
+            if (it.optString("type") == "heading") list += FieldGroup(it) else list.last().fields += it
+        }
+        list.filter { it.fields.isNotEmpty() }
+    }
+    Column {
+        groups.forEachIndexed { i, g ->
+            // Rows under a heading that is not shown (the rarely needed AI ones after 硅基流动) belong to the card above it.
+            val more = groups.drop(i + 1).takeWhile { !visible(it.heading!!, values) }.flatMap { it.fields }
+            AnimatedVisibility(g.heading == null || visible(g.heading, values),
+                enter = fadeIn(tween(m.normal)) + expandVertically(tween(m.normal)),
+                exit = fadeOut(tween(m.fast)) + shrinkVertically(tween(m.normal))) {
+                Column(Modifier.padding(top = if (i == 0) 0.dp else Dimens.gapCards)) {
+                    val rows: @Composable ColumnScope.() -> Unit = { FieldRows(g.fields + more) }
+                    if (g.heading != null) RowsCard(g.heading.optString("label"), appearDelay = appearDelay, content = rows)
+                    else if (titled) RowsCard(group.optString("title"), group.optString("subtitle"),
+                        sectionIcon(group.optString("id")), appearDelay, content = rows)
+                    else RowsCard(appearDelay = appearDelay, content = rows)
+                }
+            }
+        }
     }
 }
 
+/** 账号 and 运行参数: these fields, as rows of a card. [first]: they begin it. */
 @Composable
-fun BasicFields(ids: List<String>? = null) {
-    SettingsModel.basic().filter { ids == null || it.optString("id") in ids }.forEach { AnimatedField(it) }
-}
+fun BasicFields(ids: List<String>, first: Boolean = true) =
+    FieldRows(SettingsModel.basic().filter { it.optString("id") in ids }, first)
 
 /** The fields with these ids (any group, "more" ones included) that their `show` rule lets through now. */
 fun shownFields(ids: List<String>): List<JSONObject> {
@@ -231,25 +270,40 @@ fun shownFields(ids: List<String>): List<JSONObject> {
 
 /** Given fields from any group, "more" ones included (the update guide's settings). */
 @Composable
-fun FieldsById(ids: List<String>) = shownFields(ids).forEach { FieldView(it) }
+fun FieldsById(ids: List<String>) = shownFields(ids).forEachIndexed { i, f ->
+    if (i > 0) RowDivider()
+    FieldView(f)
+}
 
-/** Dependent fields appear / disappear the way the desktop AdvancedOptions does (fade + height). */
+private val DRAWN = setOf("switch", "percent", "number", "choice", "text", "secret", "providers", "aiprovider", "model",
+    "backupproviders", "more", "aitest")   // the others are display-only types the phone does not use
+
+/** Fields as rows of a card, a line above each that shows but the first. Dependent ones appear / disappear (fade + height). */
 @Composable
-private fun AnimatedField(f: JSONObject) {
+private fun FieldRows(fields: List<JSONObject>, first: Boolean = true) {
     val m = X.motion
-    AnimatedVisibility(visible(f, SettingsModel.values) && (!f.optBoolean("more") || SettingsModel.moreOpen),
-        enter = fadeIn(tween(m.normal)) + expandVertically(tween(m.normal)),
-        exit = fadeOut(tween(m.fast)) + shrinkVertically(tween(m.normal))) {
-        FieldView(f)
+    val drawn = fields.filter { it.optString("type") in DRAWN }
+    val shown = drawn.filter { visible(it, SettingsModel.values) && (!it.optBoolean("more") || SettingsModel.moreOpen) }
+    drawn.forEach { f ->
+        key(f.optString("id") + f.optString("type")) {
+            AnimatedVisibility(f in shown,
+                enter = fadeIn(tween(m.normal)) + expandVertically(tween(m.normal)),
+                exit = fadeOut(tween(m.fast)) + shrinkVertically(tween(m.normal))) {
+                Column {
+                    if (!first || f !== shown.firstOrNull()) RowDivider()
+                    FieldView(f)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Hint(text: String) {
-    if (text.isNotEmpty()) Text(text, color = X.colors.muted, fontSize = 12.sp)
+private fun Hint(text: String, modifier: Modifier = Modifier) {
+    if (text.isNotEmpty()) Text(text, modifier, color = X.colors.muted, fontSize = 12.sp, lineHeight = 17.sp)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** One field as a row of a card. */
 @Composable
 fun FieldView(f: JSONObject) {
     val c = X.colors
@@ -259,8 +313,6 @@ fun FieldView(f: JSONObject) {
     val label = f.optString("label")
     val hint = f.optString("hint")
     when (f.optString("type")) {
-        "heading" -> Text(label, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 4.dp))
         "switch" -> {
             // "confirm": read this before it turns on (屏幕读题)
             val confirm = f.optString("confirm")
@@ -268,77 +320,74 @@ fun FieldView(f: JSONObject) {
             SwitchRow(label, hint, value.lowercase() == "true") {
                 if (it && confirm.isNotEmpty()) asking = true else values[id] = if (it) "true" else "false"
             }
-            if (asking) AlertDialog(
-                onDismissRequest = { asking = false },
-                containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-                shape = RoundedCornerShape(Dimens.radiusLarge),
-                title = { Text("打开$label") }, text = { Text(confirm) },
-                confirmButton = { XButton("我知道了，打开", { asking = false; values[id] = "true" }, kind = Kind.Primary) },
-                dismissButton = { XButton("取消", { asking = false }, kind = Kind.Ghost) },
-            )
+            if (asking) XDialog("打开$label", { asking = false },
+                confirm = { XButton("我知道了，打开", { asking = false; values[id] = "true" }, kind = Kind.Primary) },
+                dismiss = { XButton("取消", { asking = false }, kind = Kind.Ghost) },
+            ) { Text(confirm) }
         }
-        "percent" -> Column {
+        "percent" -> Cell(gap = 4.dp) {
             val v = value.toFloatOrNull() ?: 0f
             Row {
-                Text(label, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Text("${(v * 100).roundToInt()}%", color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text("${(v * 100).roundToInt()}%", color = c.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             Slider(value = v, onValueChange = { values[id] = String.format(java.util.Locale.US, "%.2f", (it * 20).roundToInt() / 20f) },
                 valueRange = 0f..1f, steps = 19,
-                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.sunken,
+                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.fill,
                     activeTickColor = c.accentText.copy(alpha = 0.4f), inactiveTickColor = c.borderStrong))
             Hint(hint)
         }
-        "number" -> {
+        "number" -> Cell {
             val decimals = f.optInt("decimals", 0)
             val min = f.optDouble("min"); val max = f.optDouble("max")
             val n = value.toDoubleOrNull()
             val bad = n == null || (!min.isNaN() && n < min) || (!max.isNaN() && n > max)
+            val below = if (bad) "范围 ${fmt(min)} – ${fmt(max)}" else hint
             OutlinedTextField(
                 value = value, onValueChange = { values[id] = it.trim() },
                 label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
                 suffix = { Text(f.optString("suffix")) },
                 keyboardOptions = KeyboardOptions(keyboardType = if (decimals > 0) KeyboardType.Decimal else KeyboardType.Number),
-                supportingText = { Text(if (bad) "范围 ${fmt(min)} – ${fmt(max)}" else hint) },
+                supportingText = if (below.isEmpty()) null else ({ Text(below) }),
                 isError = bad,
             )
         }
-        "choice" -> if (id == "tiku.ai_mode") Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // the same three cards as the update guide
-            Text(label, color = c.text, fontSize = 14.sp)
-            ModeCards(pickable = true)
-        } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, color = c.text, fontSize = 14.sp)
+        "choice" -> {
             val objects = f.optJSONArray("options").objects()
-            val options = objects.map { it.optString("value") to it.optString("label") }
-            val picked = objects.firstOrNull { it.optString("value") == value }?.optString("hint").orEmpty()
-            if (options.size <= 3) {
-                Segmented(options, value, { values[id] = it }, Modifier.fillMaxWidth())
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    options.forEach { (v, l) ->
-                        FilterChip(selected = value == v, onClick = { values[id] = v }, label = { Text(l) },
-                            colors = chipColors(), border = chipBorder(value == v))
+            if (id == "tiku.ai_mode") Column {
+                // the same three rows as the update guide
+                Text(label, Modifier.padding(start = Dimens.pad, end = Dimens.pad, top = 14.dp), color = c.text, fontSize = 15.sp)
+                ModeRows(pickable = true)
+            } else if (objects.size <= 3) Cell {
+                Text(label, color = c.text, fontSize = 15.sp)
+                Segmented(objects.map { it.optString("value") to it.optString("label") }, value, { values[id] = it })
+                Hint(objects.firstOrNull { it.optString("value") == value }?.optString("hint").orEmpty().ifEmpty { hint })
+            } else Column {
+                RowText(label, hint, Modifier.padding(start = Dimens.pad, end = Dimens.pad, top = 14.dp))
+                Options {
+                    objects.forEach { o ->
+                        val v = o.optString("value")
+                        OptionRow(o.optString("label"), v == value, { values[id] = v }, hint = o.optString("hint"))
                     }
                 }
             }
-            Hint(picked.ifEmpty { hint })
         }
-        "text", "secret" -> OutlinedTextField(
-            value = value, onValueChange = { values[id] = it }, label = { Text(label) },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
-            visualTransformation = if (f.optString("type") == "secret") PasswordVisualTransformation() else VisualTransformation.None,
-            supportingText = { if (hint.isNotEmpty()) Text(hint) },
-        )
+        "text", "secret" -> Cell {
+            OutlinedTextField(
+                value = value, onValueChange = { values[id] = it }, label = { Text(label) },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
+                visualTransformation = if (f.optString("type") == "secret") PasswordVisualTransformation() else VisualTransformation.None,
+                supportingText = if (hint.isEmpty()) null else ({ Text(hint) }),
+            )
+        }
         "providers" -> ProvidersField(f)
         "aiprovider" -> AiProviderField(label)
         "model" -> ModelPicker(label, value) { values[id] = it }
         "backupproviders" -> BackupProvidersField()
         "more" -> MoreRow(label, hint)
         "aitest" -> AiTestRow()
-        else -> Unit  // display-only types the phone does not use
     }
 }
 
@@ -347,7 +396,6 @@ private fun fmt(d: Double) = if (d.isNaN()) "" else if (d == d.toLong().toDouble
 /** 答题方式: mode (none / 题库 / AI / both) + the providers of those kinds, 题库 first. */
 @Composable
 private fun ProvidersField(f: JSONObject) {
-    val c = X.colors
     val id = f.optString("id")
     val values = SettingsModel.values
     val options = f.optJSONArray("options").objects()
@@ -371,30 +419,28 @@ private fun ProvidersField(f: JSONObject) {
         store(parts)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(f.optString("label"), color = c.text, fontSize = 14.sp)
+    Column {
         val modes = f.optJSONArray("modes").objects()
-        Segmented(modes.map { it.optString("value") to it.optString("label") }, mode, { applyMode(it) }, Modifier.fillMaxWidth())
-        modes.firstOrNull { it.optString("value") == mode }?.let { Hint(it.optString("hint")) }
         val shownKinds = when (mode) { "tiku" -> setOf("tiku"); "ai" -> setOf("ai"); "both" -> setOf("tiku", "ai"); else -> emptySet() }
         val choices = options.filter { it.optString("kind") in shownKinds && (!it.optBoolean("legacy") || it.optString("value") in picked) }
         val aiOnly = mode == "ai" && choices.size == 1 && choices[0].optString("value") in picked
-        if (!aiOnly) choices.forEach { o ->
-            val v = o.optString("value")
-            val index = picked.indexOf(v)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).clickable {
-                store(if (index >= 0) picked - v else picked + v)
-            }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = index >= 0, onCheckedChange = null, colors = checkboxColors())
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(o.optString("label") + if (index >= 0 && picked.size > 1) "（第 ${index + 1} 个查询）" else "",
-                        color = c.text, fontSize = 14.sp)
-                    Hint(o.optString("hint"))
+        Cell {
+            Text(f.optString("label"), color = X.colors.text, fontSize = 15.sp)
+            Segmented(modes.map { it.optString("value") to it.optString("label") }, mode, { applyMode(it) })
+            Hint(modes.firstOrNull { it.optString("value") == mode }?.optString("hint").orEmpty())
+        }
+        if (!aiOnly && mode != "none") {
+            // the number: which is asked first
+            Options {
+                choices.forEach { o ->
+                    val v = o.optString("value")
+                    val index = picked.indexOf(v)
+                    OptionRow(o.optString("label"), index >= 0, { store(if (index >= 0) picked - v else picked + v) },
+                        hint = o.optString("hint"), multi = true, order = index + 1)
                 }
             }
+            Hint(f.optString("hint"), Modifier.padding(start = Dimens.pad, end = Dimens.pad, bottom = 14.dp))
         }
-        if (!aiOnly && mode != "none") Hint(f.optString("hint"))
     }
 }
 
@@ -426,13 +472,12 @@ private fun AiProviderField(label: String) {
     val currentName = current?.optString("name") ?: custom.firstOrNull { it.second == endpoint }?.first ?: ""
     var picking by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = c.text, fontSize = 14.sp)
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-            .border(1.dp, c.border, RoundedCornerShape(Dimens.radius)).background(c.surface)
-            .clickable { picking = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+    Column {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { picking = true }
+            .padding(start = Dimens.pad, end = 12.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, color = c.muted, fontSize = 12.sp)
                 Text(currentName.ifEmpty { if (endpoint.isEmpty()) "未选择" else "请重新选择" },
                     color = if (currentName.isNotEmpty()) c.text else c.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(endpoint.ifEmpty { "国内、海外常用服务，或你自己的服务" }, color = c.muted, fontSize = 12.sp,
@@ -442,8 +487,11 @@ private fun AiProviderField(label: String) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.faint)
         }
         val console = current?.optString("console").orEmpty()
-        if (console.isNotEmpty()) Text("获取 API Key ↗", color = c.accent, fontSize = 13.sp,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { openLink(ctx, console) }.padding(vertical = 4.dp))
+        if (console.isNotEmpty()) Box(Modifier.padding(start = 6.dp, bottom = 6.dp).clip(Pill)
+            .clickable(role = Role.Button) { openLink(ctx, console) }.heightIn(min = 44.dp).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center) {
+            Text("获取 API Key ↗", color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
     }
 
     if (picking) ProviderPicker(endpoint, builtIn, custom, saved) { picking = false }
@@ -473,45 +521,51 @@ private fun ProviderPicker(
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Service?>(null) }
 
+    // a window of its own: its dialogs lie on it, not on the app's page
+    val page = rememberPage()
     fun back() { if (category.isEmpty()) onClose() else category = "" }
     // onPick: 备用服务商 — the address goes to that dialog, the primary service stays as it is
     fun pick(e: String) { if (onPick != null) onPick(e) else values["tiku.endpoint"] = e; onClose() }
 
-    Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(c.bg).padding(Dimens.pad).verticalScroll(rememberScrollState()),
+    Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BarsInTheLook((LocalView.current.parent as? DialogWindowProvider)?.window, c.dark)
+        Column(Modifier.fillMaxSize().shownAs(page).background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Dimens.pad),
             verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(Dimens.radius)).clickable { back() },
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = c.text)
-                }
-                Spacer(Modifier.size(6.dp))
+            Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTap(Icons.AutoMirrored.Filled.ArrowBack, "返回", { back() }, tint = c.text)
+                Spacer(Modifier.size(4.dp))
                 PageHeader(if (category == "lan") "局域网模型"
                     else regions.firstOrNull { it.first == category }?.second?.substringBefore("（") ?: "选择服务商")
             }
             if (category.isEmpty()) {
-                XCard(Modifier.fillMaxWidth(), padding = 6.dp) {
+                RowsCard {
                     regions.forEachIndexed { i, (id, title) ->
                         val inUse = servicesOf(id).any { it.endpoint == endpoint }
-                        PickerRow(title.substringBefore("（"), when {
+                        if (i > 0) RowDivider()
+                        MenuLine(title.substringBefore("（"), when {
                             inUse -> "正在使用：" + servicesOf(id).first { it.endpoint == endpoint }.name
                             id == "custom" && custom.isEmpty() -> "中转站、公司网关等，自己添加"
                             else -> "${servicesOf(id).size} 个服务"
-                        }, divider = i < regions.size - 1 || onPick == null, chevron = true) { category = id }
+                        }) { category = id }
                     }
                     // a model server on a computer in the same Wi-Fi (the primary service only)
-                    if (onPick == null) PickerRow("局域网模型", if (isLanEndpoint(endpoint)) "正在使用：$endpoint"
-                        else "同一 Wi-Fi 电脑上的 llama.cpp、Ollama、LM Studio", divider = false, chevron = true) { category = "lan" }
+                    if (onPick == null) {
+                        RowDivider()
+                        MenuLine("局域网模型", if (isLanEndpoint(endpoint)) "正在使用：$endpoint"
+                            else "同一 Wi-Fi 电脑上的 llama.cpp、Ollama、LM Studio") { category = "lan" }
+                    }
                 }
                 Text("都需要兼容 OpenAI 接口。海外服务在国内通常需要网络代理。", color = c.muted, fontSize = 12.sp)
             } else if (category == "lan") {
-                LanModelsField("", "在电脑上先启动模型服务（llama.cpp、Ollama、LM Studio 等），填电脑的局域网地址后检测，点一个模型即可使用")
+                LanModelsField("在电脑上先启动模型服务（llama.cpp、Ollama、LM Studio 等），填电脑的局域网地址后检测，点一个模型即可使用")
             } else {
                 val list = servicesOf(category)
-                if (list.isNotEmpty()) XCard(Modifier.fillMaxWidth(), padding = 6.dp) {
-                    list.forEachIndexed { i, s ->
-                        PickerRow(s.name, s.endpoint, divider = i < list.size - 1, selected = s.endpoint == endpoint,
-                            onRemove = if (s.custom) ({ removing = s }) else null) { pick(s.endpoint) }
+                if (list.isNotEmpty()) RowsCard {
+                    Options {
+                        list.forEach { s ->
+                            OptionRow(s.name, s.endpoint == endpoint, { pick(s.endpoint) }, hint = s.endpoint, oneLineHint = true,
+                                trailing = if (s.custom) ({ IconTap(Icons.Filled.Delete, "删除", { removing = s }) }) else null)
+                        }
                     }
                 }
                 if (category == "custom") {
@@ -523,97 +577,63 @@ private fun ProviderPicker(
                 }
             }
         }
+        Shade(adding || removing != null)
     }
 
-    if (adding) {
-        var name by remember { mutableStateOf("") }
-        var url by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("添加自定义服务") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it.take(24) }, label = { Text("名称") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text("接口地址") }, singleLine = true,
-                        placeholder = { Text("https://api.example.com/v1 或 http://192.168.1.10:8080/v1") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
-                    Text(error.ifEmpty { "地址填到 /v1，不要带 /chat/completions" },
-                        color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                XButton("保存并使用", {
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            JSONObject(TaskBridge.addCustomProvider(ctx, saved, name, url))
+    CompositionLocalProvider(LocalPage provides page) {
+        if (adding) {
+            var name by remember { mutableStateOf("") }
+            var url by remember { mutableStateOf("") }
+            var error by remember { mutableStateOf("") }
+            XDialog("添加自定义服务", { adding = false },
+                confirm = {
+                    XButton("保存并使用", {
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                JSONObject(TaskBridge.addCustomProvider(ctx, saved, name, url))
+                            }
+                            if (result.optBoolean("ok")) {
+                                values[CUSTOM_PROVIDERS] = result.optString("value")
+                                adding = false
+                                pick(result.optString("endpoint"))
+                            } else {
+                                error = result.optString("error")
+                            }
                         }
-                        if (result.optBoolean("ok")) {
-                            values[CUSTOM_PROVIDERS] = result.optString("value")
-                            adding = false
-                            pick(result.optString("endpoint"))
-                        } else {
-                            error = result.optString("error")
-                        }
-                    }
-                }, kind = Kind.Primary)
-            },
-            dismissButton = { XButton("取消", { adding = false }, kind = Kind.Ghost) },
-        )
-    }
-
-    removing?.let { s ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-            shape = RoundedCornerShape(Dimens.radiusLarge),
-            title = { Text("删除自定义服务") },
-            text = { Text("删除“${s.name}”（${s.endpoint}）？") },
-            confirmButton = {
-                XButton("删除", {
-                    scope.launch {
-                        values[CUSTOM_PROVIDERS] = withContext(Dispatchers.IO) {
-                            TaskBridge.removeCustomProvider(ctx, saved, s.endpoint)
-                        }
-                        if (onPick == null && endpoint == s.endpoint) values["tiku.endpoint"] = ""
-                        removing = null
-                    }
-                }, kind = Kind.Danger)
-            },
-            dismissButton = { XButton("取消", { removing = null }, kind = Kind.Ghost) },
-        )
-    }
-}
-
-@Composable
-private fun PickerRow(
-    title: String, subtitle: String, divider: Boolean, selected: Boolean = false, chevron: Boolean = false,
-    onRemove: (() -> Unit)? = null, onClick: () -> Unit,
-) {
-    val c = X.colors
-    Column {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-            .background(if (selected) c.accentSoft else Color.Transparent).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = if (selected) c.accent else c.text, fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
-                Text(subtitle, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }, kind = Kind.Primary)
+                },
+                dismiss = { XButton("取消", { adding = false }, kind = Kind.Ghost) },
+            ) {
+                OutlinedTextField(name, { name = it.take(24) }, label = { Text("名称") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
+                OutlinedTextField(url, { url = it.trim() }, label = { Text("接口地址") }, singleLine = true,
+                    placeholder = { Text("https://api.example.com/v1 或 http://192.168.1.10:8080/v1") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
+                Text(error.ifEmpty { "地址填到 /v1，不要带 /chat/completions" },
+                    color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
             }
-            if (onRemove != null) Box(Modifier.size(36.dp).clip(RoundedCornerShape(Dimens.radius)).clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Delete, "删除", tint = c.faint, modifier = Modifier.size(20.dp))
-            }
-            if (selected) Icon(Icons.Filled.Check, "正在使用", tint = c.accent, modifier = Modifier.size(20.dp))
-            if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.faint)
         }
-        if (divider) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(c.border))
+
+        removing?.let { s ->
+            XDialog("删除自定义服务", { removing = null },
+                confirm = {
+                    XButton("删除", {
+                        scope.launch {
+                            values[CUSTOM_PROVIDERS] = withContext(Dispatchers.IO) {
+                                TaskBridge.removeCustomProvider(ctx, saved, s.endpoint)
+                            }
+                            if (onPick == null && endpoint == s.endpoint) values["tiku.endpoint"] = ""
+                            removing = null
+                        }
+                    }, kind = Kind.Danger)
+                },
+                dismiss = { XButton("取消", { removing = null }, kind = Kind.Ghost) },
+            ) { Text("删除“${s.name}”（${s.endpoint}）？") }
+        }
     }
 }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelPicker(label: String, model: String, set: (String) -> Unit) {
@@ -648,7 +668,7 @@ private fun ModelPicker(label: String, model: String, set: (String) -> Unit) {
         if (endpoint.isNotBlank() && key.isNotBlank()) { kotlinx.coroutines.delay(900); fetch() }
     }
     // 模型: one field (type a name, or tap one from the list under it), the list refreshed from its icon
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Cell {
         OutlinedTextField(
             value = model, onValueChange = set, label = { Text(label) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -669,11 +689,7 @@ private fun ModelPicker(label: String, model: String, set: (String) -> Unit) {
             },
         )
         if (models.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            models.forEach { m ->
-                val selected = model == m
-                FilterChip(selected = selected, onClick = { set(m) }, label = { Text(m) },
-                    colors = chipColors(), border = chipBorder(selected))
-            }
+            models.forEach { m -> Chip(m, model == m) { set(m) } }
         }
     }
 }
@@ -732,49 +748,38 @@ private fun BackupProvidersField() {
         storeBackups(rest)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("备用服务商", color = c.text, fontSize = 14.sp)
-                Text("上面的服务商出错（连不上、超时、Key 无效、额度不足）时按顺序换下一个", color = c.muted, fontSize = 12.sp)
-            }
+    Cell(gap = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RowText("备用服务商", "上面的服务商出错（连不上、超时、Key 无效、额度不足）时按顺序换下一个", Modifier.weight(1f))
             XButton("添加", { editing = -1 }, enabled = list.size < MAX_BACKUPS)
         }
         list.forEachIndexed { i, b ->
             val problem = backupProblem(b)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-                .border(1.dp, if (problem.isEmpty()) c.border else c.warning, RoundedCornerShape(Dimens.radius))
-                .background(c.surface).padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("${i + 2}", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(11.dp)).background(c.accentSoft).padding(horizontal = 7.dp, vertical = 2.dp))
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    // narrow screen: the service on the first line, the model (or what is missing) below
-                    Text(names[b.endpoint] ?: b.endpoint, color = c.text,
-                        fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(problem.ifEmpty { b.model }, color = if (problem.isEmpty()) c.muted else c.warning,
-                        fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surfaceAlt)
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Badge("${i + 2}", c.accent, c.accentSoft)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(names[b.endpoint] ?: b.endpoint, color = c.text,
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(problem.ifEmpty { b.model }, color = if (problem.isEmpty()) c.muted else c.warning,
+                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                RowIcon(Icons.Filled.KeyboardArrowUp, "上移", i > 0) { move(i, -1) }
-                RowIcon(Icons.Filled.KeyboardArrowDown, "下移", i < list.lastIndex) { move(i, 1) }
-                RowIcon(Icons.Filled.Star, "设为首选") { promote(i) }
-                RowIcon(Icons.Filled.Edit, "编辑") { editing = i }
-                RowIcon(Icons.Filled.Delete, "删除") { storeBackups(list.filterIndexed { j, _ -> j != i }) }
+                // a line of their own: beside the name there is no room for five that can be hit
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconTap(Icons.Filled.KeyboardArrowUp, "上移", { move(i, -1) }, i > 0)
+                    IconTap(Icons.Filled.KeyboardArrowDown, "下移", { move(i, 1) }, i < list.lastIndex)
+                    IconTap(Icons.Filled.Star, "设为首选", { promote(i) })
+                    IconTap(Icons.Filled.Edit, "编辑", { editing = i })
+                    IconTap(Icons.Filled.Delete, "删除", { storeBackups(list.filterIndexed { j, _ -> j != i }) }, tint = c.danger)
+                }
             }
         }
         if (list.isEmpty()) Text("还没有备用服务商：上面的服务商出错时，AI 答不了的题会随机作答或留空。", color = c.faint, fontSize = 12.sp)
     }
 
     editing?.let { i -> BackupEditor(i, list.getOrNull(i)) { editing = null } }
-}
-
-@Composable
-private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = X.colors
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (enabled) c.muted else c.faint.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
-    }
 }
 
 /** Add (index -1) or change one backup: service, API Key, model (typed or from the service's list). */
@@ -798,55 +803,8 @@ private fun BackupEditor(index: Int, entry: Backup?, onClose: () -> Unit) {
     val name = builtIn.firstOrNull { it.optString("endpoint") == endpoint }?.optString("name")
         ?: custom.firstOrNull { it.second == endpoint }?.first ?: ""
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
-        shape = RoundedCornerShape(Dimens.radiusLarge),
-        title = { Text(if (index < 0) "添加备用服务商" else "编辑备用服务商 ${index + 2}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius))
-                    .border(1.dp, c.border, RoundedCornerShape(Dimens.radius)).background(c.surfaceAlt)
-                    .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(name.ifEmpty { if (endpoint.isEmpty()) "选择服务商" else "请重新选择" },
-                            color = if (name.isEmpty()) c.muted else c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        if (endpoint.isNotEmpty()) Text(endpoint, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.faint)
-                }
-                OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("API Key") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
-                    visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("模型名称") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
-                XButton(if (busy) "正在获取…" else "获取可用模型", {
-                    busy = true; error = ""
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) { JSONObject(TaskBridge.listModels(ctx, endpoint, key, values["tiku.http_proxy"] ?: "")) }
-                        busy = false
-                        if (result.optBoolean("ok")) {
-                            models.clear()
-                            val arr = result.optJSONArray("models") ?: JSONArray()
-                            for (j in 0 until arr.length()) models.add(arr.getString(j))
-                        } else error = result.optString("error")
-                    }
-                }, Modifier.fillMaxWidth(), enabled = !busy && endpoint.isNotEmpty())
-                if (models.isNotEmpty()) {
-                    val q = model.trim().lowercase()
-                    val shown = if (q.isEmpty() || model.trim() in models) models else models.filter { q in it.lowercase() }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shown.take(60).forEach { m ->
-                            FilterChip(selected = model == m, onClick = { model = m }, label = { Text(m) },
-                                colors = chipColors(), border = chipBorder(model == m))
-                        }
-                    }
-                }
-                if (error.isNotEmpty()) Text(error, color = c.warning, fontSize = 12.sp)
-            }
-        },
-        confirmButton = {
+    XDialog(if (index < 0) "添加备用服务商" else "编辑备用服务商 ${index + 2}", onClose,
+        confirm = {
             XButton("保存", {
                 val b = Backup(endpoint.trim().trimEnd('/'), key.trim(), model.trim())
                 error = backupProblem(b)
@@ -858,8 +816,44 @@ private fun BackupEditor(index: Int, entry: Backup?, onClose: () -> Unit) {
                 }
             }, kind = Kind.Primary)
         },
-        dismissButton = { XButton("取消", onClose, kind = Kind.Ghost) },
-    )
+        dismiss = { XButton("取消", onClose, kind = Kind.Ghost) },
+    ) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).background(c.surfaceAlt)
+            .clickable(role = Role.Button) { picking = true }.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(name.ifEmpty { if (endpoint.isEmpty()) "选择服务商" else "请重新选择" },
+                    color = if (name.isEmpty()) c.muted else c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                if (endpoint.isNotEmpty()) Text(endpoint, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.faint)
+        }
+        OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("API Key") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
+            visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("模型名称") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
+        XButton(if (busy) "正在获取…" else "获取可用模型", {
+            busy = true; error = ""
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { JSONObject(TaskBridge.listModels(ctx, endpoint, key, values["tiku.http_proxy"] ?: "")) }
+                busy = false
+                if (result.optBoolean("ok")) {
+                    models.clear()
+                    val arr = result.optJSONArray("models") ?: JSONArray()
+                    for (j in 0 until arr.length()) models.add(arr.getString(j))
+                } else error = result.optString("error")
+            }
+        }, Modifier.fillMaxWidth(), enabled = !busy && endpoint.isNotEmpty())
+        if (models.isNotEmpty()) {
+            val q = model.trim().lowercase()
+            val shown = if (q.isEmpty() || model.trim() in models) models else models.filter { q in it.lowercase() }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                shown.take(60).forEach { m -> Chip(m, model == m) { model = m } }
+            }
+        }
+        if (error.isNotEmpty()) Text(error, color = c.warning, fontSize = 12.sp)
+    }
 
     if (picking) ProviderPicker(endpoint, builtIn, custom, saved, onPick = { e ->
         if (e != endpoint) models.clear()
@@ -874,16 +868,12 @@ private fun BackupEditor(index: Int, entry: Backup?, onClose: () -> Unit) {
 private fun MoreRow(label: String, hint: String) {
     val c = X.colors
     val open = SettingsModel.moreOpen
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(X.motion.normal), label = "more")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.radius)).clickable { SettingsModel.moreOpen = !open }
-        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.KeyboardArrowDown, null, tint = c.muted,
-            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, color = c.text, fontSize = 14.sp)
-            if (!open) Text("$hint，一般不用改", color = c.faint, fontSize = 12.sp)
-        }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(X.motion.normal), label = "more")
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { SettingsModel.moreOpen = !open }
+        .heightIn(min = 56.dp).padding(horizontal = Dimens.pad, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RowText(label, if (open) "" else "$hint，一般不用改", Modifier.weight(1f))
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = c.faint, modifier = Modifier.graphicsLayer { rotationZ = turn })
     }
 }
 
@@ -899,7 +889,7 @@ private fun AiTestRow() {
     val model = values["tiku.model"] ?: ""
     var state by remember(endpoint, key, model) { mutableStateOf("idle") }
     var message by remember(endpoint, key, model) { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Cell {
         XButton(if (state == "running") "正在测试…" else "测试一下", {
             state = "running"
             scope.launch {
@@ -929,7 +919,7 @@ fun isLanEndpoint(url: String): Boolean {
  * custom provider and makes it the 答题模型.
  */
 @Composable
-private fun LanModelsField(label: String, hint: String) {
+private fun LanModelsField(hint: String) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
@@ -939,8 +929,8 @@ private fun LanModelsField(label: String, hint: String) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val found = remember { mutableStateListOf<Pair<String, String>>() }   // endpoint to model
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (label.isNotEmpty()) Text(label, color = c.text, fontSize = 14.sp)
+    RowsCard {
+        Cell(gap = 10.dp) {
         OutlinedTextField(host, { host = it.trim() }, label = { Text("电脑的局域网地址") }, singleLine = true,
             placeholder = { Text("192.168.1.10") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -960,22 +950,27 @@ private fun LanModelsField(label: String, hint: String) {
                 }
             }
         }, Modifier.fillMaxWidth(), kind = Kind.Secondary, enabled = !busy && host.isNotBlank())
-        found.forEach { (endpoint, model) ->
-            val chosen = values["tiku.endpoint"] == endpoint && values["tiku.model"] == model
-            FilterChip(selected = chosen, onClick = {
-                scope.launch {
-                    val saved = values[CUSTOM_PROVIDERS] ?: ""
-                    val r = withContext(Dispatchers.IO) {
-                        runCatching { JSONObject(TaskBridge.addCustomProvider(ctx, saved, "局域网 ${Uri.parse(endpoint).host}", endpoint)) }.getOrNull()
-                    }
-                    if (r?.optBoolean("ok") == true) values[CUSTOM_PROVIDERS] = r.optString("value")
-                    values["tiku.endpoint"] = endpoint
-                    values["tiku.model"] = model
-                }
-            }, label = { Text("$model  ·  ${endpoint.removePrefix("http://").removeSuffix("/v1")}") },
-                colors = chipColors(), border = chipBorder(chosen), modifier = Modifier.fillMaxWidth())
+        Text(error.ifEmpty { hint }, color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Text(error.ifEmpty { hint }, color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
+        if (found.isNotEmpty()) {
+            RowDivider()
+            Options {
+                found.forEach { (endpoint, model) ->
+                    val chosen = values["tiku.endpoint"] == endpoint && values["tiku.model"] == model
+                    OptionRow(model, chosen, {
+                        scope.launch {
+                            val saved = values[CUSTOM_PROVIDERS] ?: ""
+                            val r = withContext(Dispatchers.IO) {
+                                runCatching { JSONObject(TaskBridge.addCustomProvider(ctx, saved, "局域网 ${Uri.parse(endpoint).host}", endpoint)) }.getOrNull()
+                            }
+                            if (r?.optBoolean("ok") == true) values[CUSTOM_PROVIDERS] = r.optString("value")
+                            values["tiku.endpoint"] = endpoint
+                            values["tiku.model"] = model
+                        }
+                    }, hint = endpoint.removePrefix("http://").removeSuffix("/v1"), oneLineHint = true)
+                }
+            }
+        }
     }
 }
 

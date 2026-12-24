@@ -1,9 +1,9 @@
 // Main window: frameless, self-drawn title bar with navigation, resize edges, the
 // three pages (运行 / 屏幕读题 / 设置), dialogs on top and a toast.
 
-import { Theme, Icons } from "theme.slint";
+import { Theme, Shades, Icons, Curves } from "theme.slint";
 import { Glyph, Label, Muted } from "widgets.slint";
-import { Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider, ScreenItem } from "ctl.slint";
+import { Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider, ScreenItem, SwatchItem } from "ctl.slint";
 import { ScreenPage } from "screenread.slint";
 import { DashboardPage } from "dashboard.slint";
 import { SetupWindow } from "setup.slint";
@@ -15,7 +15,7 @@ import { CourseDialog, PromptDialog, ManualDialog, CloseDialog, UpdateDialog, Ho
 
 export { SetupWindow, UninstallWindow }
 export { ScreenPanel } from "screenread.slint";
-export { Theme, Icons, Ctl, ScreenItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
+export { Theme, Shades, Icons, Ctl, ScreenItem, SwatchItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
 
 component NavTab inherits Rectangle {
     in property <string> text;
@@ -101,10 +101,16 @@ export component AppWindow inherits Window {
     in-out property <bool> splash-done: !Ctl.splash-run;
     property <int> splash-replays: Ctl.splash-replays;
     changed splash-replays => { root.splash-done = false; }
-    // page switch: the new page fades in and settles 8 px up
+    // page switch, the same on every platform: the new page slides in 36 px from the side its tab is
+    // on and fades in
     property <float> page-t: 1;
     property <string> page: Ctl.page;
+    property <int> page-at: Ctl.page == "settings" ? 2 : Ctl.page == "screen" ? 1 : 0;
+    property <int> page-was: 0;
+    property <float> page-side: 1;
     changed page => {
+        root.page-side = root.page-at >= root.page-was ? 1 : -1;
+        root.page-was = root.page-at;
         if (Theme.motion) {
             root.page-t = 0;
             page-timer.running = true;
@@ -114,11 +120,12 @@ export component AppWindow inherits Window {
         interval: 16ms;
         running: false;
         triggered => {
-            root.page-t = Math.min(1, root.page-t + 16ms / Theme.normal);
+            root.page-t = Math.min(1, root.page-t + 16ms / Theme.slow);
             if (root.page-t >= 1) { self.running = false; }
         }
     }
-    property <float> page-e: 1 - Math.pow(1 - root.page-t, 3);
+    property <length> page-x: 36px * root.page-side * Math.pow(1 - root.page-t, 3);
+    property <float> page-e: 1 - Math.pow(1 - Math.min(1, root.page-t * 380 / 240), 3);
 
     property <bool> overlay: Ctl.courses-open || Ctl.prompt-open || Ctl.manual-open || Ctl.close-open
         || Ctl.update-open || Ctl.hotfix-open || Ctl.confirm-open || Ctl.feedback-open || Ctl.picker-open || Ctl.backup-open || Ctl.guide-open;
@@ -132,150 +139,153 @@ export component AppWindow inherits Window {
         transform-scale: Ctl.leaving ? 0.96 : Ctl.max-dip ? 0.985 : 1;
         animate opacity, transform-scale {
             duration: !Theme.motion ? 0ms : Ctl.leaving ? 170ms : Ctl.max-dip ? 90ms : 220ms;
-            easing: ease-out;
+            easing: Curves.ease;
         }
-    VerticalLayout {
-        // title bar
-        Rectangle {
-            height: 48px;
-            background: Theme.pane;
-            TouchArea {
-                pointer-event(e) => {
-                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                        Ctl.drag-window();
-                    }
-                }
-                double-clicked => { Ctl.toggle-maximize(); }
+    // the pages. With 液态玻璃 the settings go on under the title bar
+    Rectangle {
+        y: 0;
+        height: parent.height;
+        DashboardPage {
+            x: 16px + (Ctl.page == "run" ? root.page-x : 0px);
+            y: 60px;
+            opacity: Ctl.page == "run" ? root.page-e : 1;
+            width: parent.width - 32px;
+            height: parent.height - 76px;
+            visible: Ctl.page == "run";
+            overlay-open: root.overlay || Ctl.page != "run";
+            settings-requested => {
+                Ctl.page = "settings";
+                Ctl.pick-section("account");
             }
-            HorizontalLayout {
-                padding-left: 14px;
-                spacing: 10px;
-                // hidden while the splash's brand flies here; it lands on exactly these pixels, so the
-                // switch is instant (a cross-fade would dip: the splash copy is gone at once)
-                Rectangle {
+            stop-requested => { Ctl.stop(); }
+        }
+        ScreenPage {
+            x: 16px + (Ctl.page == "screen" ? root.page-x : 0px);
+            y: 60px;
+            opacity: Ctl.page == "screen" ? root.page-e : 1;
+            width: parent.width - 32px;
+            height: parent.height - 76px;
+            visible: Ctl.page == "screen";
+        }
+        SettingsPage {
+            x: 16px + (Ctl.page == "settings" ? root.page-x : 0px);
+            y: 60px - self.under;
+            under: Theme.glass > 0 ? 60px : 0px;
+            opacity: Ctl.page == "settings" ? root.page-e : 1;
+            width: parent.width - 32px;
+            height: parent.height - 76px + self.under;
+            visible: Ctl.page == "settings";
+            guide-requested => { Ctl.restart-guide(); }
+            update-requested => { Ctl.show-update(); }
+        }
+        if Ctl.guide-open: Onboarding { y: 48px; height: parent.height - 48px; }
+    }
+    // title bar
+    Rectangle {
+        y: 0;
+        height: 48px;
+        background: Theme.glass > 0 ? Theme.over : Theme.pane;
+        backdrop-blur: Theme.blur-over;
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    Ctl.drag-window();
+                }
+            }
+            double-clicked => { Ctl.toggle-maximize(); }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            spacing: 10px;
+            // hidden while the splash's brand flies here; it lands on exactly these pixels, so the
+            // switch is instant (a cross-fade would dip: the splash copy is gone at once)
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                y: 12px;
+                opacity: root.splash-done ? 1 : 0;
+                Image {
+                    source: @image-url("assets/icon256.png");
                     width: 24px;
                     height: 24px;
-                    y: 12px;
-                    opacity: root.splash-done ? 1 : 0;
-                    Image {
-                        source: @image-url("assets/icon256.png");
+                }
+                // a hot fix downloading: the ring of light turns into a ring that fills
+                if Ctl.hotfix-badge: Rectangle {
+                    opacity: Ctl.hotfix-morph;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-scale: Ctl.hotfix-scale;
+                    background: #0c0d1c;
+                    border-radius: 5.25px;
+                    Path {
                         width: 24px;
                         height: 24px;
+                        viewbox-width: 128;
+                        viewbox-height: 128;
+                        commands: Ctl.hotfix-shape;
+                        stroke: #4a4a4a;
+                        stroke-width: 10px * 24 / 128;
                     }
-                    // a hot fix downloading: the ring of light turns into a ring that fills
-                    if Ctl.hotfix-badge: Rectangle {
-                        opacity: Ctl.hotfix-morph;
-                        transform-origin: { x: self.width / 2, y: self.height / 2 };
-                        transform-scale: Ctl.hotfix-scale;
-                        background: #0c0d1c;
-                        border-radius: 5.25px;
-                        Path {
-                            width: 24px;
-                            height: 24px;
-                            viewbox-width: 128;
-                            viewbox-height: 128;
-                            commands: Ctl.hotfix-shape;
-                            stroke: #4a4a4a;
-                            stroke-width: 10px * 24 / 128;
-                        }
-                        Path {
-                            width: 24px;
-                            height: 24px;
-                            viewbox-width: 128;
-                            viewbox-height: 128;
-                            commands: Ctl.hotfix-arc;
-                            stroke: #ffffff;
-                            stroke-width: 10px * 24 / 128;
-                        }
+                    Path {
+                        width: 24px;
+                        height: 24px;
+                        viewbox-width: 128;
+                        viewbox-height: 128;
+                        commands: Ctl.hotfix-arc;
+                        stroke: #ffffff;
+                        stroke-width: 10px * 24 / 128;
                     }
-                }
-                Label {
-                    text: "Lumi 课光";
-                    font-size: 14px;
-                    font-weight: 700;
-                    opacity: root.splash-done ? 1 : 0;
-                }
-                Rectangle { width: 12px; }
-                if !Ctl.guide-open: HorizontalLayout {
-                    spacing: 4px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
-                    NavTab {
-                        text: "课程任务";
-                        glyph: Icons.home;
-                        current: Ctl.page == "run";
-                        clicked => { Ctl.page = "run"; }
-                    }
-                    if Ctl.screen-available: NavTab {
-                        text: "屏幕读题";
-                        glyph: Icons.quiz;
-                        current: Ctl.page == "screen";
-                        clicked => { Ctl.page = "screen"; }
-                    }
-                    NavTab {
-                        text: "设置";
-                        glyph: Icons.settings;
-                        current: Ctl.page == "settings";
-                        alert: Ctl.settings-alert;
-                        clicked => { Ctl.page = "settings"; }
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                CaptionButton {
-                    glyph: Icons.minimize;
-                    clicked => { Ctl.minimize(); }
-                }
-                CaptionButton {
-                    glyph: Ctl.maximized ? Icons.restore : Icons.maximize;
-                    clicked => { Ctl.toggle-maximize(); }
-                }
-                CaptionButton {
-                    glyph: Icons.close;
-                    danger: true;
-                    clicked => { Ctl.close-window(); }
                 }
             }
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
+            Label {
+                text: "Lumi 课光";
+                font-size: 14px;
+                font-weight: 700;
+                opacity: root.splash-done ? 1 : 0;
+            }
+            Rectangle { width: 12px; }
+            if !Ctl.guide-open: HorizontalLayout {
+                spacing: 4px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                NavTab {
+                    text: "课程任务";
+                    glyph: Icons.home;
+                    current: Ctl.page == "run";
+                    clicked => { Ctl.page = "run"; }
+                }
+                if Ctl.screen-available: NavTab {
+                    text: "屏幕读题";
+                    glyph: Icons.quiz;
+                    current: Ctl.page == "screen";
+                    clicked => { Ctl.page = "screen"; }
+                }
+                NavTab {
+                    text: "设置";
+                    glyph: Icons.settings;
+                    current: Ctl.page == "settings";
+                    alert: Ctl.settings-alert;
+                    clicked => { Ctl.page = "settings"; }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            CaptionButton {
+                glyph: Icons.minimize;
+                clicked => { Ctl.minimize(); }
+            }
+            CaptionButton {
+                glyph: Ctl.maximized ? Icons.restore : Icons.maximize;
+                clicked => { Ctl.toggle-maximize(); }
+            }
+            CaptionButton {
+                glyph: Icons.close;
+                danger: true;
+                clicked => { Ctl.close-window(); }
             }
         }
         Rectangle {
-            vertical-stretch: 1;
-            DashboardPage {
-                x: 16px;
-                y: 12px + (Ctl.page == "run" ? 8px * (1 - root.page-e) : 0px);
-                opacity: Ctl.page == "run" ? root.page-e : 1;
-                width: parent.width - 32px;
-                height: parent.height - 28px;
-                visible: Ctl.page == "run";
-                overlay-open: root.overlay || Ctl.page != "run";
-                settings-requested => {
-                    Ctl.page = "settings";
-                    Ctl.pick-section("account");
-                }
-                stop-requested => { Ctl.stop(); }
-            }
-            ScreenPage {
-                x: 16px;
-                y: 12px + (Ctl.page == "screen" ? 8px * (1 - root.page-e) : 0px);
-                opacity: Ctl.page == "screen" ? root.page-e : 1;
-                width: parent.width - 32px;
-                height: parent.height - 28px;
-                visible: Ctl.page == "screen";
-            }
-            SettingsPage {
-                x: 16px;
-                y: 12px + (Ctl.page == "settings" ? 8px * (1 - root.page-e) : 0px);
-                opacity: Ctl.page == "settings" ? root.page-e : 1;
-                width: parent.width - 32px;
-                height: parent.height - 28px;
-                visible: Ctl.page == "settings";
-                guide-requested => { Ctl.restart-guide(); }
-                update-requested => { Ctl.show-update(); }
-            }
-            if Ctl.guide-open: Onboarding { }
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.border;
         }
     }
     }

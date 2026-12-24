@@ -1,8 +1,8 @@
 // Self-drawn controls (AppButton, AppSwitch, AppCheckBox, AppTextField, Card …): the same look
 // as ui/qml, independent of the platform style.
 
-import { Theme, Icons } from "theme.slint";
-import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons, Curves } from "theme.slint";
+import { ScrollView } from "scroll.slint";
 
 export component Glyph inherits Text {
     font-family: Theme.icon-font;
@@ -27,30 +27,84 @@ export component Muted inherits Text {
 }
 
 // kind: "" (plain) | "primary" | "danger" | "warning" | "flat"
+// 液态玻璃 on a button, over its ground and under its words: a little more light above than below, the
+// pointer's light where it presses, and the lens that bends both at the edge (rust/patches: a small pane).
+component GlassButton inherits Rectangle {
+    in property <length> radius;
+    in property <color> ground;
+    in property <bool> lit;
+    in property <length> light-x;
+    in property <length> light-y;
+    // a bright ground cannot get brighter, and shade makes it look dirty
+    property <bool> bright: 0.299 * ground.red + 0.587 * ground.green + 0.114 * ground.blue > 128;
+    Rectangle {
+        border-radius: root.radius;
+        background: @linear-gradient(180deg, #ffffff.with-alpha(Theme.dark ? 0.14 : 0.3) 0%, #ffffff00 55%);
+    }
+    Rectangle {
+        border-radius: root.radius;
+        background: @linear-gradient(180deg, #00000000 45%, #000000.with-alpha(root.bright ? 0.08 : 0.2) 100%);
+    }
+    if root.lit || glow.opacity > 0: Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        Rectangle {
+            x: root.light-x - self.width / 2;
+            y: root.light-y - self.height / 2;
+            width: root.height * 4.2;
+            height: self.width;
+            opacity: glow.opacity;
+            background: @radial-gradient(circle, #ffffffbf 0%, #ffffff47 25%, #ffffff00 70%);
+        }
+    }
+    // only counts: how far the light is on
+    glow := Rectangle {
+        width: 0;
+        height: 0;
+        opacity: root.lit ? 1 : 0;
+        animate opacity { duration: root.lit ? Theme.fast : Theme.slow; easing: Curves.ease; }
+    }
+    Rectangle {
+        border-radius: root.radius;
+        backdrop-blur: 0.4px;
+    }
+}
+
 export component AppButton inherits Rectangle {
     in property <string> text;
     in property <string> glyph;
     in property <string> kind;
     in property <bool> enabled: true;
-    in property <length> pad-x: 14px;
+    in property <length> pad-x: 16px;
     callback clicked();
     min-height: 34px;
     min-width: self.preferred-width;
     preferred-width: row.preferred-width + 2 * pad-x;
-    border-radius: Theme.radius;
+    border-radius: 17px;
     property <bool> hot: ta.has-hover && enabled;
     property <color> base: kind == "primary" ? Theme.accent
         : kind == "danger" ? Theme.danger
         : kind == "warning" ? Theme.warning
-        : kind == "flat" ? transparent : Theme.surface;
-    property <color> fg: kind == "primary" || kind == "danger" || kind == "warning" ? (Theme.dark ? #111111 : #ffffff) : Theme.text;
-    background: !enabled ? (kind == "flat" ? transparent : kind == "" ? Theme.surface-alt : base)
-        : ta.pressed ? base.darker(15%)
-        : hot ? (kind == "flat" || kind == "" ? Theme.surface-alt : base.brighter(8%)) : base;
-    border-width: kind == "" ? 1px : 0px;
-    border-color: Theme.border;
+        : kind == "flat" ? transparent : Theme.fill;
+    property <color> fg: kind == "primary" ? Theme.accent-text
+        : kind == "danger" || kind == "warning" ? (Theme.dark ? #111111 : #ffffff) : Theme.text;
+    property <bool> glass: Theme.glass > 0 && kind != "flat";
+    background: !enabled || (glass && ta.pressed) ? base
+        : kind == "primary" ? (ta.pressed ? Theme.accent-pressed : hot ? Theme.accent-hover : base)
+        : ta.pressed ? (kind == "flat" || kind == "" ? Theme.border-strong : base.darker(15%))
+        : hot ? (kind == "flat" ? Theme.surface-alt : kind == "" ? Theme.border : base.brighter(8%)) : base;
     opacity: enabled ? 1 : (kind == "" || kind == "flat" ? 0.55 : 0.4);
     animate background { duration: Theme.fast; }
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: ta.pressed && enabled ? (glass ? 1.03 : 0.97) : 1;
+    animate transform-scale { duration: Theme.fast; easing: Curves.ease; }
+    if root.glass: GlassButton {
+        radius: root.border-radius;
+        ground: root.base;
+        lit: ta.pressed && root.enabled;
+        light-x: ta.pressed-x;
+        light-y: ta.pressed-y;
+    }
     row := HorizontalLayout {
         padding-left: pad-x;
         padding-right: pad-x;
@@ -122,7 +176,7 @@ export component AppSwitch inherits Rectangle {
             border-radius: 8px;
             // on the track's accent (black / white) the knob takes the opposite
             background: checked ? Theme.accent-text : #ffffff;
-            animate x { duration: Theme.normal; easing: ease-out; }
+            animate x { duration: Theme.normal; easing: Curves.ease; }
         }
     }
     label := Label {
@@ -235,45 +289,64 @@ export component Divider inherits Rectangle {
     background: Theme.border;
 }
 
+// The heading of a group: icon and title above the card, not in it.
+export component GroupTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> icon;
+    padding-left: 8px;
+    padding-right: 8px;
+    spacing: 10px;
+    if icon != "": Glyph {
+        text: icon;
+        font-size: 16px;
+        color: Theme.muted;
+        horizontal-stretch: 0;
+    }
+    Label {
+        text: title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.muted;
+        horizontal-stretch: 0;
+    }
+    Muted {
+        text: subtitle;
+        color: Theme.faint;
+        wrap: no-wrap;
+        overflow: elide;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+    }
+}
+
+// A group of rows: its title (if any) above a rounded card.
 export component Card inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <string> icon;
     in property <length> spacing: 10px;
-    background: Theme.surface;
-    border-radius: Theme.radius-large;
-    border-width: 1px;
-    border-color: Theme.border;
-    animate background { duration: Theme.slow; }
+    // rows that light up under the pointer (OptionRow) go closer to the edge
+    in property <length> inset: Theme.pad;
     VerticalLayout {
-        padding: Theme.pad;
-        spacing: root.spacing;
-        if title != "": HorizontalLayout {
-            spacing: 10px;
-            if icon != "": Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: 8px;
-                background: Theme.accent-soft;
-                Glyph {
-                    text: icon;
-                    color: Theme.accent;
-                }
-            }
+        spacing: 9px;
+        if title != "": GroupTitle {
+            title: root.title;
+            subtitle: root.subtitle;
+            icon: root.icon;
+            vertical-stretch: 0;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius-large;
+            animate background { duration: Theme.slow; }
             VerticalLayout {
-                spacing: 2px;
-                alignment: center;
-                Label {
-                    text: title;
-                    font-size: 15px;
-                    font-weight: 600;
-                }
-                if subtitle != "": Muted {
-                    text: subtitle;
-                }
+                padding: root.inset;
+                spacing: root.spacing;
+                @children
             }
         }
-        @children
     }
 }
 
@@ -304,6 +377,112 @@ export component SettingRow inherits HorizontalLayout {
     }
 }
 
+// A setting to turn on or off: a click anywhere in the row does it.
+export component SwitchRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    callback toggled(bool);
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { if (root.enabled) { root.flip(); } }
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+    SettingRow {
+        label: root.label;
+        hint: root.hint;
+        AppSwitch {
+            checked: root.checked;
+            enabled: root.enabled;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.flip(); }
+    }
+}
+
+// One of several things to choose, in a row of its own: a picture (@children), the name, a tick on
+// the chosen one, or its number where the order counts (`mark`).
+export component OptionRow inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <string> tag;
+    in property <string> mark;
+    in property <bool> current;
+    // several can be chosen: an empty circle on those that are not
+    in property <bool> multi;
+    in property <bool> enabled: true;
+    in property <length> pad: 0px;
+    callback picked();
+    min-height: hint == "" ? 44px : 54px;
+    border-radius: Theme.radius;
+    background: ta.has-hover && enabled ? Theme.surface-alt : transparent;
+    animate background { duration: Theme.fast; }
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: current;
+    accessible-action-default => { if (root.enabled) { root.picked(); } }
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            @children
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Label { text: root.text; font-weight: root.current ? 600 : 400; overflow: elide; }
+                if root.tag != "": Rectangle {
+                    height: 18px;
+                    width: tag-text.preferred-width + 12px;
+                    border-radius: 9px;
+                    background: Theme.accent-soft;
+                    tag-text := Label { text: root.tag; font-size: 11px; color: Theme.accent; }
+                }
+            }
+            if hint != "": Muted { text: hint; wrap: no-wrap; overflow: elide; }
+        }
+        Rectangle {
+            width: 20px;
+            horizontal-stretch: 0;
+            opacity: root.current || root.multi ? 1 : 0;
+            animate opacity { duration: Theme.normal; }
+            if !root.multi: Glyph { text: Icons.check; color: Theme.accent; }
+            if root.multi: Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: root.current ? Theme.accent : transparent;
+                border-width: root.current ? 0px : 1.5px;
+                border-color: Theme.border-strong;
+                animate background { duration: Theme.fast; }
+                if root.current && root.mark == "": Glyph { text: Icons.check; font-size: 10px; color: Theme.accent-text; }
+                if root.current && root.mark != "": Label { text: root.mark; font-size: 11px; font-weight: 600; color: Theme.accent-text; horizontal-alignment: center; }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.picked(); }
+    }
+}
+
 // kind: idle | running | done | error | paused | waiting
 export component StatusPill inherits Rectangle {
     in property <string> text;
@@ -331,7 +510,7 @@ export component StatusPill inherits Rectangle {
             // only while the window is on screen (Theme.loop-motion)
             property <float> phase: 0;
             property <bool> pulsing: root.kind == "running" && Theme.loop-motion;
-            opacity: pulsing ? 0.55 + 0.45 * Math.cos(phase * 1rad) : 1;
+            opacity: pulsing ? 0.625 + 0.375 * Math.cos(phase * 1rad) : 1;
             Timer {
                 interval: 80ms;
                 running: parent.pulsing;
@@ -351,6 +530,35 @@ export struct Choice {
     label: string,
 }
 
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    in property <bool> enabled;
+    callback picked();
+    // the current segment tells where it is: one highlight slides there
+    callback is-current(length, length);
+    init => { if (current) { root.is-current(self.x, self.width); } }
+    changed current => { if (current) { root.is-current(self.x, self.width); } }
+    changed x => { if (current) { root.is-current(self.x, self.width); } }
+    changed width => { if (current) { root.is-current(self.x, self.width); } }
+    border-radius: 13px;
+    background: ta.has-hover && !current ? Theme.border : transparent;
+    animate background { duration: Theme.fast; }
+    min-width: t.preferred-width + 24px;
+    t := Label {
+        text: root.text;
+        font-size: 12px;
+        color: current ? Theme.accent-text : Theme.text;
+        horizontal-alignment: center;
+        animate color { duration: Theme.normal; easing: Curves.ease; }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
 export component Segmented inherits Rectangle {
     in property <[Choice]> model;
     in property <string> current;
@@ -359,28 +567,35 @@ export component Segmented inherits Rectangle {
     height: 32px;
     min-width: row.preferred-width + 6px;
     border-radius: 16px;
-    background: Theme.surface-alt;
-    border-width: 1px;
-    border-color: Theme.border;
+    background: Theme.fill;
     opacity: enabled ? 1 : 0.5;
+    property <length> mark-x;
+    property <length> mark-w;
+    property <bool> mark-placed: false;
+    Rectangle {
+        x: root.mark-x;
+        y: 3px;
+        width: root.mark-w;
+        height: parent.height - 6px;
+        border-radius: 13px;
+        background: Theme.accent;
+        visible: root.mark-placed;
+        animate x, width { duration: root.mark-placed ? Theme.normal : 0ms; easing: Curves.ease; }
+        // with 液态玻璃 the highlight is a drop of glass
+        if Theme.glass > 0: GlassButton { radius: 13px; ground: Theme.accent; }
+    }
     row := HorizontalLayout {
         padding: 3px;
         spacing: 2px;
-        for c in model: Rectangle {
-            border-radius: 13px;
-            background: c.value == current ? Theme.accent : ta.has-hover ? Theme.border : transparent;
-            animate background { duration: Theme.fast; }
-            min-width: t.preferred-width + 24px;
-            t := Label {
-                text: c.label;
-                font-size: 12px;
-                color: c.value == current ? Theme.accent-text : Theme.text;
-                horizontal-alignment: center;
-            }
-            ta := TouchArea {
-                enabled: root.enabled;
-                mouse-cursor: pointer;
-                clicked => { root.picked(c.value); }
+        for c in model: Segment {
+            text: c.label;
+            current: c.value == root.current;
+            enabled: root.enabled;
+            picked => { root.picked(c.value); }
+            is-current(x, w) => {
+                root.mark-x = x;
+                root.mark-w = w;
+                root.mark-placed = true;
             }
         }
     }
@@ -397,10 +612,8 @@ export component SpinBox inherits Rectangle {
     callback changed(float);
     height: 34px;
     min-width: 150px;
-    border-radius: Theme.radius;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
+    border-radius: 17px;
+    background: Theme.fill;
     opacity: enabled ? 1 : 0.5;
     function set(v: float) {
         root.value = Math.round(Math.clamp(v, minimum, maximum) * Math.pow(10, decimals)) / Math.pow(10, decimals);
@@ -450,14 +663,13 @@ export component Select inherits Rectangle {
     callback picked(string);
     height: 34px;
     min-width: 160px;
-    border-radius: Theme.radius;
-    background: ta.has-hover && enabled ? Theme.surface-alt : Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
+    border-radius: 17px;
+    background: ta.has-hover && enabled ? Theme.border : Theme.fill;
+    animate background { duration: Theme.fast; }
     opacity: enabled ? 1 : 0.55;
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 8px;
+        padding-left: 16px;
+        padding-right: 14px;
         spacing: 6px;
         Label {
             horizontal-stretch: 1;
@@ -480,7 +692,8 @@ export component Select inherits Rectangle {
         y: root.height + 2px;
         width: root.width;
         Rectangle {
-            background: Theme.surface;
+            background: Theme.over;
+            backdrop-blur: Theme.blur-over;
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -512,11 +725,36 @@ export component StatTile inherits Rectangle {
     in property <string> icon;
     in property <string> value;
     in property <string> placeholder: "—";
+    // a counter rolls to its new number (-1: not a counter)
+    in property <int> count: -1;
+    // the tile lights up for a moment when its value changes (not the clock: that is every second)
+    in property <bool> flashes: true;
+    property <float> rolled: count;
+    animate rolled { duration: Theme.motion ? 600ms : 0ms; easing: Curves.ease; }
+    property <bool> lit: false;
+    property <string> watched: value;
+    changed watched => {
+        if (Theme.motion && root.flashes && value != "") { root.lit = true; }
+    }
+    Timer {
+        interval: 120ms;
+        running: root.lit;
+        triggered => { root.lit = false; }
+    }
     height: 78px;
     background: Theme.surface;
     border-radius: Theme.radius-large;
-    border-width: 1px;
-    border-color: Theme.border;
+    animate background { duration: Theme.slow; }
+    Rectangle {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 12px;
+        border-radius: Theme.radius;
+        background: Theme.accent-soft;
+        opacity: root.lit ? 0.9 : 0;
+        animate opacity { duration: root.lit ? 120ms : 520ms; easing: Curves.ease; }
+    }
     VerticalLayout {
         padding: 12px;
         spacing: 6px;
@@ -535,7 +773,7 @@ export component StatTile inherits Rectangle {
             }
         }
         Label {
-            text: value == "" ? placeholder : value;
+            text: value == "" ? placeholder : count >= 0 ? Math.round(root.rolled) : value;
             color: value == "" ? Theme.faint : Theme.text;
             font-size: 16px;
             font-weight: 600;
@@ -559,8 +797,8 @@ export component DialogFrame inherits Rectangle {
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    background: shown ? #00000060 : #00000000;
-    animate background { duration: Theme.normal; easing: ease-out; }
+    background: shown ? Theme.dim : #00000000;
+    animate background { duration: Theme.normal; easing: Curves.ease; }
     TouchArea {
         clicked => {
             if (root.closable) { root.close(); }
@@ -570,22 +808,23 @@ export component DialogFrame inherits Rectangle {
         opacity: root.shown ? 1 : 0;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.shown ? 1 : 0.96;
-        animate opacity { duration: Theme.normal; easing: ease-out; }
-        animate transform-scale { duration: Theme.normal; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate opacity { duration: Theme.normal; easing: Curves.ease; }
+        animate transform-scale { duration: Theme.normal; easing: Curves.glide; }
         width: min(dialog-width, root.width - 40px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         height: min(lay.preferred-height, root.height - 40px);
-        background: Theme.surface;
-        border-radius: Theme.radius-large;
+        background: Theme.over;
+        backdrop-blur: Theme.blur-over;
+        border-radius: 22px;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: Theme.glass > 0 ? transparent : Theme.border;
         drop-shadow-blur: 30px;
         drop-shadow-color: #00000040;
         TouchArea { }
         lay := VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
+            padding: 22px;
+            spacing: 14px;
             HorizontalLayout {
                 spacing: 8px;
                 VerticalLayout {
@@ -611,89 +850,21 @@ export component DialogFrame inherits Rectangle {
     }
 }
 
-// AI 答题模式 as three cards (the update guide and 设置 → 答题来源).
-// One of the three answer modes. On the settings page it can be picked (`pickable`).
-export component ModeTile inherits Rectangle {
-    in property <string> name;
-    in property <string> line1;
-    in property <string> line2;
-    in property <int> cost;          // 1..3 filled dots
-    in property <string> cost-text;
-    in property <bool> recommended;
-    in property <bool> pickable;
-    in property <bool> selected;
-    callback picked();
-    horizontal-stretch: 1;
-    border-radius: Theme.radius;
-    border-width: selected ? 2px : 1px;
-    border-color: selected ? Theme.accent : Theme.border;
-    background: touch.has-hover && pickable ? Theme.surface-alt : Theme.surface;
-    animate border-color, background { duration: Theme.fast; }
-    touch := TouchArea {
-        enabled: root.pickable;
-        mouse-cursor: root.pickable ? pointer : default;
-        clicked => { root.picked(); }
-    }
-    VerticalLayout {
-        padding: 14px;
-        spacing: 6px;
-        HorizontalLayout {
-            spacing: 6px;
-            Label {
-                text: root.name;
-                font-size: 15px;
-                font-weight: 700;
-                horizontal-stretch: 1;
-            }
-            if root.recommended: Rectangle {
-                height: 20px;
-                width: rec.preferred-width + 12px;
-                border-radius: 10px;
-                background: Theme.accent-soft;
-                rec := Label { text: "推荐"; font-size: 11px; color: Theme.accent; }
-            }
-            if root.pickable: Rectangle {
-                width: 18px;
-                height: 18px;
-                y: 1px;
-                border-radius: 9px;
-                border-width: root.selected ? 5px : 1.5px;
-                border-color: root.selected ? Theme.accent : Theme.border-strong;
-                animate border-width { duration: Theme.fast; }
-            }
-        }
-        Muted { text: root.line1; }
-        Muted { text: root.line2; }
-        HorizontalLayout {
-            spacing: 4px;
-            padding-top: 4px;
-            for i in 3: Rectangle {
-                width: 8px;
-                height: 8px;
-                y: 4px;
-                border-radius: 4px;
-                background: i < root.cost ? Theme.accent : Theme.border-strong;
-            }
-            Muted { text: root.cost-text; font-size: 12px; }
-        }
-    }
-}
-
-export component ThreeModes inherits HorizontalLayout {
+// AI 答题模式, one row each (the update guide and 设置 → 答题来源).
+export component ThreeModes inherits VerticalLayout {
     in property <bool> pickable;
     in property <string> current;
     callback picked(string);
-    spacing: 10px;
-    ModeTile {
-        name: "经济"; line1: "一次问 10 题"; line2: "只要答案，最省"; cost: 1; cost-text: "费用 ×1";
-        pickable: root.pickable; selected: root.current == "economy"; picked => { root.picked("economy"); }
+    OptionRow {
+        text: "经济"; hint: "一次问 10 题，只要答案，最省 · 费用 ×1";
+        enabled: root.pickable; current: root.current == "economy"; picked => { root.picked("economy"); }
     }
-    ModeTile {
-        name: "均衡"; line1: "一次问 5 题"; line2: "每题先写一句依据"; cost: 2; cost-text: "约 ×1.5"; recommended: true;
-        pickable: root.pickable; selected: root.current == "balanced"; picked => { root.picked("balanced"); }
+    OptionRow {
+        text: "均衡"; tag: "推荐"; hint: "一次问 5 题，每题先写一句依据 · 费用约 ×1.5";
+        enabled: root.pickable; current: root.current == "balanced"; picked => { root.picked("balanced"); }
     }
-    ModeTile {
-        name: "质量"; line1: "一次问 3 题"; line2: "写清依据并复核，最准"; cost: 3; cost-text: "约 ×2.2";
-        pickable: root.pickable; selected: root.current == "quality"; picked => { root.picked("quality"); }
+    OptionRow {
+        text: "质量"; hint: "一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2";
+        enabled: root.pickable; current: root.current == "quality"; picked => { root.picked("quality"); }
     }
 }

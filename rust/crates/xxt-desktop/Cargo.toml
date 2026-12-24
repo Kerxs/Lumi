@@ -30,6 +30,8 @@ png.workspace = true
 base64.workspace = true
 ureq.workspace = true
 regex.workspace = true
+# 液态玻璃: how the panes bend what is under them (rust/patches); same version as slint
+i-slint-renderer-femtovg = { version = "=1.19.1", default-features = false }
 # promo/record.py finds buttons by their text (feature promo only); same version as slint
 i-slint-backend-testing = { version = "=1.19.1", default-features = false, optional = true }
 
@@ -51,13 +53,14 @@ x11rb = { version = "0.13", features = ["xtest"] }
 serde.workspace = true
 libloading = "0.8"
 
-# macOS: the menu bar icon, hiding and showing the app, rounded window corners
+# macOS: the menu bar icon, hiding and showing the app, rounded window corners, the system's glass
 [target.'cfg(target_os = "macos")'.dependencies]
 # not a version that shares its menu library (muda) with Slint: a program can set that library's
 # click handler once only, and Slint does
 tray-icon = { version = "0.28", default-features = false }
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView", "NSWindow", "NSColor", "objc2-quartz-core"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView", "NSWindow", "NSColor", "objc2-quartz-core", "objc2-core-foundation", "NSAppearance", "NSBitmapImageRep", "NSGlassEffectView", "NSGraphics", "NSImage", "NSImageRep"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }
 
 [build-dependencies]

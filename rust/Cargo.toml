@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/xxt-core", "crates/xxt-onnx", "crates/xxt-worker", "crates/xxt-desktop", "crates/xxt-preview", "crates/xxt-winsetup", "crates/xxt-setup", "crates/xxt-uninstall", "crates/xxt-android", "crates/xxt-ffi", "crates/xxt-release"]
-exclude = ["patches/parley_engine", "patches/i-slint-backend-winit", "patches/i-slint-renderer-femtovg"]
+exclude = ["patches/parley_engine", "patches/i-slint-backend-winit", "patches/i-slint-renderer-femtovg", "patches/femtovg"]
 
 [workspace.package]
 version = "1.2.0-Beta4"
@@ -76,3 +76,5 @@ parley_engine = { path = "patches/parley_engine" }
 # change from crates.io 1.19.1 is that feature in their Cargo.toml.
 i-slint-backend-winit = { path = "patches/i-slint-backend-winit" }
 i-slint-renderer-femtovg = { path = "patches/i-slint-renderer-femtovg" }
+# the drawing library with a lens (bent rim, spread colors) for 液态玻璃
+femtovg = { path = "patches/femtovg" }

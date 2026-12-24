@@ -213,3 +213,27 @@ export interface DataStats {
 export interface Link {
   url: string;
 }
+
+/** The accent colours of one look (xxt-core's palette.rs). */
+export interface Shades {
+  accent: string;
+  pressed: string;
+  text: string;
+  soft: string;
+}
+
+export interface Preset {
+  name: string;
+  color: string;
+}
+
+/** What `palette` makes of a colour; "" is 黑白. */
+export interface Palette {
+  valid: boolean;
+  color: string;
+  name: string;
+  hue: number;
+  light: Shades;
+  dark: Shades;
+  presets?: Preset[];
+}

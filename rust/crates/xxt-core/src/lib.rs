@@ -19,6 +19,7 @@ pub mod error;
 pub mod event;
 pub mod feedback;
 pub mod font;
+pub mod glasspane;
 pub mod homework;
 pub mod hotpatch;
 pub mod http;
@@ -29,6 +30,7 @@ pub mod matching;
 pub mod net;
 pub mod notification;
 pub mod ocr;
+pub mod palette;
 pub mod paths;
 pub mod pause;
 #[cfg(feature = "promo")]

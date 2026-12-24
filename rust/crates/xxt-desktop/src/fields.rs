@@ -147,10 +147,42 @@ pub fn rows(groups: &[&str], values: &Values, more_open: bool) -> Vec<SettingFie
                 suffix: s(f, "suffix").into(),
                 on: value.trim().eq_ignore_ascii_case("true"),
                 number,
+                ..Default::default()
             });
         }
     }
     out
+}
+
+/// The rows of one section of 设置, under its title.
+pub fn section(id: &str, values: &Values, more_open: bool) -> Vec<SettingField> {
+    let mut out = rows(&[id], values, more_open);
+    if out.first().is_some_and(|f| f.kind != "heading") {
+        let title = schema::groups().iter().find(|g| s(g, "id") == id);
+        out.insert(
+            0,
+            SettingField {
+                kind: "heading".into(),
+                label: title.map(|g| s(g, "title")).unwrap_or_default().into(),
+                icon: title.map(|g| s(g, "icon")).unwrap_or_default().into(),
+                ..Default::default()
+            },
+        );
+    }
+    out
+}
+
+/// The rows between two headings are one card: marks the first and the last of each.
+fn group(mut rows: Vec<SettingField>) -> Vec<SettingField> {
+    let heading: Vec<bool> = rows.iter().map(|r| r.kind == "heading").collect();
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.first = i == 0 || heading[i - 1];
+        r.last = heading.get(i + 1).copied().unwrap_or(true);
+        if heading[i] {
+            r.first = i == 0;
+        }
+    }
+    rows
 }
 
 /// The 答题方式 list: every answer source of the current mode, numbered in query order.
@@ -226,6 +258,9 @@ fn same(a: &SettingField, b: &SettingField) -> bool {
         && a.suffix == b.suffix
         && a.on == b.on
         && a.number == b.number
+        && a.icon == b.icon
+        && a.first == b.first
+        && a.last == b.last
         && opts(&a.options) == opts(&b.options)
 }
 
@@ -271,6 +306,7 @@ pub fn sync_plan(old: &[SettingField], new: &[SettingField], editing: &str) -> V
 /// Brings `model` to `new` with the fewest row changes (see `sync_plan`).
 pub fn sync(model: &VecModel<SettingField>, new: Vec<SettingField>, editing: &str) {
     use slint::Model;
+    let new = group(new);
     let old: Vec<SettingField> = model.iter().collect();
     for op in sync_plan(&old, &new, editing) {
         match op {
@@ -305,6 +341,25 @@ mod tests {
             value: value.into(),
             ..Default::default()
         }
+    }
+
+    /// Every heading starts a new card, and each card has one first and one last row.
+    #[test]
+    fn rows_between_headings_make_a_card() {
+        let rows = group(section("tiku", &Values::new(), true));
+        assert_eq!(rows[0].kind, "heading");
+        assert!(!rows[0].label.is_empty() && !rows[0].icon.is_empty());
+        let mut open = false;
+        for r in &rows {
+            if r.kind == "heading" {
+                assert!(!open, "{} starts inside a card", r.label);
+                continue;
+            }
+            assert_eq!(r.first, !open, "{}", r.id);
+            open = !r.last;
+        }
+        assert!(!open);
+        assert!(group(vec![]).is_empty());
     }
 
     fn ai(key: &str, models: bool) -> Vec<SettingField> {
@@ -362,7 +417,8 @@ mod tests {
             sync(&model, new.clone(), editing);
             let got: Vec<SettingField> = model.iter().collect();
             assert_eq!(got.len(), new.len());
-            for (g, n) in got.iter().zip(&new) {
+            // sync marks where the cards begin and end
+            for (g, n) in got.iter().zip(&group(new)) {
                 assert!(same(g, n), "{g:?} != {n:?}");
             }
         }

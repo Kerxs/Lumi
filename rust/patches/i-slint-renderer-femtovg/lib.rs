@@ -34,6 +34,7 @@ type PhysicalBorderRadius = BorderRadius<f32, PhysicalPx>;
 use self::itemrenderer::CanvasRc;
 
 mod font_cache;
+pub mod glass;
 mod images;
 mod itemrenderer;
 #[cfg(feature = "opengl")]
@@ -131,6 +132,8 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     text_layout_cache: sharedparley::TextLayoutCache,
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
     rendering_first_time: Cell<bool>,
+    /// Lumi: what is drawn over the pane that the system draws, see `glass::set_host`.
+    above: RefCell<Option<Rc<images::Texture<B::Renderer>>>>,
     // Last field, so that it's dropped last and for example the OpenGL context exists and is current when destroying the FemtoVG canvas
     graphics_backend: B,
 }
@@ -149,6 +152,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
             rendering_first_time: Cell::new(true),
+            above: Default::default(),
             graphics_backend,
         }
     }
@@ -198,131 +202,165 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
         let window_inner = WindowInner::from_pub(window);
         let scale = window_inner.scale_factor().ceil();
 
-        window_inner
-            .draw_contents(|components, post_render| -> Result<(), PlatformError> {
-                // self.canvas is checked for being Some(...) at the beginning of this function
-                let canvas = self.canvas.borrow().as_ref().unwrap().clone();
+        // Lumi: a frame with another number of panes than the one before was parted at the wrong one. It is
+        // drawn again before anyone sees it.
+        for last in [false, true] {
+            let right = window_inner
+                .draw_contents(|components, post_render| -> Result<bool, PlatformError> {
+                    // self.canvas is checked for being Some(...) at the beginning of this function
+                    let canvas = self.canvas.borrow().as_ref().unwrap().clone();
 
-                let window_background_brush =
-                    window_inner.window_item().map(|w| w.as_pin_ref().background());
+                    let window_background_brush =
+                        window_inner.window_item().map(|w| w.as_pin_ref().background());
 
-                {
-                    let mut femtovg_canvas = canvas.borrow_mut();
-                    // We pass an integer that is greater than or equal to the scale factor as
-                    // dpi / device pixel ratio as the anti-alias of femtovg needs that to draw text clearly.
-                    // We need to care about that `ceil()` when calculating metrics.
-                    femtovg_canvas.set_size(surface_size.width, surface_size.height, scale);
-                    select_render_target(&mut femtovg_canvas, render_target);
+                    {
+                        let mut femtovg_canvas = canvas.borrow_mut();
+                        // We pass an integer that is greater than or equal to the scale factor as
+                        // dpi / device pixel ratio as the anti-alias of femtovg needs that to draw text clearly.
+                        // We need to care about that `ceil()` when calculating metrics.
+                        femtovg_canvas.set_size(surface_size.width, surface_size.height, scale);
+                        select_render_target(&mut femtovg_canvas, render_target);
 
-                    // A gradient that isn't opaque blends over what the target holds, which may
-                    // be undefined.
-                    let clear_color =
-                        if let Some(Brush::SolidColor(clear_color)) = &window_background_brush {
-                            Some(self::itemrenderer::to_femtovg_color(clear_color))
-                        } else if window_background_brush.as_ref().is_some_and(|b| !b.is_opaque()) {
-                            Some(femtovg::Color::rgba(0, 0, 0, 0))
-                        } else {
-                            None
-                        };
-                    if let Some(clear_color) = clear_color {
-                        femtovg_canvas.clear_rect(
-                            0,
-                            0,
-                            surface_size.width,
-                            surface_size.height,
-                            clear_color,
-                        );
+                        // A gradient that isn't opaque blends over what the target holds, which may
+                        // be undefined.
+                        let clear_color =
+                            if let Some(Brush::SolidColor(clear_color)) = &window_background_brush {
+                                Some(self::itemrenderer::to_femtovg_color(clear_color))
+                            } else if window_background_brush.as_ref().is_some_and(|b| !b.is_opaque()) {
+                                Some(femtovg::Color::rgba(0, 0, 0, 0))
+                            } else {
+                                None
+                            };
+                        if let Some(clear_color) = clear_color {
+                            femtovg_canvas.clear_rect(
+                                0,
+                                0,
+                                surface_size.width,
+                                surface_size.height,
+                                clear_color,
+                            );
+                        }
                     }
-                }
 
-                {
-                    let mut femtovg_canvas = canvas.borrow_mut();
-                    femtovg_canvas.reset();
-                    femtovg_canvas.rotate(rotation_angle_degrees.to_radians());
-                    femtovg_canvas.translate(translation.0, translation.1);
-                }
+                    {
+                        let mut femtovg_canvas = canvas.borrow_mut();
+                        femtovg_canvas.reset();
+                        femtovg_canvas.rotate(rotation_angle_degrees.to_radians());
+                        femtovg_canvas.translate(translation.0, translation.1);
+                    }
 
-                if let Some(notifier_fn) = self.rendering_notifier.borrow_mut().as_mut() {
-                    let mut femtovg_canvas = canvas.borrow_mut();
-                    // For the BeforeRendering rendering notifier callback it's important that this happens *after* clearing
-                    // the back buffer, in order to allow the callback to provide its own rendering of the background.
-                    // femtovg's clear_rect() will merely schedule a clear call, so flush right away to make it immediate.
+                    if let Some(notifier_fn) = self.rendering_notifier.borrow_mut().as_mut() {
+                        let mut femtovg_canvas = canvas.borrow_mut();
+                        // For the BeforeRendering rendering notifier callback it's important that this happens *after* clearing
+                        // the back buffer, in order to allow the callback to provide its own rendering of the background.
+                        // femtovg's clear_rect() will merely schedule a clear call, so flush right away to make it immediate.
 
-                    let commands = femtovg_canvas.flush_to_output(surface.render_output());
+                        let commands = femtovg_canvas.flush_to_output(surface.render_output());
+                        self.graphics_backend.submit_commands(commands);
+
+                        femtovg_canvas.set_size(surface_size.width, surface_size.height, scale);
+                        select_render_target(&mut femtovg_canvas, render_target);
+                        drop(femtovg_canvas);
+
+                        self.with_graphics_api(|api| {
+                            notifier_fn.notify(RenderingState::BeforeRendering, &api)
+                        })?;
+                    }
+
+                    self.graphics_cache.clear_cache_if_scale_factor_changed(window);
+                    self.layer_cache.clear_cache_if_scale_factor_changed(window);
+                    self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
+
+                    let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
+                        &canvas,
+                        &self.graphics_cache,
+                        &self.layer_cache,
+                        &self.texture_cache,
+                        &self.box_shadow_cache,
+                        &self.text_layout_cache,
+                        window,
+                        window_size.width,
+                        window_size.height,
+                        render_target,
+                    );
+                    // Lumi: see `glass::set_host`. A snapshot has nothing that could be laid between.
+                    let parted = glass::hosted() && render_target == femtovg::RenderTarget::Screen;
+                    item_renderer.above = parted.then(|| self.above(&canvas, surface_size)).flatten();
+
+                    if let Some(window_item_rc) = window_inner.window_item_rc() {
+                        let window_item =
+                            window_item_rc.downcast::<i_slint_core::items::WindowItem>().unwrap();
+                        if let Brush::SolidColor(..) = window_item.as_pin_ref().background() {
+                            // clear_rect is called earlier
+                        } else {
+                            // Draws the window background as gradient
+                            item_renderer.draw_rectangle(
+                                window_item.as_pin_ref(),
+                                &window_item_rc,
+                                i_slint_core::lengths::logical_size_from_api(
+                                    window.size().to_logical(window_inner.scale_factor()),
+                                ),
+                                &window_item.as_pin_ref().cached_rendering_data,
+                            );
+                        }
+                    }
+
+                    for (component, origin) in components {
+                        if let Some(component) = ItemTreeWeak::upgrade(component) {
+                            i_slint_core::item_rendering::render_component_items(
+                                &component,
+                                &mut item_renderer,
+                                *origin,
+                                &self.window_adapter()?,
+                            );
+                        }
+                    }
+
+                    post_render(&mut item_renderer);
+
+                    if let Some(collector) = &self.rendering_metrics_collector.borrow().as_ref() {
+                        let metrics = item_renderer.metrics();
+                        collector.measure_frame_rendered(&mut item_renderer, metrics);
+                    }
+
+                    let right = glass::counted(item_renderer.panes) || !parted;
+                    let split = item_renderer.join();
+
+                    let commands = canvas.borrow_mut().flush_to_output(surface.render_output());
                     self.graphics_backend.submit_commands(commands);
 
-                    femtovg_canvas.set_size(surface_size.width, surface_size.height, scale);
-                    select_render_target(&mut femtovg_canvas, render_target);
-                    drop(femtovg_canvas);
-
-                    self.with_graphics_api(|api| {
-                        notifier_fn.notify(RenderingState::BeforeRendering, &api)
-                    })?;
-                }
-
-                self.graphics_cache.clear_cache_if_scale_factor_changed(window);
-                self.layer_cache.clear_cache_if_scale_factor_changed(window);
-                self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
-
-                let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
-                    &canvas,
-                    &self.graphics_cache,
-                    &self.layer_cache,
-                    &self.texture_cache,
-                    &self.box_shadow_cache,
-                    &self.text_layout_cache,
-                    window,
-                    window_size.width,
-                    window_size.height,
-                    render_target,
-                );
-
-                if let Some(window_item_rc) = window_inner.window_item_rc() {
-                    let window_item =
-                        window_item_rc.downcast::<i_slint_core::items::WindowItem>().unwrap();
-                    if let Brush::SolidColor(..) = window_item.as_pin_ref().background() {
-                        // clear_rect is called earlier
-                    } else {
-                        // Draws the window background as gradient
-                        item_renderer.draw_rectangle(
-                            window_item.as_pin_ref(),
-                            &window_item_rc,
-                            i_slint_core::lengths::logical_size_from_api(
-                                window.size().to_logical(window_inner.scale_factor()),
-                            ),
-                            &window_item.as_pin_ref().cached_rendering_data,
-                        );
+                    if parted && right {
+                        let above = split.and_then(|split| {
+                            let pixels = item_renderer.picture(&split, |canvas| {
+                                let commands = canvas.flush_to_output(surface.render_output());
+                                self.graphics_backend.submit_commands(commands);
+                            })?;
+                            let rect = split.rect;
+                            Some(glass::Above {
+                                x: rect.origin.x,
+                                y: rect.origin.y,
+                                width: rect.size.width,
+                                height: rect.size.height,
+                                radius: split.radius,
+                                scale: window_inner.scale_factor(),
+                                opacity: split.opacity,
+                                pixels,
+                            })
+                        });
+                        glass::show(above);
                     }
-                }
 
-                for (component, origin) in components {
-                    if let Some(component) = ItemTreeWeak::upgrade(component) {
-                        i_slint_core::item_rendering::render_component_items(
-                            &component,
-                            &mut item_renderer,
-                            *origin,
-                            &self.window_adapter()?,
-                        );
-                    }
-                }
-
-                post_render(&mut item_renderer);
-
-                if let Some(collector) = &self.rendering_metrics_collector.borrow().as_ref() {
-                    let metrics = item_renderer.metrics();
-                    collector.measure_frame_rendered(&mut item_renderer, metrics);
-                }
-
-                let commands = canvas.borrow_mut().flush_to_output(surface.render_output());
-                self.graphics_backend.submit_commands(commands);
-
-                // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
-                // avoid GPU memory leaks.
-                self.texture_cache.borrow_mut().drain();
-                drop(item_renderer);
-                Ok(())
-            })
-            .unwrap_or(Ok(()))?;
+                    // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
+                    // avoid GPU memory leaks.
+                    self.texture_cache.borrow_mut().drain();
+                    drop(item_renderer);
+                    Ok(right)
+                })
+                .unwrap_or(Ok(true))?;
+            if right || last {
+                break;
+            }
+        }
 
         if let Some(callback) = self.rendering_notifier.borrow_mut().as_mut() {
             self.with_graphics_api(|api| callback.notify(RenderingState::AfterRendering, &api))?;
@@ -330,6 +368,22 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
         self.graphics_backend.present_surface(surface)?;
         Ok(DrawOutcome::Success)
+    }
+
+    /// Lumi: the picture for what is drawn over the pane that the system draws, as large as the window.
+    fn above(
+        &self,
+        canvas: &CanvasRc<B::Renderer>,
+        size: i_slint_core::api::PhysicalSize,
+    ) -> Option<Rc<images::Texture<B::Renderer>>> {
+        let mut above = self.above.borrow_mut();
+        let fits = |t: &Rc<images::Texture<B::Renderer>>| {
+            t.size().is_some_and(|s| (s.width, s.height) == (size.width, size.height))
+        };
+        if !above.as_ref().is_some_and(fits) {
+            *above = images::Texture::new_empty_on_gpu(canvas, size.width, size.height);
+        }
+        above.clone()
     }
 
     fn with_graphics_api(
@@ -349,6 +403,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
     pub(crate) fn reset_canvas(&self, canvas: CanvasRc<B::Renderer>) {
         *self.canvas.borrow_mut() = canvas.into();
         self.rendering_first_time.set(true);
+        glass::set_ready();
     }
 }
 
@@ -392,6 +447,7 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             .with_graphics_api(|_| {
                 self.graphics_cache.clear_all();
                 self.layer_cache.clear_all();
+                self.above.take();
                 self.texture_cache.borrow_mut().clear();
                 self.box_shadow_cache.clear();
             })
@@ -484,6 +540,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
             rendering_first_time: Cell::new(true),
+            above: Default::default(),
             graphics_backend: B::new_suspended(),
         }
     }
@@ -504,6 +561,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
 
             self.graphics_cache.clear_all();
             self.layer_cache.clear_all();
+            self.above.take();
             self.texture_cache.borrow_mut().clear();
             self.box_shadow_cache.clear();
         })?;

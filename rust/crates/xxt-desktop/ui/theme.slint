@@ -1,32 +1,52 @@
 import "assets/lumi-icons.ttf";
 // Colors, radii and motion (the phone's Theme.kt uses the same values).
 
+// The shades made from one colour (xxt_core::palette).
+export struct Shades { accent: color, hover: color, pressed: color, text: color, soft: color }
+
 export global Theme {
-    in-out property <bool> dark: false;
+    in-out property <bool> dark: true;
+    // 纯黑: the dark look on real black
+    in-out property <bool> black: false;
+    // 主题配色; these are 黑白
+    in-out property <Shades> light-shades: { accent: #111111, hover: #2a2a2a, pressed: #000000, text: #ffffff, soft: #ebebeb };
+    in-out property <Shades> dark-shades: { accent: #f5f5f5, hover: #ffffff, pressed: #d9d9d9, text: #111111, soft: #2c2c2c };
+    out property <Shades> shades: dark ? dark-shades : light-shades;
+    // 液态玻璃 (glass.rs): 0 none, 1 标准, 2 极致. What floats over the pages is glass; cards are not.
+    in-out property <int> glass: 0;
+    // how soft what is under it gets
+    out property <length> blur-over: glass == 0 ? 0px : glass > 1 ? 1.8px : 3px;
     // 界面动画 off: every transition is instant
     in-out property <bool> motion: true;
     // false while the window is hidden or minimized: endless animations stop
     in-out property <bool> on-screen: true;
 
-    // Lumi: monochrome like the icon (#111111 and white, neutral greys without a tint); colour
-    // only for states (success, warning, danger)
-    out property <color> bg: dark ? #111111 : #f5f5f5;
-    out property <color> pane: dark ? #161616 : #efefef;
-    out property <color> surface: dark ? #1c1c1c : #ffffff;
-    out property <color> surface-alt: dark ? #242424 : #f7f7f7;
-    out property <color> sunken: dark ? #0c0c0c : #f0f0f0;
-    out property <color> border: dark ? #2a2a2a : #e5e5e5;
+    // Lumi: monochrome like the icon (#111111 and white, neutral greys without a tint) unless the
+    // user picks a colour for the accent; other colours only for states (success, warning, danger)
+    out property <color> bg: look-bg(dark, black);
+    out property <color> pane: dark ? (black ? #060606 : #161616) : #efefef;
+    out property <color> surface: look-surface(dark, black);
+    out property <color> surface-alt: dark ? (black ? #191919 : #242424) : #f7f7f7;
+    // buttons, number fields and other controls on a card
+    out property <color> fill: dark ? (black ? #1f1f1f : #2a2a2a) : #f0f0f0;
+    out property <color> sunken: dark ? (black ? #000000 : #0c0c0c) : #f0f0f0;
+    out property <color> border: dark ? (black ? #242424 : #2a2a2a) : #e5e5e5;
     out property <color> border-strong: dark ? #3a3a3a : #d4d4d4;
+    // what floats over the pages: solid, or the tint of a pane of glass, a little lighter than the cards,
+    // so that the pane can be seen where nothing passes under it
+    out property <color> over: glass == 0 ? surface : (dark ? (black ? #252525 : #303030) : #ffffff).with-alpha(glass > 1 ? 0.30 : 0.44);
+    // what dims the window around a dialog: a light one hardly, or it turns grey (glass.rs counts with these)
+    out property <color> dim: dark ? #00000060 : #0000001f;
 
     out property <color> text: dark ? #f5f5f5 : #111111;
     out property <color> muted: dark ? #a1a1a6 : #5f5f63;
     out property <color> faint: dark ? #6e6e73 : #8e8e93;
 
-    out property <color> accent: dark ? #f5f5f5 : #111111;
-    out property <color> accent-hover: dark ? #ffffff : #2a2a2a;
-    out property <color> accent-pressed: dark ? #d9d9d9 : #000000;
-    out property <color> accent-text: dark ? #111111 : #ffffff;
-    out property <color> accent-soft: dark ? #2c2c2c : #ebebeb;
+    out property <color> accent: shades.accent;
+    out property <color> accent-hover: shades.hover;
+    out property <color> accent-pressed: shades.pressed;
+    out property <color> accent-text: shades.text;
+    out property <color> accent-soft: shades.soft;
     out property <color> success: dark ? #5fd39b : #13865a;
     out property <color> success-soft: dark ? #1e3a2d : #e2f5eb;
     out property <color> warning: dark ? #f2c45f : #a86200;
@@ -34,8 +54,8 @@ export global Theme {
     out property <color> danger: dark ? #ff8a8a : #c8323f;
     out property <color> danger-soft: dark ? #45242a : #fde8ea;
 
-    out property <length> radius: 10px;
-    out property <length> radius-large: 14px;
+    out property <length> radius: 12px;
+    out property <length> radius-large: 18px;
     out property <length> gap: 12px;
     out property <length> pad: 16px;
 
@@ -44,12 +64,20 @@ export global Theme {
     out property <duration> slow: motion ? 380ms : 0ms;
     out property <bool> loop-motion: motion && on-screen;
 
-    out property <string> ui-font: Platform.os == OperatingSystemType.macos ? "PingFang SC" : "Microsoft YaHei UI";
+    // macOS: not PingFang, whose outlines cannot be read since macOS 15 (the text fell back to other
+    // fonts, without bold); this one comes with every macOS, in a regular and a bold weight
+    out property <string> ui-font: Platform.os == OperatingSystemType.macos ? "Hiragino Sans GB" : "Microsoft YaHei UI";
     // Windows' own icon font; elsewhere the same icons from Fluent UI System Icons (MIT), built in
     // (assets/lumi-icons.ttf, assets/make_linux_icons.py)
     out property <string> icon-font: Platform.os == OperatingSystemType.windows ? "Segoe Fluent Icons" : "Lumi Icons";
     out property <string> mono-font: Platform.os == OperatingSystemType.macos ? "Menlo" : "Cascadia Mono";
 
+    public pure function look-bg(dark: bool, black: bool) -> color {
+        return dark ? (black ? #000000 : #111111) : #f5f5f5;
+    }
+    public pure function look-surface(dark: bool, black: bool) -> color {
+        return dark ? (black ? #101010 : #1c1c1c) : #ffffff;
+    }
     public pure function level-color(level: string) -> color {
         if (level == "ERROR" || level == "CRITICAL") { return danger; }
         if (level == "WARNING") { return warning; }
@@ -108,4 +136,13 @@ export global Icons {
     out property <string> sparkle: "\u{E945}";
     out property <string> plug: "\u{E83E}";
     out property <string> repeat: "\u{E8EE}";
+}
+
+// Not in Theme: Rust reads that one, and the compiler has no easing type for Rust.
+export global Curves {
+    // The curves every platform uses (CLAUDE.md “动画”): the usual one, a slight overshoot for what
+    // pops up, and the long run-out of what flies across.
+    out property <easing> ease: cubic-bezier(0.33, 1, 0.68, 1);
+    out property <easing> pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+    out property <easing> glide: cubic-bezier(0.22, 1, 0.36, 1);
 }

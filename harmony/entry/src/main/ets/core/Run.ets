@@ -15,7 +15,7 @@ const PICKED_FOR = 30000;
 
 /** The run, as xxt-ffi's view.rs tells it. */
 @ObservedV2
-class Run {
+export class Run {
   @Trace running: boolean = false;
   @Trace starting: boolean = false;
   @Trace stopping: boolean = false;

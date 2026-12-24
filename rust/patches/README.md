@@ -1,6 +1,6 @@
 # 打过补丁的依赖
 
-`rust/Cargo.toml` 的 `[patch.crates-io]` 用这里的副本替换 crates.io 上的同名同版本 crate。每个副本只做下面写明的改动，其余文件与 crates.io 发布的原样相同（`Cargo.toml.orig`、许可证文件都保留）。升级 Slint 时先看新版本是否还需要补丁：版本号对不上时 cargo 会忽略补丁并给出警告，构建仍会成功，但三个包会各大约 2 MiB。
+`rust/Cargo.toml` 的 `[patch.crates-io]` 用这里的副本替换 crates.io 上的同名同版本 crate。每个副本只做下面写明的改动，其余文件与 crates.io 发布的原样相同（`Cargo.toml.orig`、许可证文件都保留）。升级 Slint 时先看新版本是否还需要补丁：版本号对不上时 cargo 会忽略补丁并给出警告，构建仍会成功，但三个包会各大约 2 MiB，液态玻璃也只剩模糊。
 
 ## parley_engine 0.12.0（Slint 的文字排版）
 
@@ -14,7 +14,15 @@
 
 ## i-slint-backend-winit 1.19.1、i-slint-renderer-femtovg 1.19.1（Slint 的窗口后端和 GPU 渲染）
 
-- **改动**：两个 `Cargo.toml` 里对 `i-slint-core` 的依赖都去掉 `svg` 特性。源码没有改。
+- **改动**：两个 `Cargo.toml` 里对 `i-slint-core` 的依赖都去掉 `svg` 特性。渲染器另有两处源码改动，都标了 `Lumi:`，没有设置参数时与原样相同：
+  - 液态玻璃：新文件 `glass.rs` 保存参数，`itemrenderer.rs` 的 `blur_backdrop` 在模糊之后用它调 femtovg 的 `lens_path`（见下一节）。
+  - 把一帧切成两层（`glass::set_host`，只有 macOS 26 起用到）：系统自带的玻璃只能盖在画好的画面上，而玻璃上的字和玻璃下的页面在同一张画面里。有接收方时，从最上面那块玻璃开始画到另一张透明图（`part`），玻璃以外的部分画回窗口（`join`），玻璃上的内容读成一张图交给接收方（`picture`）。按上一帧的玻璃块数判断哪块最上面，数目变了就把这一帧重画一遍再显示（`lib.rs`）。
 - **原因**：两者无条件打开 `svg`，会把 resvg / usvg / tiny-skia、WebP 和 GIF 解码器链接进程序。界面的图片全是编译进去的 PNG，图形用 Slint 的 `Path` 画。
 - **影响**：`@image-url` 不能用 SVG 文件（会显示不出来），需要时先转成 PNG 或改用 `Path`。
 - **验证**：`cargo tree -p xxt-desktop -e normal,no-proc-macro -i resvg` 没有结果；打包版里图标、启动动画、设置页照常显示。
+
+## femtovg 0.28.0（GPU 绘制）
+
+- **改动一，透镜**：`Canvas::lens_path` 和 `Lens`（`src/filters.rs`、`src/renderer/params.rs`、`src/renderer/opengl/main-fs.glsl` 的 `renderLens`）：把背景模糊的结果按圆角玻璃的形状折射，边缘按颜色散开，不画亮边。着色器移植自 [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)（Copyright 2025 Kyant，Apache-2.0），安卓版直接用这个库；`xxt-core/src/glasspane.rs` 是同一套公式的 CPU 版，给 iOS 26 以下和鸿蒙用。三处的参数要一起改。
+- **改动二，临时图片**：`src/transient.rs` 里一帧用过的临时图片留到下一帧，下一帧没用到才删除。原来每帧删掉重建，满屏玻璃时创建纹理和帧缓冲比全部绘制还慢（设置页约 40 帧，改后与不开玻璃一样约 230 帧）。内存上限不变，放不下新尺寸时先删上一帧留下的。
+- **验证**：`femtovg` 自带的测试。副本里没有上游仓库的字体文件，要在另一份拷贝里放上 `examples/assets/` 的字体再运行 `cargo test --lib`。

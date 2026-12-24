@@ -2,6 +2,7 @@
 #ifndef LUMI_CORE_H
 #define LUMI_CORE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -20,6 +21,12 @@ int32_t lumi_run(const char *config, const char *data_dir, const char *pause_fil
                  lumi_event_fn on_event, void *user);
 
 void lumi_free(char *text);
+
+/* A pane of glass (rust/crates/xxt-core/src/glasspane.rs describes `pane`, JSON) over `under`, a picture
+ * of what is under it: `size` bytes of RGBA, `across` pixels a row. The answer is RGBA, premultiplied,
+ * width * height * 4 bytes, to be given back with lumi_free_glass. Null when the request makes no sense. */
+uint8_t *lumi_glass(const uint8_t *under, size_t size, int32_t across, const char *pane, int32_t *width, int32_t *height);
+void lumi_free_glass(uint8_t *pixels, int32_t width, int32_t height);
 
 #ifdef __cplusplus
 }

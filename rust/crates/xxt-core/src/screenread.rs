@@ -427,22 +427,7 @@ pub fn fill_actions(it: &Item) -> Vec<Action> {
             acts
         }
         _ => {
-            let parts: Vec<String> = if it.blanks.len() > 1 {
-                let p: Vec<String> = BLANKS_SPLIT
-                    .split(a)
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                if p.len() == it.blanks.len() {
-                    p
-                } else {
-                    let mut p = p;
-                    p.resize(it.blanks.len(), String::new());
-                    p
-                }
-            } else {
-                vec![a.to_string()]
-            };
+            let parts = crate::matching::split_blanks(a, it.blanks.len());
             it.blanks
                 .iter()
                 .zip(parts)

@@ -1,10 +1,11 @@
 // 设置: menu on the left, the picked entry on the right.
 // The config.ini groups are drawn from the shared schema (xxt_core::schema) as SettingField rows.
 
-import { Theme, Icons } from "theme.slint";
-import { AppButton, IconButton, Card, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, SpinBox, Select, Segmented, SettingRow, Divider, Choice, ThreeModes } from "widgets.slint";
+import { Theme, Icons, Curves } from "theme.slint";
+import { AppButton, IconButton, Card, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, SpinBox, Select, Segmented, SettingRow, SwitchRow, OptionRow, GroupTitle, Divider, Choice, ThreeModes } from "widgets.slint";
 import { Ctl, SettingField, MenuEntry, ProviderPick, BackupItem } from "ctl.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "scroll.slint";
+import { LookPicture, LookChip, LookRow, AccentPicker } from "look.slint";
 
 component MenuItem inherits Rectangle {
     in property <MenuEntry> entry;
@@ -58,83 +59,52 @@ component MenuItem inherits Rectangle {
     }
 }
 
-// One answer source in the 答题方式 list: numbered when picked
-component ProviderChip inherits Rectangle {
-    in property <ProviderPick> p;
-    callback toggled();
-    height: 52px;
-    border-radius: Theme.radius;
-    background: p.order > 0 ? Theme.accent-soft : Theme.surface-alt;
-    border-width: 1px;
-    border-color: p.order > 0 ? Theme.accent : Theme.border;
-    animate background, border-color { duration: Theme.fast; }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Rectangle {
-            width: 22px;
-            height: 22px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 11px;
-            background: p.order > 0 ? Theme.accent : Theme.surface;
-            border-width: p.order > 0 ? 0px : 1px;
-            border-color: Theme.border-strong;
-            Label {
-                text: p.order > 0 ? p.order : "";
-                color: Theme.accent-text;
-                font-size: 11px;
-                horizontal-alignment: center;
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 1px;
-            Label {
-                text: p.label;
-                font-weight: 600;
-            }
-            Muted {
-                text: p.hint;
-                wrap: no-wrap;
-                overflow: elide;
-            }
-        }
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.toggled(); }
-    }
-}
-
-export component FieldRow inherits VerticalLayout {
+// One row of a form. Rows between two headings make up one card: each draws its part of it.
+export component FieldRow inherits Rectangle {
     in property <SettingField> f;
     in property <bool> locked;
-    spacing: 6px;
+    // on a card or in a dialog of the same colour
+    in property <color> card: Theme.surface;
+    // in a page that has its own margin (the guide): the rows line up with its title
+    in property <bool> flush;
+    property <length> inner: flush ? 0px : 10px;
+    property <bool> heading: f.kind == "heading";
+    property <bool> tight: f.kind == "providers" || f.kind == "modes" || f.kind == "more";
+    background: heading ? transparent : toggle.has-hover ? Theme.surface-alt : card;
+    border-top-left-radius: f.first ? Theme.radius-large : 0px;
+    border-top-right-radius: f.first ? Theme.radius-large : 0px;
+    border-bottom-left-radius: f.last ? Theme.radius-large : 0px;
+    border-bottom-right-radius: f.last ? Theme.radius-large : 0px;
+    animate background { duration: Theme.fast; }
     // a row that appears (更多 AI 选项 opened, 识图模型 for 转成文字…) fades in instead of popping up
     property <bool> shown: false;
     opacity: shown ? 1 : 0;
-    animate opacity { duration: Theme.normal; easing: ease-out; }
+    animate opacity { duration: Theme.normal; easing: Curves.ease; }
     Timer {
         interval: 16ms;
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    if f.kind == "heading": VerticalLayout {
-        padding-top: 6px;
-        Label {
-            text: f.label;
-            font-size: 14px;
-            font-weight: 600;
-        }
+    if !heading && !f.first: Rectangle {
+        x: root.flush ? 0px : Theme.pad;
+        y: 0;
+        width: parent.width - 2 * self.x;
+        height: 1px;
+        background: Theme.border;
     }
+    VerticalLayout {
+    padding-left: heading || flush ? 0px : tight ? 6px : Theme.pad;
+    padding-right: self.padding-left;
+    padding-top: heading ? (f.first ? 0px : 20px) : tight ? 6px : 12px;
+    padding-bottom: heading ? 9px : tight ? 6px : 12px;
+    spacing: 6px;
+    if f.kind == "heading": GroupTitle { title: f.label; icon: f.icon; }
     if f.kind == "switch": SettingRow {
         label: f.label;
         hint: f.hint;
         AppSwitch {
             checked: f.on;
             enabled: !locked;
-            toggled(v) => { Ctl.field-changed(f.id, v ? "true" : "false"); }
         }
     }
     if f.kind == "number" || f.kind == "percent": SettingRow {
@@ -164,8 +134,8 @@ export component FieldRow inherits VerticalLayout {
         }
     }
     if f.kind == "modes": VerticalLayout {
-        spacing: 8px;
-        Label { text: f.label; }
+        spacing: 4px;
+        HorizontalLayout { padding: 10px; padding-left: root.inner; padding-bottom: 4px; Label { text: f.label; } }
         ThreeModes {
             pickable: !locked;
             current: f.value == "" ? "balanced" : f.value;
@@ -195,6 +165,12 @@ export component FieldRow inherits VerticalLayout {
         }
     }
     if f.kind == "providers": VerticalLayout {
+        spacing: 4px;
+        VerticalLayout {
+        padding: 10px;
+        padding-left: root.inner;
+        padding-right: root.inner;
+        padding-top: 6px;
         spacing: 8px;
         Label { text: f.label; }
         Segmented {
@@ -204,9 +180,15 @@ export component FieldRow inherits VerticalLayout {
             picked(v) => { Ctl.set-answer-mode(v); }
         }
         Muted { text: f.hint; }
-        for p in Ctl.provider-picks: ProviderChip {
-            p: p;
-            toggled => { Ctl.toggle-provider(p.value); }
+        }
+        // the number: which is asked first
+        for p in Ctl.provider-picks: OptionRow {
+            text: p.label;
+            hint: p.hint;
+            multi: true;
+            mark: p.order > 0 ? p.order : "";
+            current: p.order > 0;
+            picked => { Ctl.toggle-provider(p.value); }
         }
     }
     if f.kind == "aiprovider": SettingRow {
@@ -344,7 +326,8 @@ export component FieldRow inherits VerticalLayout {
         border-radius: Theme.radius;
         background: mt2.has-hover ? Theme.surface-alt : transparent;
         HorizontalLayout {
-            padding-left: 6px;
+            padding-left: 10px;
+            padding-right: 10px;
             spacing: 8px;
             Glyph {
                 text: Icons.chevron-right;
@@ -352,7 +335,7 @@ export component FieldRow inherits VerticalLayout {
                 width: 14px;
                 transform-origin: { x: self.width / 2, y: self.height / 2 };
                 transform-rotation: Ctl.more-open ? 90deg : 0deg;
-                animate transform-rotation { duration: Theme.normal; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                animate transform-rotation { duration: Theme.normal; easing: Curves.glide; }
             }
             Label {
                 text: f.label;
@@ -372,11 +355,26 @@ export component FieldRow inherits VerticalLayout {
             clicked => { Ctl.toggle-more(); }
         }
     }
+    }
+    // 开 / 关: a click anywhere in the row
+    toggle := TouchArea {
+        enabled: root.f.kind == "switch" && !root.locked;
+        visible: root.f.kind == "switch";
+        mouse-cursor: pointer;
+        accessible-role: switch;
+        accessible-label: root.f.label;
+        accessible-checkable: true;
+        accessible-checked: root.f.on;
+        accessible-action-default => { Ctl.field-changed(root.f.id, root.f.on ? "false" : "true"); }
+        clicked => { Ctl.field-changed(root.f.id, root.f.on ? "false" : "true"); }
+    }
 }
 
 export component SettingsPage inherits Rectangle {
     callback guide-requested();
     callback update-requested();
+    // how much of the top the title bar covers
+    in property <length> under: 0px;
     property <bool> locked: Ctl.running;
     // narrow windows: a narrower menu; wide ones: content keeps a readable width (menu + content centered)
     property <length> menu-width: root.width < 900px ? 184px : 216px;
@@ -417,9 +415,10 @@ export component SettingsPage inherits Rectangle {
             border-radius: 19px;
             background: Theme.accent-soft;
             visible: root.mark-placed;
-            animate y, height { duration: root.mark-placed ? Theme.normal : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate y, height { duration: root.mark-placed ? Theme.normal : 0ms; easing: Curves.glide; }
         }
         VerticalLayout {
+            padding-top: root.under;
             spacing: 2px;
             Label {
                 text: "设置";
@@ -442,9 +441,10 @@ export component SettingsPage inherits Rectangle {
         }
         ScrollView {
             horizontal-stretch: 1;
+            under: root.under;
             VerticalLayout {
                 opacity: root.pick-e;
-                padding-top: 8px * (1 - root.pick-e);
+                padding-top: root.under + 8px * (1 - root.pick-e);
                 padding-right: 12px;
                 padding-bottom: 12px;
                 spacing: Theme.gap;
@@ -454,8 +454,8 @@ export component SettingsPage inherits Rectangle {
                     title: "账号";
                     subtitle: Ctl.secret-note;
                     icon: Icons.people;
-                    AppSwitch {
-                        text: "使用本地 cookies 登录";
+                    SwitchRow {
+                        label: "使用本地 cookies 登录";
                         checked: Ctl.use-cookies;
                         enabled: !locked;
                         toggled(v) => { Ctl.set-use-cookies(v); }
@@ -523,13 +523,11 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                     Divider { }
-                    SettingRow {
+                    SwitchRow {
                         label: "运行结束时提醒";
                         hint: "任务完成或退出时提醒：窗口在后台时用托盘通知，否则闪烁任务栏按钮";
-                        AppSwitch {
-                            checked: Ctl.alert-on-finish;
-                            toggled(v) => { Ctl.set-pref("ui/alertOnFinish", v ? "true" : "false"); }
-                        }
+                        checked: Ctl.alert-on-finish;
+                        toggled(v) => { Ctl.set-pref("ui/alertOnFinish", v ? "true" : "false"); }
                     }
                 }
                 // ---------- 章节学习次数
@@ -537,13 +535,11 @@ export component SettingsPage inherits Rectangle {
                     title: "章节学习次数";
                     subtitle: "完成所选课程的任务点后，继续轮询章节增加学习次数";
                     icon: Icons.repeat;
-                    SettingRow {
+                    SwitchRow {
                         label: "完成课程后增加章节学习次数";
-                        AppSwitch {
-                            enabled: !locked;
-                            checked: Ctl.add-learning-count;
-                            toggled(v) => { Ctl.set-learning(v, Ctl.target-count); }
-                        }
+                        enabled: !locked;
+                        checked: Ctl.add-learning-count;
+                        toggled(v) => { Ctl.set-learning(v, Ctl.target-count); }
                     }
                     SettingRow {
                         label: "目标总次数";
@@ -559,42 +555,85 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 // ---------- config.ini groups (schema)
-                if Ctl.fields.length > 0: Card {
-                    spacing: 12px;
+                if Ctl.fields.length > 0: VerticalLayout {
                     for f in Ctl.fields: FieldRow {
                         f: f;
                         locked: root.locked;
                     }
                 }
                 // ---------- 外观与动画
-                if Ctl.section == "look": Card {
-                    title: "外观与动画";
-                    icon: Icons.palette;
-                    SettingRow {
-                        label: "主题";
-                        Segmented {
-                            model: [{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }];
-                            current: Ctl.theme-mode;
-                            picked(v) => { Ctl.set-pref("ui/theme", v); }
+                if Ctl.section == "look": HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 18px;
+                    LookPicture { u: 2.4px; dark: Theme.dark; black: Theme.black; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Label { text: "外观"; font-size: 24px; font-weight: 700; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            LookChip { text: (Theme.dark ? (Theme.black ? "纯黑" : "深色") : "浅色") + (Ctl.theme-mode == "system" ? " · 跟随系统" : ""); }
+                            LookChip { text: Ctl.accent-name; dot: Theme.accent; }
                         }
                     }
-                    Divider { }
-                    SettingRow {
+                }
+                if Ctl.section == "look": Card {
+                    title: "明暗";
+                    icon: Icons.eye;
+                    spacing: 2px;
+                    inset: 6px;
+                    LookRow { text: "跟随系统"; split: true; black: Theme.black; current: Ctl.theme-mode == "system"; picked => { Ctl.set-pref("ui/theme", "system"); } }
+                    LookRow { text: "浅色"; current: Ctl.theme-mode == "light"; picked => { Ctl.set-pref("ui/theme", "light"); } }
+                    LookRow { text: "深色"; dark: true; black: Theme.black; current: Ctl.theme-mode == "dark"; picked => { Ctl.set-pref("ui/theme", "dark"); } }
+                }
+                if Ctl.section == "look": Card {
+                    title: "深色背景";
+                    icon: Icons.hide;
+                    spacing: 2px;
+                    inset: 6px;
+                    LookRow { text: "深灰"; dark: true; current: !Theme.black; picked => { Ctl.set-pref("ui/black", "false"); } }
+                    LookRow { text: "纯黑"; hint: "OLED 屏幕更省电"; dark: true; black: true; current: Theme.black; picked => { Ctl.set-pref("ui/black", "true"); } }
+                }
+                if Ctl.section == "look": Card {
+                    title: "主题颜色";
+                    subtitle: "用在按钮、进度条和选中的地方";
+                    icon: Icons.palette;
+                    AccentPicker { }
+                }
+                if Ctl.section == "look": Card {
+                    title: "液态玻璃";
+                    subtitle: "标题栏、弹窗和按钮变成玻璃，内容从下面经过时在边缘弯折、散出彩色";
+                    icon: Icons.restore;
+                    spacing: 2px;
+                    inset: 6px;
+                    LookRow { text: "关闭"; dark: Theme.dark; black: Theme.black; current: Ctl.glass == "none"; picked => { Ctl.set-pref("ui/glass", "none"); } }
+                    LookRow { text: "标准"; hint: "弯折少一些，玻璃上的字更清楚"; dark: Theme.dark; black: Theme.black; glass: 1; current: Ctl.glass == "standard"; picked => { Ctl.set-pref("ui/glass", "standard"); } }
+                    LookRow { text: "极致"; hint: "更透，弯折和彩边更明显"; dark: Theme.dark; black: Theme.black; glass: 2; current: Ctl.glass == "ultra"; picked => { Ctl.set-pref("ui/glass", "ultra"); } }
+                    if Ctl.glass-failed: HorizontalLayout {
+                        padding: 8px;
+                        Muted { text: "没有可用的显卡加速，画不出液态玻璃"; color: Theme.warning; }
+                    }
+                    if Platform.os == OperatingSystemType.macos && Theme.glass > 0: HorizontalLayout {
+                        padding: 8px;
+                        Muted { text: Ctl.glass-native ? "标题栏和弹窗正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
+                    }
+                }
+                if Ctl.section == "look": Card {
+                    title: "动画";
+                    icon: Icons.play;
+                    SwitchRow {
                         label: "界面动画";
                         hint: "页面切换、卡片和列表的过渡动画。关闭后立即切换";
-                        AppSwitch {
-                            checked: Ctl.animations;
-                            toggled(v) => { Ctl.set-pref("ui/animations", v ? "true" : "false"); }
-                        }
+                        checked: Ctl.animations;
+                        toggled(v) => { Ctl.set-pref("ui/animations", v ? "true" : "false"); }
                     }
                     Divider { }
-                    SettingRow {
+                    SwitchRow {
                         label: "启动动画";
                         hint: "启动时显示启动画面。关闭后加载完成直接进入主界面（下次启动生效）";
-                        AppSwitch {
-                            checked: Ctl.splash;
-                            toggled(v) => { Ctl.set-pref("ui/splash", v ? "true" : "false"); }
-                        }
+                        checked: Ctl.splash;
+                        toggled(v) => { Ctl.set-pref("ui/splash", v ? "true" : "false"); }
                     }
                 }
                 // ---------- 数据与隐私
@@ -636,14 +675,12 @@ export component SettingsPage inherits Rectangle {
                         AppButton { text: "恢复默认"; glyph: Icons.refresh; enabled: !locked; clicked => { Ctl.reset-defaults(); } }
                     }
                     Divider { }
-                    SettingRow {
+                    SwitchRow {
                         label: "匿名使用统计";
                         hint: "只统计数字（各类任务成功 / 失败次数和耗时、错误类型、启动时间和内存、版本），不含账号、课程、题目和日志。"
                             + (Ctl.telemetry-uploads ? "关闭后立即停止上传，并删除本机还没发送的数据" : "这个版本只保存在本机；关闭后删除本机统计");
-                        AppSwitch {
-                            checked: Ctl.telemetry;
-                            toggled(v) => { Ctl.set-telemetry(v); }
-                        }
+                        checked: Ctl.telemetry;
+                        toggled(v) => { Ctl.set-telemetry(v); }
                     }
                     Divider { }
                     SettingRow {
@@ -657,22 +694,18 @@ export component SettingsPage inherits Rectangle {
                     title: "调试工具";
                     subtitle: "只在调试版里有。开关存在数据文件夹里，任务进程下次开始时生效";
                     icon: Icons.log;
-                    SettingRow {
+                    SwitchRow {
                         label: "断网";
                         hint: "所有网络请求都按“连接失败”处理（界面和任务进程），用来看等网络、重试和提示";
-                        AppSwitch {
-                            checked: Ctl.debug-offline;
-                            toggled(v) => { Ctl.debug(v ? "offline:1" : "offline:0"); }
-                        }
+                        checked: Ctl.debug-offline;
+                        toggled(v) => { Ctl.debug(v ? "offline:1" : "offline:0"); }
                     }
                     Divider { }
-                    SettingRow {
+                    SwitchRow {
                         label: "假上课";
                         hint: "开始任务时连本机的模拟超星：两门调试课程、几段十几秒的视频，有一章要学完前一章才开放；登录总是成功，不改 cookies.txt";
-                        AppSwitch {
-                            checked: Ctl.debug-fake-class;
-                            toggled(v) => { Ctl.debug(v ? "fakeclass:1" : "fakeclass:0"); }
-                        }
+                        checked: Ctl.debug-fake-class;
+                        toggled(v) => { Ctl.debug(v ? "fakeclass:1" : "fakeclass:0"); }
                     }
                     Divider { }
                     SettingRow {
@@ -754,12 +787,10 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                     }
-                    SettingRow {
+                    SwitchRow {
                         label: "启动时自动检查更新";
-                        AppSwitch {
-                            checked: Ctl.update-auto;
-                            toggled(v) => { Ctl.set-update-auto(v); }
-                        }
+                        checked: Ctl.update-auto;
+                        toggled(v) => { Ctl.set-update-auto(v); }
                     }
                     Divider { }
                     HorizontalLayout {

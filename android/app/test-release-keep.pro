@@ -8,3 +8,12 @@
 -keep class io.github.kerxs.xxtplus.NativeBridge { *; }
 -keep class io.github.kerxs.xxtplus.Guide { *; }
 -keep class io.github.kerxs.xxtplus.Updater { *; }
+-keep class io.github.kerxs.xxtplus.UiPrefs { *; }
+-keep class io.github.kerxs.xxtplus.Accent** { *; }
+-keep class io.github.kerxs.xxtplus.XColors { *; }
+-keep class io.github.kerxs.xxtplus.ThemeKt { *; }
+-keep class io.github.kerxs.xxtplus.GlassKt { *** glassLimits(...); }
+-keep class io.github.kerxs.xxtplus.RunNotice** { *; }
+-keep class androidx.compose.ui.graphics.Color { *; }
+-keep class androidx.core.view.WindowCompat { *; }
+-keep class androidx.core.view.WindowInsetsControllerCompat { *; }

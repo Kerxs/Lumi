@@ -29,13 +29,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 屏幕读题 on the phone. Only active after the user turns the service on in the system's
@@ -49,21 +49,30 @@ import kotlin.math.abs
  */
 class ScreenReadService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
-    private var bubble: View? = null
-    private var panel: View? = null
+    private var bubble: TextView? = null
+    private var panel: FrameLayout? = null
     private var panelBody: LinearLayout? = null
     private var panelTitle: TextView? = null
     private var panelMessage: TextView? = null
     private var rereadButton: Button? = null
+    // what the panel says, to say it again in another look
+    private var said = JSONObject()
+    private var items = JSONArray()
     @Volatile private var busy = false
 
     override fun onServiceConnected() {
         instance = this
+        UiPrefs.load(this)  // the system may start the app only for this service
         refresh(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        dress()
+    }
 
     override fun onDestroy() {
         instance = null
@@ -72,8 +81,23 @@ class ScreenReadService : AccessibilityService() {
     }
 
     private fun wm() = getSystemService(WINDOW_SERVICE) as WindowManager
-    private fun colors() =
-        if ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) DarkColors else LightColors
+
+    /** The app's own look (设置 → 外观与动画), which may follow the system. */
+    private fun colors() = UiPrefs.look(UiPrefs.isDark(
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES))
+
+    /** The button and the panel in the look of now. */
+    private fun dress() {
+        bubble?.let { paint(it) }
+        panel?.let { it.removeAllViews(); it.addView(panelContent()); draw() }
+    }
+
+    private fun paint(v: TextView) {
+        val c = colors()
+        v.setTextColor(c.accentText.toArgb())
+        v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c.accent.toArgb()) }
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun removeViews() {
@@ -89,14 +113,12 @@ class ScreenReadService : AccessibilityService() {
             return
         }
         if (bubble != null) return
-        val c = colors()
         val size = dp(48)
         val v = TextView(this).apply {
             text = "读题"
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(c.accentText.toArgb())
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c.accent.toArgb()) }
+            paint(this)
             elevation = dp(6).toFloat()
             contentDescription = "Lumi 课光 屏幕读题"
         }
@@ -133,38 +155,7 @@ class ScreenReadService : AccessibilityService() {
 
     private fun showPanel() {
         if (panel != null) { panel?.visibility = View.VISIBLE; return }
-        val c = colors()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat(); setColor(c.bg.toArgb()); setStroke(dp(1), c.border.toArgb())
-            }
-            elevation = dp(8).toFloat()
-        }
-        panelTitle = TextView(this).apply { textSize = 16f; setTextColor(c.text.toArgb()); paint.isFakeBoldText = true; text = "屏幕读题" }
-        panelMessage = TextView(this).apply { textSize = 13f; setTextColor(c.muted.toArgb()); setPadding(0, dp(4), 0, dp(6)) }
-        panelBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(panelBody) }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-        fun button(label: String, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextColor((if (primary) c.accentText else c.text).toArgb())
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat(); setColor((if (primary) c.accent else c.surface).toArgb())
-                if (!primary) setStroke(dp(1), c.border.toArgb())
-            }
-            setOnClickListener { onClick() }
-        }
-        rereadButton = button("重新读取", false) { read() }
-        buttons.addView(rereadButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) })
-        buttons.addView(button("关闭", true) { panel?.visibility = View.GONE }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
-        root.addView(panelTitle)
-        root.addView(panelMessage)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(buttons)
-        val frame = FrameLayout(this).apply { addView(root); setPadding(dp(10), 0, dp(10), dp(10)) }
+        val frame = FrameLayout(this).apply { addView(panelContent()); setPadding(dp(10), 0, dp(10), dp(10)) }
         val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.42).toInt(),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM }
@@ -172,19 +163,59 @@ class ScreenReadService : AccessibilityService() {
         panel = frame
     }
 
+    /** The panel as the app's dialogs look: 22 radius, pill buttons, and rows without a border on it. */
+    private fun panelContent(): View {
+        val c = colors()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat(); setColor(c.bg.toArgb()); setStroke(dp(1), c.border.toArgb())
+            }
+            elevation = dp(8).toFloat()
+        }
+        panelTitle = TextView(this).apply { textSize = 16f; setTextColor(c.text.toArgb()); paint.isFakeBoldText = true; text = "屏幕读题" }
+        panelMessage = TextView(this).apply { textSize = 13f; setTextColor(c.muted.toArgb()); setPadding(0, dp(4), 0, dp(8)) }
+        panelBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(panelBody) }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(8), 0, 0) }
+        fun button(label: String, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
+            text = label
+            isAllCaps = false
+            stateListAnimator = null
+            setPadding(dp(18), 0, dp(18), 0)
+            setTextColor((if (primary) c.accentText else c.text).toArgb())
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor((if (primary) c.accent else c.fill).toArgb()) }
+            setOnClickListener { onClick() }
+        }
+        rereadButton = button("重新读取", false) { read() }.apply { isEnabled = !busy }
+        buttons.addView(rereadButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) })
+        buttons.addView(button("关闭", true) { panel?.visibility = View.GONE }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+        root.addView(panelTitle)
+        root.addView(panelMessage)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(buttons)
+        return root
+    }
+
     /** One panel update from the core: {"phase", "message", "items": [{no, title, answer, source, state}]}. */
     private fun render(json: String) = main.post {
-        val v = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+        said = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+        said.optJSONArray("items")?.let { items = it }
+        draw()
+    }
+
+    private fun draw() {
         val c = colors()
-        val phase = v.optString("phase")
+        val phase = said.optString("phase")
+        if (phase.isEmpty()) return
         panelTitle?.text = "屏幕读题 · " + when (phase) {
             "submitted" -> "已交卷"; "not_submitted" -> "未交卷"; "error" -> "出错"
             "filled" -> if (busy) "正在填写" else "已填写"; "answering" -> "正在作答"; else -> "正在读取"
         }
-        panelMessage?.text = v.optString("message")
+        panelMessage?.text = said.optString("message")
         panelMessage?.setTextColor(when (phase) { "error" -> c.danger; "not_submitted" -> c.warning; else -> c.muted }.toArgb())
-        val items = v.optJSONArray("items") ?: return@post
-        val body = panelBody ?: return@post
+        val body = panelBody ?: return
         body.removeAllViews()
         for (i in 0 until items.length()) {
             val it = items.getJSONObject(i)
@@ -195,12 +226,12 @@ class ScreenReadService : AccessibilityService() {
             body.addView(TextView(this).apply {
                 textSize = 13f
                 setTextColor(c.text.toArgb())
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 text = "${it.optInt("no")}. ${it.optString("title")}\n" +
                     (if (answer.isEmpty()) "没查到答案" else "答案：$answer") + "   $source$mark"
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat(); setColor(c.surface.toArgb())
-                    setStroke(dp(1), when (state) { "failed" -> c.danger; "unsure" -> c.warning; else -> c.border }.toArgb())
+                    cornerRadius = dp(12).toFloat()
+                    setColor(when (state) { "failed" -> c.dangerSoft; "unsure" -> c.warningSoft; else -> c.surface }.toArgb())
                 }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
         }
@@ -211,7 +242,7 @@ class ScreenReadService : AccessibilityService() {
         busy = true
         showPanel()
         rereadButton?.isEnabled = false
-        panelBody?.removeAllViews()
+        items = JSONArray()
         render(JSONObject().put("phase", "reading").put("message", "正在读取页面…").toString())
         thread(name = "screen-read") {
             val result = runCatching { TaskBridge.screenRun(this, Reader()) }.getOrElse { JSONObject().put("error", it.message ?: "出错了").toString() }
@@ -378,6 +409,9 @@ class ScreenReadService : AccessibilityService() {
             val list = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
             return list.split(':').any { it.endsWith("/" + ScreenReadService::class.java.name) || it.endsWith("/.ScreenReadService") }
         }
+
+        /** After the app's look changed: the button and the panel follow. */
+        fun restyle() { instance?.let { s -> s.main.post { s.dress() } } }
 
         /** After settings change: show or hide the floating button. */
         fun refresh(ctx: Context) {

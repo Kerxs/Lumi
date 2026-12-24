@@ -1,10 +1,10 @@
 // 课程任务 page: left column = state, parameters, task list, log; right = the
 // read-only visual panel (video / quiz).
 
-import { Theme, Icons } from "theme.slint";
-import { AppButton, IconButton, Card, StatTile, StatusPill, Label, Muted, Glyph, AppTextField, SpinBox, Select, Segmented, Choice } from "widgets.slint";
+import { Theme, Icons, Curves } from "theme.slint";
+import { AppButton, IconButton, Card, StatTile, StatusPill, Label, Muted, Glyph, AppTextField, SpinBox, Segmented, SettingRow, Divider, Choice } from "widgets.slint";
 import { Ctl, TaskItem, LogLine, QuestionItem } from "ctl.slint";
-import { ScrollView, ListView } from "std-widgets.slint";
+import { ScrollView, ListView } from "scroll.slint";
 
 component BasicParams inherits Card {
     title: "基本参数";
@@ -14,7 +14,7 @@ component BasicParams inherits Card {
         spacing: 8px;
         opacity: Ctl.running ? 0.6 : 1;
         animate opacity { duration: Theme.normal; }
-        Muted { text: "课程 ID"; }
+        Label { text: "课程 ID"; }
         HorizontalLayout {
             spacing: 8px;
             AppTextField {
@@ -37,24 +37,27 @@ component BasicParams inherits Card {
             wrap: no-wrap;
             overflow: elide;
         }
-        Muted { text: "并行章节数"; }
-        SpinBox {
-            enabled: !Ctl.running;
-            minimum: 1;
-            maximum: 8;
-            value: Ctl.jobs;
-            changed(v) => { Ctl.set-jobs(round(v)); }
+        Divider { }
+        SettingRow {
+            label: "并行章节数";
+            SpinBox {
+                enabled: !Ctl.running;
+                minimum: 1;
+                maximum: 8;
+                value: Ctl.jobs;
+                changed(v) => { Ctl.set-jobs(round(v)); }
+            }
         }
-        Muted { text: "未开放章节"; }
-        Select {
-            enabled: !Ctl.running;
-            model: [
-                { value: "retry", label: "等待后重试（适合前置章节未完成）" },
-                { value: "continue", label: "跳过该章节，继续后续章节" },
-            ];
-            current: Ctl.notopen-action;
-            current-label: Ctl.notopen-action == "continue" ? "跳过该章节，继续后续章节" : "等待后重试（适合前置章节未完成）";
-            picked(v) => { Ctl.set-notopen(v); }
+        Divider { }
+        SettingRow {
+            label: "未开放章节";
+            hint: Ctl.notopen-action == "continue" ? "跳过它，继续后面的章节" : "适合要先学完前一章才开放的课程";
+            Segmented {
+                enabled: !Ctl.running;
+                model: [{ value: "retry", label: "等待后重试" }, { value: "continue", label: "跳过" }];
+                current: Ctl.notopen-action;
+                picked(v) => { Ctl.set-notopen(v); }
+            }
         }
     }
 }
@@ -103,7 +106,7 @@ component TaskRow inherits Rectangle {
                     width: parent.width * clamp(item.percent, 0, 100) / 100;
                     border-radius: 2px;
                     background: c;
-                    animate width { duration: Theme.normal; }
+                    animate width { duration: Theme.slow; easing: Curves.ease; }
                 }
             }
         }
@@ -195,6 +198,15 @@ component QuestionCard inherits Rectangle {
     border-radius: Theme.radius;
     background: Theme.surface-alt;
     property <bool> waiting: q.answer == "" && q.source == "";
+    // an answer that comes in while the card is shown lights up; scrolled into view it is simply there
+    property <string> watched: q.answer + q.source;
+    property <bool> fresh: false;
+    changed watched => { root.fresh = Theme.motion && !root.waiting; }
+    Timer {
+        interval: 260ms;
+        running: root.fresh;
+        triggered => { root.fresh = false; }
+    }
     VerticalLayout {
         padding: 12px;
         spacing: 6px;
@@ -222,6 +234,8 @@ component QuestionCard inherits Rectangle {
                 width: tag.preferred-width + 14px;
                 border-radius: 10px;
                 background: waiting ? Theme.surface : q.source == "random" ? Theme.warning-soft : q.origin == "ai" ? Theme.accent-soft : Theme.success-soft;
+                opacity: root.fresh ? 0 : 1;
+                animate opacity { duration: root.fresh ? 0ms : Theme.normal; easing: Curves.ease; }
                 tag := Label {
                     font-size: 11px;
                     horizontal-alignment: center;
@@ -239,6 +253,8 @@ component QuestionCard inherits Rectangle {
             text: q.options;
         }
         if q.answer != "": HorizontalLayout {
+            opacity: root.fresh ? 0 : 1;
+            animate opacity { duration: root.fresh ? 0ms : Theme.slow; easing: Curves.ease; }
             spacing: 6px;
             Muted {
                 text: "答案";
@@ -283,8 +299,6 @@ component Pager inherits HorizontalLayout {
 export component VisualPanel inherits Rectangle {
     background: Theme.surface;
     border-radius: Theme.radius-large;
-    border-width: 1px;
-    border-color: Theme.border;
     in property <bool> suspended;
     property <bool> show-video: !Ctl.showing-work && Ctl.preview-mode != "off";
     property <[Choice]> modes: [{ value: "single", label: "单个" }, { value: "grid", label: "网格" }, { value: "off", label: "关闭" }];
@@ -499,7 +513,7 @@ export component DashboardPage inherits Rectangle {
                 height: shown ? 50px : 0px;
                 opacity: shown ? 1 : 0;
                 clip: true;
-                animate height, opacity { duration: Theme.normal; easing: ease-out; }
+                animate height, opacity { duration: Theme.normal; easing: Curves.ease; }
                 border-radius: Theme.radius-large;
                 background: Theme.warning-soft;
                 border-width: 1px;
@@ -545,12 +559,14 @@ export component DashboardPage inherits Rectangle {
                     label: "已完成任务";
                     icon: Icons.check;
                     value: Ctl.completed-count > 0 || Ctl.running ? Ctl.completed-count : "";
+                    count: Ctl.completed-count;
                     placeholder: "0";
                 }
                 StatTile {
                     label: "运行时长";
                     icon: Icons.clock;
                     value: Ctl.elapsed;
+                    flashes: false;
                     placeholder: "00:00";
                 }
             }

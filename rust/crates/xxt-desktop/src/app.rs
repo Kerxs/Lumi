@@ -3,6 +3,7 @@
 //! `ui(|app| …)`.
 
 use crate::fields;
+use crate::look;
 use crate::prefs;
 use crate::winsys;
 use crate::worker::{self, Worker};
@@ -17,7 +18,7 @@ use xxt_core::config::Ini;
 use xxt_core::event::Event;
 use xxt_core::protocol::Parser;
 use xxt_core::schema::{self, Values};
-use xxt_core::{account, cloudmodels, secret, telemetry};
+use xxt_core::{account, cloudmodels, palette, secret, telemetry};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_RESTARTS: u32 = 3;
@@ -237,6 +238,34 @@ pub fn next_restart(restarts: u32, since_launch: Duration) -> Option<u32> {
     (restarts < MAX_RESTARTS).then_some(restarts + 1)
 }
 
+/// The questions of the quiz in view. More of the same quiz changes its rows where they are: a new
+/// answer lights up on its card, and the list stays where it was scrolled to.
+fn show_questions(model: &VecModel<QuestionItem>, shown: &mut String, title: &str, questions: &[QuestionItem]) {
+    if shown != title || model.row_count() != questions.len() {
+        *shown = title.to_string();
+        model.set_vec(questions.to_vec());
+        return;
+    }
+    for (i, q) in questions.iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(q) {
+            model.set_row_data(i, q.clone());
+        }
+    }
+}
+
+/// The watchdog looks every minute. A much longer gap between two looks means the computer slept (on
+/// Windows the clock runs on meanwhile): the task slept too and is not stuck. Every "stuck" task in
+/// the statistics was on Windows.
+fn slept(since_last_look: Duration) -> bool {
+    since_last_look >= Duration::from_secs(180)
+}
+
+/// Exit codes after which the task process has reported its crash itself: an error that ended the
+/// run, a panic. Anything else (killed, an access violation) only the window can count.
+fn crash_already_reported(code: i32) -> bool {
+    code == xxt_core::run::EXIT_CRASH || code == 101
+}
+
 /// No output for HANG while running. Paused, waiting for the user or stopping never counts.
 pub fn is_hung(running: bool, waiting: bool, silent: Duration) -> bool {
     running && !waiting && silent >= HANG
@@ -376,6 +405,8 @@ pub struct App {
     restart_pending: bool,
     launched_at: Instant,
     last_output: Instant,
+    /// When the watchdog last looked (`slept`).
+    last_look: Instant,
     started_at: Instant,
     elapsed: u64,
     clock: Timer,
@@ -388,6 +419,9 @@ pub struct App {
     log_filter: Rc<RefCell<String>>,
     log_errors: i32,
     tasks: Rc<VecModel<TaskItem>>,
+    /// The quiz in view and its questions (`show_questions`).
+    shown_work: String,
+    shown_questions: Rc<VecModel<QuestionItem>>,
     // visual panel
     pub videos: Vec<VideoEntry>,
     pub video_sel: usize,
@@ -438,6 +472,7 @@ impl App {
         let accepts: Box<dyn Fn(&LogLine) -> bool> = Box::new(move |l| log_accepts(&f.borrow(), &l.level));
         let log_view = Rc::new(FilterModel::new(logs.clone(), accepts));
         let tasks = Rc::new(VecModel::<TaskItem>::default());
+        let shown_questions = Rc::new(VecModel::<QuestionItem>::default());
         let manual = Rc::new(VecModel::<ManualItem>::default());
         let courses = Rc::new(VecModel::<CourseItem>::default());
         let field_rows = Rc::new(VecModel::<SettingField>::default());
@@ -447,6 +482,7 @@ impl App {
             let c = w.global::<Ctl>();
             c.set_logs(ModelRc::from(log_view.clone()));
             c.set_tasks(ModelRc::from(tasks.clone()));
+            c.set_work_questions(ModelRc::from(shown_questions.clone()));
             c.set_manual_items(ModelRc::from(manual.clone()));
             c.set_courses(ModelRc::from(courses.clone()));
             c.set_fields(ModelRc::from(field_rows.clone()));
@@ -480,6 +516,7 @@ impl App {
             restart_pending: false,
             launched_at: Instant::now(),
             last_output: Instant::now(),
+            last_look: Instant::now(),
             started_at: Instant::now(),
             elapsed: 0,
             clock: Timer::default(),
@@ -491,6 +528,8 @@ impl App {
             log_filter,
             log_errors: 0,
             tasks,
+            shown_work: String::new(),
+            shown_questions,
             videos: Vec::new(),
             video_sel: 0,
             works: Vec::new(),
@@ -534,12 +573,15 @@ impl App {
 
     fn load_prefs(&mut self) {
         let c = self.ctl();
-        let theme = prefs::get_or("ui/theme", "system");
-        c.set_theme_mode(ss(if ["system", "light", "dark"].contains(&theme.as_str()) {
-            &theme
-        } else {
-            "system"
-        }));
+        let swatches: Vec<SwatchItem> = palette::PRESETS
+            .iter()
+            .map(|(name, value)| SwatchItem {
+                name: ss(name),
+                value: ss(value),
+                color: look::color(palette::parse(value).unwrap_or(0)),
+            })
+            .collect();
+        c.set_swatches(ModelRc::new(VecModel::from(swatches)));
         c.set_animations(prefs::get_bool("ui/animations", true));
         c.set_splash(prefs::get_bool("ui/splash", true));
         c.set_alert_on_finish(prefs::get_bool("ui/alertOnFinish", true));
@@ -562,23 +604,41 @@ impl App {
     }
 
     pub fn apply_theme(&self) {
-        let mode = self.ctl().get_theme_mode();
-        let dark = match mode.as_str() {
-            "dark" => true,
-            "light" => false,
-            _ => prefs::system_dark(),
-        };
+        let c = self.ctl();
         let t = self.w.global::<Theme>();
-        t.set_dark(dark);
-        t.set_motion(self.ctl().get_animations());
+        look::apply(&t);
+        t.set_motion(c.get_animations());
+        c.set_theme_mode(ss(look::mode()));
+        let accent = look::accent();
+        c.set_accent_custom(!palette::PRESETS.iter().any(|(_, v)| *v == accent));
+        c.set_accent_name(ss(palette::name(palette::parse(&accent))));
+        if let Some(hue) = palette::parse(&accent).and_then(palette::hue_of) {
+            c.set_accent_hue(hue);
+        }
+        c.set_accent(ss(&accent));
+        glass::apply(self);
+    }
+
+    /// 主题颜色, typed: used as soon as it is a colour, and until then only said to be none.
+    fn type_accent(&self, text: &str) {
+        let color = palette::parse(text);
+        self.ctl().set_accent_wrong(color.is_none() && !text.trim().is_empty());
+        if let Some(c) = color {
+            prefs::set("ui/accent", &palette::hex(c));
+            self.apply_theme();
+        }
     }
 
     fn set_pref(&mut self, key: &str, value: &str) {
+        if key == "ui/accent-typed" {
+            return self.type_accent(value);
+        }
         prefs::set(key, value);
         let c = self.ctl();
         match key {
-            "ui/theme" => {
-                c.set_theme_mode(ss(value));
+            "ui/theme" | "ui/black" | "ui/glass" => self.apply_theme(),
+            "ui/accent" => {
+                c.set_accent_wrong(false);
                 self.apply_theme();
             }
             "ui/animations" => {
@@ -774,12 +834,12 @@ impl App {
         let section = c.get_section().to_string();
         let groups = fields::group_ids();
         let rows = if groups.contains(&section) {
-            fields::rows(&[section.as_str()], &self.values, c.get_more_open())
+            fields::section(&section, &self.values, c.get_more_open())
         } else {
             vec![]
         };
         fields::sync(&self.field_rows, rows, &self.editing);
-        fields::sync(&self.screen_rows, fields::rows(&["screen"], &self.values, false), &self.editing);
+        fields::sync(&self.screen_rows, fields::section("screen", &self.values, false), &self.editing);
         c.set_screen_available(crate::screenread::AVAILABLE);
         c.set_screen_enabled(self.values.get("screen.enabled").is_some_and(|v| v == "true"));
         c.set_screen_hotkey(ss(self.values.get("screen.hotkey").map(String::as_str).unwrap_or("Ctrl+Alt+Q")));
@@ -1468,6 +1528,7 @@ impl App {
         self.log("INFO", "任务进程已启动。", "");
         self.launched_at = Instant::now();
         self.last_output = Instant::now();
+        self.last_look = Instant::now();
         self.waiting_input = false;
         self.hung = false;
         self.watchdog
@@ -1946,13 +2007,13 @@ impl App {
                 c.set_work_title(ss(&w.title));
                 c.set_work_status(ss(&w.status));
                 c.set_work_phase(ss(&w.phase));
-                c.set_work_questions(ModelRc::new(VecModel::from(w.questions.clone())));
+                show_questions(&self.shown_questions, &mut self.shown_work, &w.title, &w.questions);
             }
             None => {
                 c.set_work_title(ss(""));
                 c.set_work_status(ss(""));
                 c.set_work_phase(ss(""));
-                c.set_work_questions(ModelRc::default());
+                self.shown_questions.set_vec(vec![]);
             }
         }
     }
@@ -2083,7 +2144,11 @@ impl App {
             return false;
         };
         self.restarts = next;
-        self.note(if self.hung { "worker.hang" } else { "worker.crash" });
+        if self.hung {
+            self.note("worker.hang");
+        } else if !crash_already_reported(code) {
+            self.note("worker.crash");
+        }
         self.note("worker.restart");
         let reason = if self.hung {
             "长时间没有响应".to_string()
@@ -2118,6 +2183,10 @@ impl App {
     }
 
     fn check_hang(&mut self) {
+        let gap = std::mem::replace(&mut self.last_look, Instant::now()).elapsed();
+        if slept(gap) {
+            self.last_output = Instant::now();
+        }
         let silent = self.last_output.elapsed();
         if !is_hung(self.worker.is_some(), self.paused || self.waiting_input || self.stopping, silent) {
             return;
@@ -2618,6 +2687,8 @@ fn connect() {
             a.ctl().set_add_learning_count(on);
             a.ctl().set_target_count(n);
         });
+        on!(on_pick_hue, |h: f32| move |a: &mut App| a
+            .set_pref("ui/accent", &palette::hex(palette::from_hue(h))));
         on!(on_set_pref, |k: SharedString, v: SharedString| move |a: &mut App| a
             .set_pref(&k, &v));
         on!(on_set_telemetry, |v: bool| move |a: &mut App| a.set_telemetry(v));
@@ -2852,6 +2923,36 @@ mod tests {
             "ran well for 30 minutes"
         );
         assert_eq!(next_restart(3, RESTART_RESET), None);
+    }
+
+    #[test]
+    fn new_answers_change_only_their_own_cards() {
+        let q = |i: i32, answer: &str| QuestionItem {
+            index: i,
+            answer: answer.into(),
+            ..Default::default()
+        };
+        let (model, mut shown) = (VecModel::default(), String::new());
+        show_questions(&model, &mut shown, "第一章", &[q(1, ""), q(2, "")]);
+        assert_eq!((model.row_count(), shown.as_str()), (2, "第一章"));
+        show_questions(&model, &mut shown, "第一章", &[q(1, "A"), q(2, "")]);
+        assert_eq!(model.row_data(0).unwrap().answer, "A");
+        assert_eq!(model.row_data(1).unwrap(), q(2, ""));
+        show_questions(&model, &mut shown, "第二章", &[q(1, "")]);
+        assert_eq!((model.row_count(), shown.as_str()), (1, "第二章"));
+    }
+
+    #[test]
+    fn a_computer_that_slept_does_not_mean_a_stuck_task() {
+        assert!(!slept(Duration::from_secs(60)));
+        assert!(!slept(Duration::from_secs(120)), "a busy computer looks late");
+        assert!(slept(HANG));
+    }
+
+    #[test]
+    fn the_task_process_counts_its_own_crash() {
+        assert!(crash_already_reported(1) && crash_already_reported(101));
+        assert!(!crash_already_reported(-1) && !crash_already_reported(-1073741819));
     }
 
     #[test]

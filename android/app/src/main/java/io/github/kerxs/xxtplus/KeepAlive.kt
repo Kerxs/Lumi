@@ -23,8 +23,8 @@ object KeepAlive {
     /** What happens when each setting is left off; shown on the step and before leaving the guide. */
     const val CONSEQUENCE_NOTIFY = "不允许通知：看不到常驻通知，无法在通知栏暂停 / 停止；需要你选择课程或确认时也收不到提醒，任务会一直停在等待中。"
     const val CONSEQUENCE_BATTERY = "不关闭电池优化：息屏几分钟后系统进入省电休眠，网络被断开、计时暂停，视频进度不再上报，任务可能被系统直接停止。"
-    const val CONSEQUENCE_DATA_SAVER = "开着流量节省（省流量模式）：应用在后台时系统会切断它的移动数据，息屏后任务连不上网。请关闭流量节省，或把Lumi 课光 设为“不受流量节省限制”。"
-    const val CONSEQUENCE_AUTOSTART = "不设置自启动 / 后台运行：手机锁屏、清理后台或内存紧张时会直接结束本应用，任务中断，需要重新打开应用点“开始运行”。"
+    const val CONSEQUENCE_DATA_SAVER = "开着流量节省（省流量模式）：应用在后台时系统会切断它的移动数据，息屏后任务连不上网。请关闭流量节省，或把 Lumi 课光 设为“不受流量节省限制”。"
+    const val CONSEQUENCE_AUTOSTART = "不允许后台运行：手机锁屏、清理后台或内存紧张时会直接结束本应用，任务中断，需要重新打开应用点“开始运行”。"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
 
@@ -37,7 +37,7 @@ object KeepAlive {
         if (!hasNotificationPermission(ctx)) add("允许通知" to CONSEQUENCE_NOTIFY)
         if (!isIgnoringBatteryOptimizations(ctx)) add("关闭电池优化" to CONSEQUENCE_BATTERY)
         if (backgroundDataRestricted(ctx)) add("允许后台使用数据" to CONSEQUENCE_DATA_SAVER)
-        if (!autostartConfirmed(ctx)) add("自启动与后台运行" to CONSEQUENCE_AUTOSTART)
+        if (!autostartConfirmed(ctx)) add("允许后台运行" to CONSEQUENCE_AUTOSTART)
     }
 
     /** Data Saver is on and this app is not exempt: no mobile data while it is in the background. */
@@ -88,39 +88,39 @@ object KeepAlive {
         val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
         return when {
             listOf("xiaomi", "redmi", "poco").any { it in m } -> Vendor("xiaomi", "小米 / Redmi（HyperOS、MIUI）", listOf(
-                "安全中心 → 应用管理 → 权限 → 自启动管理：打开Lumi 课光",
+                "安全中心 → 应用管理 → 权限 → 自启动管理：打开 Lumi 课光",
                 "设置 → 应用设置 → Lumi 课光 → 省电策略：选“无限制”",
                 "最近任务里下拉（或长按）Lumi 课光卡片，点锁形图标锁定",
             ))
             "honor" in m -> Vendor("honor", "荣耀（MagicOS）", listOf(
-                "设置 → 应用和服务 → 应用启动管理：关闭Lumi 课光的“自动管理”，打开允许自启动、关联启动、后台活动",
+                "设置 → 应用和服务 → 应用启动管理：关闭 Lumi 课光的“自动管理”，打开允许自启动、关联启动、后台活动",
                 "设置 → 电池 → 更多电池设置：打开“休眠时始终保持网络连接”",
-                "最近任务里下拉Lumi 课光卡片锁定",
+                "最近任务里下拉 Lumi 课光卡片锁定",
             ))
             "huawei" in m -> Vendor("huawei", "华为（EMUI、HarmonyOS 4 及以下）", listOf(
-                "设置 → 应用和服务 → 应用启动管理：关闭Lumi 课光的“自动管理”，打开允许自启动、关联启动、后台活动",
+                "设置 → 应用和服务 → 应用启动管理：关闭 Lumi 课光的“自动管理”，打开允许自启动、关联启动、后台活动",
                 "设置 → 电池 → 更多电池设置：打开“休眠时始终保持网络连接”",
-                "最近任务里下拉Lumi 课光卡片锁定",
+                "最近任务里下拉 Lumi 课光卡片锁定",
                 "注意：纯血鸿蒙（HarmonyOS NEXT）不能安装 APK",
             ))
             listOf("oppo", "oneplus", "realme").any { it in m } -> Vendor("oppo", "OPPO / 一加 / realme（ColorOS）", listOf(
                 "设置 → 应用 → 自启动管理（或 应用管理 → Lumi 课光）：允许自启动",
                 "设置 → 电池 → Lumi 课光：允许后台运行（或“完全允许后台行为”）",
-                "最近任务里长按Lumi 课光卡片，选“锁定”",
+                "最近任务里长按 Lumi 课光卡片，选“锁定”",
             ))
             listOf("vivo", "iqoo").any { it in m } -> Vendor("vivo", "vivo / iQOO（OriginOS、Funtouch）", listOf(
-                "i 管家 → 应用管理 → 权限管理 → 自启动：打开Lumi 课光",
+                "i 管家 → 应用管理 → 权限管理 → 自启动：打开 Lumi 课光",
                 "设置 → 电池 → 后台耗电管理 → Lumi 课光：选“允许后台高耗电”",
-                "最近任务里下拉Lumi 课光卡片锁定",
+                "最近任务里下拉 Lumi 课光卡片锁定",
             ))
             "samsung" in m -> Vendor("samsung", "三星（One UI）", listOf(
                 "设置 → 应用程序 → Lumi 课光 → 电池：选“不受限制”",
-                "设置 → 电池 → 后台使用限制：确认Lumi 课光不在“休眠应用”里",
+                "设置 → 电池 → 后台使用限制：确认 Lumi 课光不在“休眠应用”里",
             ))
             else -> Vendor("other", "其他品牌", listOf(
                 "系统设置 → 应用 → Lumi 课光 → 电池：选“不受限制 / 允许后台活动”",
-                "如果系统有“自启动”或“后台运行”管理，为Lumi 课光打开",
-                "在最近任务里锁定Lumi 课光",
+                "如果系统有“自启动”或“后台运行”管理，为 Lumi 课光打开",
+                "在最近任务里锁定 Lumi 课光",
             ))
         }
     }

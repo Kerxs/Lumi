@@ -52,6 +52,7 @@ pub fn call(name: &str, args: &[String]) -> String {
         "settingsSchema" => bridge::settings_schema(),
         "form" => form::form(a(0)),
         "disclaimer" => form::DISCLAIMER.into(),
+        "palette" => xxt_core::palette::theme(a(0)).to_string(),
         "disclaimerTyped" => form::disclaimer_typed(a(0)),
         "answerMode" => xxt_core::schema::apply_answer_mode(a(0), a(1)),
         "toggleProvider" => form::toggle_provider(a(0), a(1)),
@@ -279,10 +280,71 @@ pub unsafe extern "C" fn lumi_free(text: *mut c_char) {
     }
 }
 
+/// A pane of glass (`xxt_core::glasspane`; `pane` is its request as JSON) over a picture of what is under
+/// it: `size` bytes of RGBA, `across` pixels a row. The answer is RGBA, premultiplied; its size goes to
+/// `width` and `height`. Null when the request makes no sense.
+///
+/// # Safety
+/// `under` points to `size` bytes; `pane` is null or a NUL-terminated string; `width` and `height` can be
+/// written to.
+#[no_mangle]
+pub unsafe extern "C" fn lumi_glass(
+    under: *const u8,
+    size: usize,
+    across: i32,
+    pane: *const c_char,
+    width: *mut i32,
+    height: *mut i32,
+) -> *mut u8 {
+    if under.is_null() || width.is_null() || height.is_null() {
+        return std::ptr::null_mut();
+    }
+    let pane = text(pane);
+    let under = std::slice::from_raw_parts(under, size);
+    let draw = || xxt_core::glasspane::draw(under, usize::try_from(across).ok()?, &xxt_core::glasspane::parse(&pane)?);
+    let Some((w, h, pixels)) = guard(None, draw) else {
+        return std::ptr::null_mut();
+    };
+    (*width, *height) = (w as i32, h as i32);
+    Box::into_raw(pixels.into_boxed_slice()).cast()
+}
+
+/// # Safety
+/// `pixels` is null or came from [`lumi_glass`] with this size and was not freed yet.
+#[no_mangle]
+pub unsafe extern "C" fn lumi_free_glass(pixels: *mut u8, width: i32, height: i32) {
+    if !pixels.is_null() {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
+            pixels,
+            width as usize * height as usize * 4,
+        )));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_pane_of_glass_goes_out_and_back() {
+        let pane =
+            json!({"x": 0, "y": 0, "width": 60, "height": 40, "radius": 18, "unit": 1, "level": 2, "kind": "bar", "tint": "#1C1C1C"});
+        let under = vec![200u8; 60 * 40 * 4];
+        let draw = |pane: String, across: i32| unsafe {
+            let (mut w, mut h) = (0, 0);
+            let p = lumi_glass(under.as_ptr(), under.len(), across, c_text(pane).as_ptr(), &mut w, &mut h);
+            let seen = (!p.is_null()).then(|| std::slice::from_raw_parts(p, (w * h * 4) as usize).to_vec());
+            lumi_free_glass(p, w, h);
+            (w, h, seen)
+        };
+        let (w, h, pixels) = draw(pane.to_string(), 60);
+        let pixels = pixels.unwrap();
+        assert_eq!((w, h, pixels[3], pixels[(20 * 60 + 30) * 4 + 3]), (60, 40, 0, 255));
+        assert_eq!(draw("{}".into(), 60), (0, 0, None));
+        assert_eq!(draw(pane.to_string(), 59), (0, 0, None), "not that wide");
+        assert_eq!(draw(pane.to_string(), -1), (0, 0, None));
+    }
 
     #[test]
     fn an_update_needs_a_file_for_this_system() {

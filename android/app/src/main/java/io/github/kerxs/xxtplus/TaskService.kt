@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.Process
 import org.json.JSONObject
 import java.util.ArrayDeque
@@ -53,6 +54,8 @@ class TaskService : Service() {
         // No output at all for this long while running (not paused, not waiting for the user):
         // the task is stuck; end this process so START_STICKY starts the run again.
         private const val HANG_MS = 20 * 60 * 1000L
+        /** The stuck check runs every minute; a longer gap means the phone had frozen the app. */
+        private const val FROZEN_MS = 3 * 60 * 1000L
         // The wake lock is taken for this long and renewed every minute while the run goes on
         // (it used to be taken once for 24 hours: a longer run lost it).
         private const val WAKE_MS = 60 * 60 * 1000L
@@ -216,9 +219,10 @@ class TaskService : Service() {
             if (hint.isNotEmpty()) record(JSONObject().put("type", "log").put("level", "WARNING")
                 .put("message", "后台联网可能会中断：$hint。").put("time", "").toString())
         }
-        lastEventAt = System.currentTimeMillis()
+        lastEventAt = SystemClock.elapsedRealtime()
         waitingInput = false
         main.removeCallbacks(hangCheck)
+        lastLook = SystemClock.elapsedRealtime()
         main.postDelayed(hangCheck, 60_000)
         record(stateJson(true))
         val sink = Sink()
@@ -248,14 +252,20 @@ class TaskService : Service() {
         }
     }
 
+    /** elapsedRealtime: setting the clock is not silence. */
     private var lastEventAt = 0L
+    private var lastLook = 0L
     private var waitingInput = false
 
     private val hangCheck = object : Runnable {
         override fun run() {
             if (worker == null) return
             runCatching { wakeLock?.acquire(WAKE_MS) }       // renewed: the run may last longer than one period
-            val silent = System.currentTimeMillis() - lastEventAt
+            val now = SystemClock.elapsedRealtime()
+            // the task was frozen as well and is not stuck: it gets its 20 minutes again
+            if (now - lastLook > FROZEN_MS) lastEventAt = now
+            lastLook = now
+            val silent = now - lastEventAt
             if (!paused && !waitingInput && silent > HANG_MS) {
                 record(JSONObject().put("type", "log").put("level", "WARNING")
                     .put("message", "任务已经 ${silent / 60000} 分钟没有任何输出，可能卡住了，正在重新开始…")
@@ -272,7 +282,7 @@ class TaskService : Service() {
 
     private fun onEvent(json: String) {
         record(json)
-        lastEventAt = System.currentTimeMillis()
+        lastEventAt = SystemClock.elapsedRealtime()
         val event = runCatching { JSONObject(json) }.getOrNull() ?: return
         when (event.optString("type")) {
             "activity" -> when (event.optString("kind")) {
@@ -313,7 +323,7 @@ class TaskService : Service() {
     private fun answer(text: String) {
         if (worker == null) return
         waitingInput = false
-        lastEventAt = System.currentTimeMillis()
+        lastEventAt = SystemClock.elapsedRealtime()
         TaskBridge.ready(this).answer(text)
         getSystemService(NotificationManager::class.java).cancel(NOTIFY_ALERT)
     }
@@ -323,7 +333,7 @@ class TaskService : Service() {
         val flag = TaskBridge.pauseFile(this)
         if (value == paused) return
         if (value) flag.writeText("paused") else flag.delete()
-        if (value) activeMs = activeNow() else { resumedAt = System.currentTimeMillis(); lastEventAt = resumedAt }
+        if (value) activeMs = activeNow() else { resumedAt = System.currentTimeMillis(); lastEventAt = SystemClock.elapsedRealtime() }
         paused = value
         // The wake lock is kept while paused: a paused run is resumed from the notification
         // and should continue at once; it is released on stop / end.

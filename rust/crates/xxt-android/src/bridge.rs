@@ -67,6 +67,7 @@ pub const SYSTEM_PUSH_KEY: &str = "system_default_applied";
 /// The desktop's settings form, with what is different on a phone:
 /// * 本机模型 → 局域网模型, in the phone's 选择服务商 (a model server on a computer in the same Wi-Fi)
 /// * 推送: 系统通知 (Android's notification shade) first, the default
+/// * hints that speak of the computer or its keys say what is true on a phone
 /// * hidden fields (自定义服务商, edited through the 服务商 picker) are not shown
 pub fn settings_schema() -> String {
     let mut groups = Vec::new();
@@ -86,6 +87,10 @@ pub fn settings_schema() -> String {
                     f["confirm"] = json!(xxt_core::screenread::ENABLE_WARNING.replace("按快捷键或点读题按钮", "点读题按钮"));
                     f["hint"] = json!("打开后在屏幕边上显示一个悬浮按钮，点一下读取当前屏幕上的题目（需要打开无障碍服务和悬浮窗权限）。考试时使用可能违反学校规定，后果自负")
                 }
+                "common.hot_update" => {
+                    f["hint"] = json!("小修复不用重装：后台下载，左上角图标显示进度，下好后告诉你更新了什么，下次打开应用时生效")
+                }
+                "tiku.http_proxy" => f["hint"] = json!("可选，访问国外的服务需要代理时填写，例如 http://127.0.0.1:7890"),
                 "tiku.key" => f["hint"] = json!("在所选服务商的控制台创建；局域网模型服务可以不填"),
                 "tiku.url" => {
                     f["hint"] = json!("自建 TikuAdapter 服务的地址（手机要能访问到），例如 http://192.168.1.10:8060/adapter-service/search")
@@ -104,7 +109,7 @@ pub fn settings_schema() -> String {
                 let mut options = vec![json!({"value": "Local", "label": "系统通知（默认）"})];
                 options.extend(f["options"].as_array().cloned().unwrap_or_default());
                 f["options"] = Value::Array(options);
-                f["hint"] = json!("系统通知：直接显示在手机通知栏，不需要第三方服务");
+                f["hint"] = json!("系统通知：直接显示在通知栏，不需要第三方服务");
             } else if f["section"] == "notification" && !f["show"].is_null() {
                 let mut show = match &f["show"] {
                     Value::Array(a) => a.clone(),
@@ -116,6 +121,9 @@ pub fn settings_schema() -> String {
             fields.push(f);
         }
         let mut g = group.clone();
+        if g["id"] == "notify" {
+            g["subtitle"] = json!("任务结束、出错或需要你处理时告诉你");
+        }
         g["fields"] = Value::Array(fields);
         groups.push(g);
     }
@@ -650,6 +658,11 @@ mod tests {
         assert!(!fields.iter().any(|f| f["id"] == "screen.hotkey"), "no hotkey on the phone");
         let screen = fields.iter().find(|f| f["id"] == "screen.enabled").unwrap();
         assert!(screen["confirm"].as_str().unwrap().contains("考试"), "asks before it turns on");
+        // nothing on a phone speaks of the computer the app does not run on, or of its keys
+        for f in &fields {
+            let hint = f["hint"].as_str().unwrap_or("");
+            assert!(!["电脑", "快捷键", "本机运行", "按下"].iter().any(|w| hint.contains(w)), "{hint}");
+        }
         let push = fields.iter().find(|f| f["id"] == "notification.provider").unwrap();
         assert_eq!(push["options"][0]["value"], "Local");
         assert!(s["basic"].as_array().unwrap().len() >= 7 && !s["aiProviders"].as_array().unwrap().is_empty());

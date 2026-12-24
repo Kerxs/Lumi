@@ -2,7 +2,7 @@
 // with the brand and the steps (a marker slides to the current one), right side with a title bar
 // (drag to move, minimise, close), the pages and a button row.
 
-import { Theme, Icons } from "theme.slint";
+import { Theme, Icons, Curves } from "theme.slint";
 import { Glyph, Label, Muted, IconButton } from "widgets.slint";
 
 export component WizardPage inherits Rectangle {
@@ -12,8 +12,8 @@ export component WizardPage inherits Rectangle {
     opacity: current ? 1 : 0;
     visible: self.opacity > 0.01;
     x: current ? 0px : (index < step ? -40px : 40px);
-    animate opacity { duration: Theme.normal; easing: ease-out; }
-    animate x { duration: Theme.slow; easing: ease-out; }
+    animate opacity { duration: Theme.normal; easing: Curves.ease; }
+    animate x { duration: Theme.slow; easing: Curves.ease; }
 }
 
 // The finish page's round check / warning: pops in with a slight overshoot,
@@ -28,7 +28,7 @@ export component ResultBadge inherits Rectangle {
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: active ? 1 : 0.4;
     opacity: active ? 1 : 0;
-    animate transform-scale { duration: Theme.slow; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    animate transform-scale { duration: Theme.slow; easing: Curves.pop; }
     animate opacity { duration: Theme.fast; }
     Glyph {
         text: ok ? Icons.check : Icons.warning;
@@ -37,7 +37,7 @@ export component ResultBadge inherits Rectangle {
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.active ? 1 : 0.2;
         opacity: root.active ? 1 : 0;
-        animate transform-scale { duration: Theme.slow; delay: Theme.fast; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate transform-scale { duration: Theme.slow; delay: Theme.fast; easing: Curves.pop; }
         animate opacity { duration: Theme.fast; delay: Theme.fast; }
     }
 }
@@ -110,7 +110,7 @@ export component WizardFrame inherits Rectangle {
                         height: 18px;
                         border-radius: 2px;
                         background: Theme.accent;
-                        animate y { duration: Theme.normal; easing: ease-out; }
+                        animate y { duration: Theme.normal; easing: Curves.ease; }
                     }
                     for name[i] in root.steps: HorizontalLayout {
                         x: 14px;
