@@ -141,7 +141,7 @@
 
 ## macOS、iOS 和鸿蒙版（1.2.0 起，测试版）
 
-- 没有真机，也没有 Mac：苹果两端只在 GitHub 的 Mac 上编译和测试（CI 的 `macos`、`macos-glass`、`ios`；`macglass.rs` 可以在 Windows 上用 `cargo clippy --target aarch64-apple-darwin` 检查类型，另建一个只含它的小工程），鸿蒙在 CI 的 `harmony` 编译。真机验证之前只发 Beta。
+- 没有真机，也没有 Mac：苹果两端只在 GitHub 的 Mac 上编译和测试（CI 的 `macos`、`macos-glass`、`ios`；推送前可以在 Windows 上先查类型：装好苹果的编译目标，`CC_` / `AR_` 指向什么都不做的假编译器，`cargo clippy --target aarch64-apple-darwin -p xxt-desktop`；核心同样能查 `aarch64-apple-ios` 和 `aarch64-unknown-linux-ohos`），鸿蒙在 CI 的 `harmony` 编译。真机验证之前只发 Beta。
 - Rust 把鸿蒙算作 `target_os = "linux"`（`target_env = "ohos"`）：写 Linux 分支时想一下鸿蒙，不该进的用 `not(target_env = "ohos")` 排除。`hotpatch::platform()` 是 `harmony` / `ios` / `macos-aarch64` / `macos-x86_64`。
 - **macOS**：`xxt-desktop` 本身。`macsys.rs`（防睡眠、打开链接、剪贴板、通知）、`unixsock.rs`（单实例套接字，与 Linux 共用）、`tray.rs`（菜单栏）、`preview.rs`（wry 子视图）。数据在 `~/Library/Application Support/Lumi`；账号密钥用 `data.key`，不用钥匙串（临时签名的程序每次更新都会反复弹授权）。`build_macos.sh` 打 dmg，应用内更新是下载校验后打开 dmg、由用户拖入替换。屏幕读题的入口隐藏。界面字体是系统自带的 Hiragino Sans GB（`theme.slint` 的 `ui-font`）：macOS 15 起苹方的轮廓格式界面库读不了，会退回到粗细不一的字体。
 - **iOS**（`ios/`，见其 README）：SwiftUI。数据密钥在钥匙串；运行时屏幕常亮；`Background.swift` 在 iOS 26 起申请 `BGContinuedProcessingTask`；没有许可就在进后台时 `suspend`、回来时 `networkChanged` + 解除。`build_ios.sh` 生成未签名 ipa，`--test` 跑模拟器界面测试。

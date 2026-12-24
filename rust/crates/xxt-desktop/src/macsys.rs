@@ -3,7 +3,6 @@
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSColor, NSView};
-use slint::winit_030::winit::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::Path;

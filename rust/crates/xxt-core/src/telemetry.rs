@@ -308,7 +308,7 @@ pub fn peak_memory_mb() -> f64 {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         // bytes there (kilobytes on Linux)
-        return usage().map(|r| r.ru_maxrss as f64 / 1048576.0).unwrap_or(0.0);
+        usage().map(|r| r.ru_maxrss as f64 / 1048576.0).unwrap_or(0.0)
     }
     #[cfg(windows)]
     unsafe {
@@ -431,7 +431,7 @@ fn cpu_seconds() -> f64 {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         let secs = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
-        return usage().map(|r| secs(r.ru_utime) + secs(r.ru_stime)).unwrap_or(0.0);
+        usage().map(|r| secs(r.ru_utime) + secs(r.ru_stime)).unwrap_or(0.0)
     }
     #[cfg(windows)]
     unsafe {
