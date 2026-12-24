@@ -593,6 +593,8 @@ pub struct Question {
     pub options: String,
     pub qtype: String,
     pub type_code: String,
+    /// 填空题: how many blanks the page says it has (0: not said).
+    pub blanks: usize,
     /// Filled by the answer step.
     pub answer: String,
     pub extra: Obj,
@@ -611,6 +613,24 @@ impl Question {
         o.insert("answerField".into(), Value::Object(af));
         Value::Object(o)
     }
+}
+
+/// The form fields that carry one question's answer. A 填空题 is sent the way the page sends it, one
+/// `answerEditor<id><n>` per blank with `tiankongsize<id>`: under `answer<id>` 超星 said "success"
+/// and stored empty blanks (upstream #615). A page that does not count its blanks gets both.
+pub fn answer_fields(q: &Question, answer: &str) -> Vec<(String, String)> {
+    let mut out = vec![(format!("answertype{}", q.id), q.type_code.clone())];
+    if q.qtype != "completion" || q.blanks == 0 {
+        out.push((format!("answer{}", q.id), answer.to_string()));
+    }
+    if q.qtype == "completion" {
+        let n = q.blanks.max(1);
+        for (i, part) in crate::matching::split_blanks(answer, n).into_iter().enumerate() {
+            out.push((format!("answerEditor{}{}", q.id, i + 1), part));
+        }
+        out.push((format!("tiankongsize{}", q.id), n.to_string()));
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default)]
@@ -670,7 +690,15 @@ pub fn decode_questions_info(html: &str) -> Result<QuestionForm> {
     };
     if let Some(f) = form_el {
         for div in f.select(&S_QUESTION) {
-            if let Some(q) = process_question(div, decoder.as_ref())? {
+            if let Some(mut q) = process_question(div, decoder.as_ref())? {
+                // the page counts the blanks of a 填空题 (also under type codes that are not "2")
+                q.blanks = form
+                    .field(&format!("tiankongsize{}", q.id))
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                if q.blanks > 0 && q.qtype == "unknown" {
+                    q.qtype = "completion".into();
+                }
                 form.questions.push(q);
             }
         }
@@ -774,6 +802,37 @@ mod tests {
     //! Media and file kinds (kind_from_card_fields), unknown cards and their labels.
     use super::*;
     use crate::manual::kind_label;
+
+    /// Upstream #615: blanks sent as `answer<id>` were stored empty.
+    #[test]
+    fn blanks_are_sent_the_way_the_page_sends_them() {
+        let page = |size: &str, code: &str| {
+            let html = format!(
+                r#"<form>{size}<div class="singleQuesId" data="42"><div class="TiMu" data="{code}"><div class="Zy_TItle">____ 和 ____</div></div></div></form>"#
+            );
+            decode_questions_info(&html).unwrap().questions.remove(0)
+        };
+        let size = |n: u32| format!(r#"<input type="hidden" name="tiankongsize42" value="{n}"/>"#);
+        let sent = |q: &Question, a: &str| -> Vec<String> { answer_fields(q, a).into_iter().map(|(k, v)| format!("{k}={v}")).collect() };
+        let q = page(&size(2), "2");
+        assert_eq!((q.qtype.as_str(), q.blanks), ("completion", 2));
+        assert_eq!(
+            sent(&q, "甲\n乙"),
+            ["answertype42=2", "answerEditor421=甲", "answerEditor422=乙", "tiankongsize42=2"]
+        );
+        // the same kind of question under another code
+        let q = page(&size(1), "10");
+        assert_eq!(q.qtype, "completion");
+        assert_eq!(sent(&q, "a, b"), ["answertype42=10", "answerEditor421=a, b", "tiankongsize42=1"]);
+        // the page does not say how many: the old field too
+        let q = page("", "2");
+        assert_eq!(
+            sent(&q, "甲"),
+            ["answertype42=2", "answer42=甲", "answerEditor421=甲", "tiankongsize42=1"]
+        );
+        let q = page("", "4");
+        assert_eq!(sent(&q, "甲"), ["answertype42=4", "answer42=甲"]);
+    }
 
     #[test]
     fn closed_courses_are_counted() {

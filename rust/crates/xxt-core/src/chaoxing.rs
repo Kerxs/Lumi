@@ -115,12 +115,25 @@ impl RateLimiter {
     }
 }
 
+/// What a chapter test that met 超星's image-captcha page failed of (`matching::is_captcha_page`).
+pub const CAPTCHA_PAGE: &str = "超星要求输入图片验证码";
+
+/// Seconds to wait before asking again for a 章节检测 page that was refused (doubled the 2nd time).
+fn work_refused_wait() -> f64 {
+    crate::rules::f64_or("work.refused_wait", 3.0)
+}
+
 /// The result marks a chapter-test failure leaves on its job (main.JobProcessor compares them).
 pub const WORK_ERROR_REASONS: [&str; 4] = ["fetch", "answer", "submit", "result"];
 
-pub fn work_error(job: &mut Obj, reason: &str, detail: &str) -> StudyResult {
+/// `kind` is a fixed name that says more for the statistics ("http403"; "" when there is none),
+/// `detail` is what the user and the retry rules see.
+pub fn work_error(job: &mut Obj, reason: &str, kind: &str, detail: &str) -> StudyResult {
     let r = if WORK_ERROR_REASONS.contains(&reason) { reason } else { "other" };
     telemetry::count(&format!("workid.err_{r}"));
+    if !kind.is_empty() {
+        telemetry::count(&format!("workid.err_{r}.{kind}"));
+    }
     job.insert(
         "_work_err".into(),
         json!(format!("{reason}:{}", detail.chars().take(80).collect::<String>())),
@@ -1437,14 +1450,18 @@ impl Chaoxing {
             NotCreated,
             Failed(String, u16, String),
         }
-        // up to 3 tries a second apart
+        // up to 3 tries a second apart; longer after a refusal (403, 429, 5xx, the captcha page),
+        // which asking again at once only repeats
+        let card = job.clone();
         let fetch = || -> Result<Fetch> {
             let mut last = (0u16, String::new(), String::new());
             for attempt in 0..3 {
                 if attempt > 0 {
-                    stop::sleep(1.0);
+                    let refused = (last.0 != 0 && last.0 != 200) || last.2 == CAPTCHA_PAGE;
+                    stop::sleep(if refused { work_refused_wait() * attempt as f64 } else { 1.0 });
+                    stopped()?;
                 }
-                let r = match self.session().send(self.work_page_request(course, job, info, "")) {
+                let r = match self.session().send(self.work_page_request(course, &card, info, "")) {
                     Ok(r) => r,
                     Err(e) => {
                         if attempt == 2 {
@@ -1455,6 +1472,16 @@ impl Chaoxing {
                     }
                 };
                 let text = r.text();
+                // no questions here: the chapter's other task points go on, the test is tried
+                // again with the chapter
+                if matching::is_captcha_page(&r.url, &text) {
+                    warn!("{}，稍后再试: {}", CAPTCHA_PAGE, title);
+                    last = (r.status, String::new(), CAPTCHA_PAGE.into());
+                    if attempt > 0 {
+                        break;
+                    }
+                    continue;
+                }
                 if text.contains("教师未创建完成该测验") {
                     return Ok(Fetch::NotCreated);
                 }
@@ -1463,8 +1490,10 @@ impl Chaoxing {
                 }
                 if r.status != 200 {
                     // a 403 / 5xx page has no questions (and no question font): don't parse it
-                    warn!("无效响应 (Code: {}, 页面「{}」), 重试中...", r.status, decode::page_title(&text));
-                    last = (r.status, text, "RuntimeError".into());
+                    let page = decode::page_title(&text);
+                    warn!("无效响应 (Code: {}, 页面「{}」), 重试中...", r.status, page);
+                    let page = if page.is_empty() { page } else { format!("「{page}」") };
+                    last = (r.status, text, format!("HTTP {}{}", r.status, page));
                     continue;
                 }
                 let form = decode::decode_questions_info(&text);
@@ -1510,6 +1539,7 @@ impl Chaoxing {
                     } else {
                         info!("章节检测已提交并批阅，不再重复提交: {}", title);
                     }
+                    job.insert("_handed_in".into(), json!(true));
                     return Ok(StudyResult::Success);
                 }
                 Fetch::NotCreated => {
@@ -1524,9 +1554,19 @@ impl Chaoxing {
                         );
                         return Ok(StudyResult::Success);
                     }
+                    if kind_name == CAPTCHA_PAGE && status != 200 {
+                        return Ok(work_error(job, "fetch", "captcha", CAPTCHA_PAGE));
+                    }
+                    if kind_name == CAPTCHA_PAGE {
+                        // as for a page without questions: a new login may get rid of it
+                        telemetry::count("workid.err_fetch.captcha");
+                        job.insert("work_problem".into(), json!("captcha"));
+                        return Ok(StudyResult::NeedsUser);
+                    }
                     match matching::classify_empty_work_page(status, &text) {
                         "submitted" => {
                             info!("章节检测已经提交过（待批阅 / 已批阅），跳过: {}", title);
+                            job.insert("_handed_in".into(), json!(true));
                             return Ok(StudyResult::Success);
                         }
                         k @ ("closed" | "empty") => {
@@ -1541,7 +1581,12 @@ impl Chaoxing {
                         }
                         _ => {
                             error!("获取章节检测题目失败, 达到最大重试次数: {}", kind_name);
-                            return Ok(work_error(job, "fetch", &kind_name));
+                            let kind = if status == 0 || status == 200 {
+                                ""
+                            } else {
+                                matching::status_kind(status)
+                            };
+                            return Ok(work_error(job, "fetch", kind, &kind_name));
                         }
                     }
                 }
@@ -1572,12 +1617,14 @@ impl Chaoxing {
             fields.push(("answerwqbid".into(), form.answerwqbid()));
             for (i, q) in form.questions.iter().enumerate() {
                 let ans = if py_flag == "1" && sources[i] != "cover" {
-                    String::new()
+                    ""
                 } else {
-                    q.answer.clone()
+                    q.answer.as_str()
                 };
-                fields.push((format!("answer{}", q.id), ans));
-                fields.push((format!("answertype{}", q.id), q.type_code.clone()));
+                for (k, v) in decode::answer_fields(q, ans) {
+                    fields.retain(|(name, _)| *name != k);
+                    fields.push((k, v));
+                }
             }
             event::work_preview(
                 json!({"phase": "filled", "title": title, "cover_rate": cover_rate.round() as i64, "submit": py_flag.is_empty(),
@@ -1585,30 +1632,63 @@ impl Chaoxing {
             );
 
             let verb = if py_flag.is_empty() { "提交" } else { "保存" };
+            let captcha = |job: &mut Obj, status: u16| {
+                error!("{}答题失败 -> {}", verb, CAPTCHA_PAGE);
+                event::work_preview(json!({"phase": "failed", "title": title, "msg": CAPTCHA_PAGE}));
+                let detail = match status {
+                    200 => CAPTCHA_PAGE.to_string(),
+                    _ => format!("{CAPTCHA_PAGE}（HTTP {status}）"),
+                };
+                work_error(job, "submit", "captcha", &detail)
+            };
             let res = self.post_work_form(&fields)?;
             if res.status == 200 {
                 let Some(data) = res.json() else {
+                    if matching::is_captcha_page(&res.url, &res.text()) {
+                        return Ok(captcha(job, res.status));
+                    }
                     error!(
                         "提交答题后超星返回的不是预期内容: {}",
                         res.text().chars().take(200).collect::<String>()
                     );
-                    return Ok(work_error(job, "submit", "not-json"));
+                    return Ok(work_error(job, "submit", "page", "not-json"));
                 };
                 let msg = data.get("msg").map(py_str).unwrap_or_default();
                 if data.get("status").is_some_and(crate::util::truthy) {
                     info!("{}答题成功 -> {}", verb, msg);
+                    if py_flag.is_empty() {
+                        job.insert("_handed_in".into(), json!(true));
+                    }
                     event::work_preview(
                         json!({"phase": if py_flag.is_empty() { "submitted" } else { "saved" }, "title": title, "msg": msg}),
                     );
                 } else {
                     error!("{}答题失败 -> {}", verb, msg);
                     event::work_preview(json!({"phase": "failed", "title": title, "msg": msg}));
-                    return Ok(work_error(job, "submit", &msg));
+                    let kind = matching::refusal_kind(&msg);
+                    if kind == "closed" {
+                        // too late or no attempts left: sending it four more times changes nothing.
+                        // An earlier attempt may have been marked by now: then all is done.
+                        telemetry::count("workid.err_submit.closed");
+                        if matches!(fetch()?, Fetch::Graded) {
+                            info!("章节检测已不能再次提交（{}），保留已提交的成绩: {}", msg, title);
+                            job.insert("_handed_in".into(), json!(true));
+                            return Ok(StudyResult::Success);
+                        }
+                        warn!("章节检测已不能提交（{}），请到超星确认: {}", msg, title);
+                        job.insert("work_problem".into(), json!("closed"));
+                        return Ok(StudyResult::NeedsUser);
+                    }
+                    return Ok(work_error(job, "submit", kind, &msg));
                 }
             } else {
+                if matching::is_captcha_page(&res.url, &res.text()) {
+                    return Ok(captcha(job, res.status));
+                }
                 error!("{}答题失败 -> {}", verb, res.text());
                 event::work_preview(json!({"phase": "failed", "title": title, "msg": format!("HTTP {}", res.status)}));
-                return Ok(work_error(job, "submit", &format!("HTTP {}", res.status)));
+                let kind = matching::status_kind(res.status);
+                return Ok(work_error(job, "submit", kind, &format!("HTTP {}", res.status)));
             }
             if !py_flag.is_empty() {
                 return Ok(StudyResult::Success);
@@ -1658,7 +1738,7 @@ impl Chaoxing {
             last_score = Some(score);
         }
         error!("章节检测重试 {} 次仍未全部正确，请人工检查处理", max_retries + 1);
-        Ok(work_error(job, "result", "not-all-correct"))
+        Ok(work_error(job, "result", "", "not-all-correct"))
     }
 
     /// After submitting: the latest attempt's score and which answers were wrong (None: unknown).

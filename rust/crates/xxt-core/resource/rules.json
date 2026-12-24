@@ -6,6 +6,7 @@
   "captcha.cooldown": 30,
   "captcha.max_restarts": 3,
   "chapter.max_tries": 5,
+  "work.refused_wait": 3,
   "match.similarity": 0.8,
   "match.similarity_short": 0.75,
   "live.success_markers": ["@success"],
