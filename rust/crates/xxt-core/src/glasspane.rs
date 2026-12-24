@@ -144,8 +144,9 @@ impl Picture {
 fn inside(c: [f32; 2], half: [f32; 2], radius: f32) -> (f32, [f32; 2]) {
     let q = [c[0].abs() - (half[0] - radius), c[1].abs() - (half[1] - radius)];
     let depth = radius - q[0].max(0.0).hypot(q[1].max(0.0)) - q[0].max(q[1]).min(0.0);
-    let out = if q[0] >= 0.0 || q[1] >= 0.0 {
-        let v = [q[0].max(1e-4), q[1].max(1e-4)];
+    // not where one of them is just 0: there the way out would be aslant along one line of pixels
+    let out = if q[0] > 0.0 || q[1] > 0.0 {
+        let v = [q[0].max(0.0), q[1].max(0.0)];
         let n = v[0].hypot(v[1]);
         [v[0] / n, v[1] / n]
     } else if q[1] <= q[0] {
@@ -315,6 +316,26 @@ mod tests {
         assert!(seen >= 4 && parted >= 8, "{seen} {parted} {row:?}");
         // where the pane is flat it is where it is
         assert!(pixel(&d, 57, 50)[1] > 120 && pixel(&d, 120, 50)[1] < 40);
+    }
+
+    /// Where a round corner begins the straight edge still bends straight inward: stripes that run
+    /// across the edge stay whole. One line of pixels there was bent aslant.
+    #[test]
+    fn no_line_where_the_corners_begin() {
+        let mut p = parse(REQUEST).unwrap();
+        (p.width, p.height, p.radius, p.level) = (301.0, 101.0, 20.5, 2);
+        // darker from top to bottom, the same from left to right
+        let under: Vec<u8> = (0..WIDTH * HEIGHT)
+            .flat_map(|i| [(i / WIDTH * 2) as u8; 3].into_iter().chain([255]))
+            .collect();
+        let d = draw(&under, WIDTH, &p).unwrap();
+        // the rows that the upper and the lower edge leave alone
+        for y in 44..57 {
+            for x in 0..d.0 {
+                let (c, want) = (pixel(&d, x, y), pixel(&d, 150, y));
+                assert!(c[1].abs_diff(want[1]) <= 1, "{x} {y}: {c:?} {want:?}");
+            }
+        }
     }
 
     /// The strip across the top of the window has only a lower edge.

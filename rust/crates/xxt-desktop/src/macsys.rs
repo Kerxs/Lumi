@@ -2,7 +2,7 @@
 //! clipboard, notifications, the dark-mode setting, and the window: corners, hiding the app.
 
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSColor, NSView};
+use objc2_app_kit::{NSApplication, NSColor, NSScreen, NSView};
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::Path;
@@ -88,6 +88,19 @@ pub fn system_dark() -> bool {
         .stdout(Stdio::piped())
         .output()
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "Dark")
+}
+
+/// The screen in use without the menu bar and the Dock, in points from the top left of the first screen:
+/// (x, y, width, height, scale).
+pub fn work_area() -> Option<(f32, f32, f32, f32, f32)> {
+    let mtm = MainThreadMarker::new()?;
+    let screen = NSScreen::mainScreen(mtm)?;
+    let area = screen.visibleFrame();
+    // AppKit counts rows from the bottom of the first screen
+    let height = NSScreen::screens(mtm).firstObject()?.frame().size.height;
+    let y = height - area.origin.y - area.size.height;
+    let (w, h) = (area.size.width as f32, area.size.height as f32);
+    (w > 0.0 && h > 0.0).then_some((area.origin.x as f32, y as f32, w, h, screen.backingScaleFactor() as f32))
 }
 
 /// Round the corners of the frameless window (square while it fills the screen).

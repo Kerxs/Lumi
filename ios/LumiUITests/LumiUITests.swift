@@ -24,6 +24,15 @@ final class LumiUITests: XCTestCase {
         add(a)
     }
 
+    /// Opens a page of the settings. Once more when it does not come: a busy machine loses a tap at times.
+    private func open(_ line: XCUIElement, _ page: String, in app: XCUIApplication) {
+        if !line.isHittable { app.swipeUp() }
+        line.tap()
+        let bar = app.navigationBars[page]
+        if !bar.waitForExistence(timeout: 10) && line.isHittable { line.tap() }
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), page)
+    }
+
     func testTheGuideWantsTheStatementTypedOut() {
         let app = app(guide: true, splash: true)
         let title = app.staticTexts["欢迎与声明"]
@@ -89,9 +98,7 @@ final class LumiUITests: XCTestCase {
         for (id, page) in pages {
             let line = app.descendants(matching: .any)["menu-" + id].firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), page)
-            if !line.isHittable { app.swipeUp() }
-            line.tap()
-            XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 10), page)
+            open(line, page, in: app)
             picture(page)
             app.navigationBars.buttons.firstMatch.tap()
         }
@@ -104,9 +111,7 @@ final class LumiUITests: XCTestCase {
         let line = app.descendants(matching: .any)["menu-ui"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 30))
         XCTAssertTrue(line.label.contains("深色 · 黑白 · 动画开"), line.label)
-        if !line.isHittable { app.swipeUp() }
-        line.tap()
-        XCTAssertTrue(app.navigationBars["外观与动画"].waitForExistence(timeout: 10))
+        open(line, "外观与动画", in: app)
         picture("look before")
         let black = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '纯黑'")).firstMatch
         let blue = app.buttons["蓝"].firstMatch
@@ -133,8 +138,7 @@ final class LumiUITests: XCTestCase {
         tabs.buttons["设置"].firstMatch.tap()
         let line = app.descendants(matching: .any)["menu-ui"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 10))
-        if !line.isHittable { app.swipeUp() }
-        line.tap()
+        open(line, "外观与动画", in: app)
         let picked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '极致'")).firstMatch
         XCTAssertTrue(picked.waitForExistence(timeout: 10))
         XCTAssertTrue(picked.isSelected)

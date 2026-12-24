@@ -118,7 +118,10 @@ pub fn work_area() -> Option<(f32, f32, f32, f32, f32)> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub use crate::macsys::work_area;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn work_area() -> Option<(f32, f32, f32, f32, f32)> {
     None
 }

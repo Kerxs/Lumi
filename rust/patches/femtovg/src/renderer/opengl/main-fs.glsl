@@ -422,8 +422,9 @@ vec4 renderFilteredImage() {
 // app (Glass.kt).
 vec2 lensGradient(vec2 at, float rad) {
     vec2 corner = abs(at) - (lensHalf - vec2(rad));
-    if (corner.x >= 0.0 || corner.y >= 0.0) {
-        return sign(at) * normalize(max(corner, vec2(1e-4)));
+    // not at just 0: there the way out would be aslant along one line of pixels
+    if (corner.x > 0.0 || corner.y > 0.0) {
+        return sign(at) * normalize(max(corner, vec2(0.0)));
     }
     float across = step(corner.y, corner.x);
     return sign(at) * vec2(across, 1.0 - across);

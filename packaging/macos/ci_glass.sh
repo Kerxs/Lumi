@@ -14,11 +14,16 @@ export HOME="$W/home" XXTPLUS_TELEMETRY_URL=off XXTPLUS_HOTFIX=off XXTPLUS_UPDAT
 sw_vers
 
 look() { # <picture> <steps after the page is open>
-    XXTPLUS_UI_SCRIPT="wait=6000;guide-close;pref=ui/glass:ultra;page=settings;section=look;wait=1500;scroll=300;$2" \
+    # the last step, a picture by the app itself, says that the others are done: these machines are slow
+    XXTPLUS_SNAPSHOT_DIR="$W" \
+        XXTPLUS_UI_SCRIPT="wait=6000;guide-close;pref=ui/glass:ultra;page=settings;section=look;wait=2500;scroll=-300;$2;wait=2500;snap=$1-app.png" \
         "$W/Lumi.app/Contents/MacOS/lumi" > "$W/$1.log" 2>&1 &
     pid=$!
-    sleep 18
+    n=0
+    while [ ! -s "$W/$1-app.png" ] && [ $n -lt 90 ]; do sleep 1; n=$((n + 1)); done
+    sleep 3
     screencapture -x "$W/$1.png" || echo "no screenshot"
+    [ -s "$W/$1-app.png" ] || fail "the steps did not end"
     kill -0 $pid || { cat "$W/$1.log"; fail "the window process ended"; }
     kill $pid
     wait $pid || true
@@ -28,4 +33,6 @@ look() { # <picture> <steps after the page is open>
 look glass-title "wait=1000"
 look glass-dialog "dialog=close"
 look glass-light "theme=light;wait=1000;dialog=close"
+cp "$HOME/Library/Application Support/Lumi/gui.log" "$W/gui.log"
+grep "startup" "$W/gui.log"
 echo "glass ok"

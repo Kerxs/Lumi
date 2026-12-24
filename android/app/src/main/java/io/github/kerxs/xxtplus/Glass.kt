@@ -83,7 +83,7 @@ float inside(float2 c, float2 h, float r) {
 }
 float2 outward(float2 c, float2 h, float r) {
     float2 d = abs(c) - (h - float2(r));
-    if (d.x >= 0.0 || d.y >= 0.0) return sign(c) * normalize(max(d, 0.0001));
+    if (d.x > 0.0 || d.y > 0.0) return sign(c) * normalize(max(d, 0.0)); // at just 0 it would be aslant
     return sign(c) * (d.y <= d.x ? float2(1.0, 0.0) : float2(0.0, 1.0));
 }
 """

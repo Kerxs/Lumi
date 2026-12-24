@@ -455,7 +455,13 @@ fn main() {
                     quit: Box::new(|| with_app(quit)),
                 },
             );
-            gui_log(&format!("startup: {:.2}s", started.elapsed().as_secs_f64()));
+            // no 液态玻璃 without one
+            let card = if i_slint_renderer_femtovg::glass::ready() {
+                ""
+            } else {
+                ", no graphics card"
+            };
+            gui_log(&format!("startup: {:.2}s{card}", started.elapsed().as_secs_f64()));
             xxt_core::telemetry::timing("perf.startup_s", started.elapsed().as_secs_f64());
         })
     });
