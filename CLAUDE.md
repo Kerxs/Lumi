@@ -111,7 +111,7 @@
   - 各平台数值相同：标准 边缘 24、弯折 60、散色 0.18、模糊 σ 2.9、底色 0.36；极致 34 / 100 / 0.30 / 1.7 / 0.22（dp）。按钮边缘不超过半高的一半，否则会取到按钮外面。
   - 有系统原生的就用原生（`glassEffect`：iOS 26；`NSGlassEffectView`：macOS 26；`uiMaterial.ImmersiveMaterial`：鸿蒙 API 26 且设备支持），否则用内置的：
     安卓 `Glass.kt`（Backdrop 2.0.1 + AGSL；13 以下只有模糊，12 以下实色；2.0.2 要 compileSdk 37.2）；电脑 `glass.rs` + `rust/patches` 的 `lens_path`（要显卡，`glass::ready()`）；iOS 26 以下和鸿蒙：截下面的画面交给核心 `glasspane.rs`（FFI `lumi_glass`），`Glass.swift` / `Glass.ets`。
-  - macOS：界面自绘，玻璃上的字和玻璃下的页面在同一张画面里，所以渲染器把一帧在最上面那块玻璃处切开（`rust/patches/README.md`），`macglass.rs` 把系统玻璃夹在中间。只有最上面一块用系统的，按钮和被弹窗盖住的标题栏用内置的。系统的玻璃在浅色下比页面暗，要加白色（`setTintColor`）。窗口在事件循环转起来之后才建好，要用窗口的启动步骤放在 `main.rs` 的 `when_there` 里，否则圆角和玻璃会丢。截图（`snap`）不切，看到的是内置的；真实效果看 CI 的 `macos-glass`（`packaging/macos/ci_glass.sh`）。
+  - macOS：界面自绘，玻璃上的字和玻璃下的页面在同一张画面里，所以渲染器把一帧在最上面那块玻璃处切开（`rust/patches/README.md`），`macglass.rs` 把系统玻璃夹在中间。只有最上面一块用系统的，按钮和被弹窗盖住的标题栏用内置的。系统的玻璃在浅色下比页面暗，要加白色（`setTintColor`）。窗口在事件循环转起来之后才建好，要用窗口的启动步骤放在 `main.rs` 的 `when_there` 里，否则圆角和玻璃会丢。截图（`snap`）不切，看到的是内置的；真实窗口看 CI 的 `macos-glass`（`packaging/macos/ci_glass.sh`）；那里的虚拟机把系统玻璃只画成模糊，看不到弯折（对照不经过应用的 `probe.png`）。
   - 鸿蒙截图：`getComponentSnapshot().get` 同时给 `region` 和 `scale` 会截错位置，要先截再缩小；用异步的，同步的会卡住界面约 0.1 秒。没有滚动也会变的页面（运行中）每秒刷新一次。
   - 手机上弹窗在自己的窗口里，玻璃要的是下面那一页（`LocalPage`）；整页的弹窗（选择服务商）自己是一页。
 - 滚动条是自己画的（`ui/scroll.slint`），界面不用 `std-widgets`。
@@ -123,7 +123,7 @@
 - 平台代码：`unixsys.rs`（单实例 Unix 套接字 `$XDG_RUNTIME_DIR/lumi-gui.sock`、logind 防睡眠、xdg-open、剪贴板 wl-copy / xclip / xsel、D-Bus 通知、gsettings 深色），`winsys.rs` 里同名函数在 Linux 转过去；`tray.rs` 用 ksni；`prefs.rs` 的偏好在 `$XDG_CONFIG_HOME/<org>/prefs.json`（键与注册表路径相同）；`localmodels.rs` 读 `/proc/net/tcp[6]`；数据目录 `xxt_core::paths::default_desktop_data_dir()`（`$XDG_DATA_HOME/Lumi`）。Linux 专用的 `Command::new("名字")` 行尾加 `// Linux: PATH only`（`source_rules.rs` 认这个标记）。
 - 账号加密（`xxt-core/src/syskey.rs`）：每个进程（窗口、任务进程、`--cli`）启动时取数据密钥：`XXTPLUS_DATA_KEY` > 已有的 `data.key` > Secret Service（GNOME Keyring / KWallet，属性 application=lumi purpose=data-key）> 新建 `data.key`（600，目录 700）。`data.key` 一旦存在就一直用它；坏了报错、不覆盖。`XXTPLUS_NO_KEYRING=1` 跳过密钥环（测试必须设）。
 - 窗口：同时有 DISPLAY 和 WAYLAND_DISPLAY 时去掉 WAYLAND_DISPLAY 走 XWayland（预览要 X11 窗口；`LUMI_WAYLAND=1` 保留原生 Wayland、没有预览）；都没有时打印用 `--cli` 的提示、退出码 2。`--uninstall` 在 Linux 只提示运行 install.sh。
-- 图标：界面图标是 Segoe Fluent Icons 的码位（`theme.slint` 的 `Icons`），Windows 用系统字体；Linux 没有它（也不能随软件分发），用内置的 `ui/assets/lumi-icons.ttf`（`assets/make_linux_icons.py` 从 Fluent UI System Icons（MIT）取同样的图标放到同样的码位，约 9 KB）。`Theme.icon-font` 按 `Platform.os` 选。**给 `Icons` 加图标时同时在 `make_linux_icons.py` 的 `MAP` 里加上并重新生成**。
+- 图标：界面图标是 Segoe Fluent Icons 的码位（`theme.slint` 的 `Icons`），Windows 用系统字体；Linux 没有它（也不能随软件分发），用内置的 `ui/assets/lumi-icons.ttf`（`assets/make_linux_icons.py` 从 Fluent UI System Icons（MIT）取同样的图标放到同样的码位，约 11 KB）。`Theme.icon-font` 按 `Platform.os` 选。macOS 用同一个字体。**界面里加图标（`Icons`、`fields.rs`、`schema.json`）时同时在 `make_linux_icons.py` 的 `MAP` 里加上并重新生成**（测试 `every_icon_is_in_the_built_in_font`）。
 - 体积：Linux 包用 xz 压缩（1.0.0：12.8 MiB；gzip 时 16.1 MB，超过 15 MiB），主程序比 Windows 大（X11 + Wayland 两套后端、D-Bus）。
 - 命令行（`xxt-worker/src/cli.rs`，`lumi --cli [--data <目录>] init|set|show|courses|run [--yes]`）：给没有屏幕的电脑（服务器、AI 代理的虚拟机）。和窗口共用数据目录和 `config.ini`；`set` 只接受模板或 `schema.json` 里有的设置项；`run` 把事件翻译成文字（终端里进度单行刷新，写到文件时每 10% 一行），`--yes` 不装输入、全用默认回答。用户文档 `docs/CLI.md`。
 - 测试：这台开发机没有 Linux，Linux 的编译和测试在 CI 的 `linux` 任务（`packaging/linux/ci_smoke.sh`：临时 HOME 安装、无显示提示、data.key 权限与密文、gnome-keyring、Xvfb 截图、卸载；`ci_cli_mock.sh`：debug 构建的命令行对着模拟服务器跑完一门课）。有 WSL 时可以在 WSLg 里实跑界面和预览。

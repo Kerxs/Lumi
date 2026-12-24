@@ -7776,6 +7776,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "tray-icon",
+ "ttf-parser",
  "ureq",
  "url",
  "windows",

@@ -78,4 +78,39 @@ mod tests {
         }
         assert!(seen > 5);
     }
+
+    /// The icons in a text: written out, or as `\u{…}`.
+    fn icons(text: &str) -> Vec<char> {
+        let escaped = text
+            .split("\\u{")
+            .skip(1)
+            .filter_map(|s| u32::from_str_radix(s.split('}').next()?, 16).ok())
+            .filter_map(char::from_u32);
+        text.chars()
+            .chain(escaped)
+            .filter(|c| ('\u{E000}'..='\u{F8FF}').contains(c))
+            .collect()
+    }
+
+    /// Windows has a font with all of them; Linux and macOS get this one, and what it lacks is an empty
+    /// place there (assets/make_linux_icons.py).
+    #[test]
+    fn every_icon_is_in_the_built_in_font() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let font = std::fs::read(here.join("ui/assets/lumi-icons.ttf")).unwrap();
+        let font = ttf_parser::Face::parse(&font, 0).unwrap();
+        let mut files = vec![here.join("../xxt-core/resource/schema.json")];
+        for folder in ["ui", "src"] {
+            files.extend(std::fs::read_dir(here.join(folder)).unwrap().flatten().map(|f| f.path()));
+        }
+        let mut seen = std::collections::HashSet::new();
+        // this file names the first and the last place for icons
+        for path in files.iter().filter(|p| p.is_file() && !p.ends_with("look.rs")) {
+            for icon in icons(&std::fs::read_to_string(path).unwrap()) {
+                assert!(font.glyph_index(icon).is_some(), "{icon:?} of {}", path.display());
+                seen.insert(icon);
+            }
+        }
+        assert!(seen.len() > 40, "{}", seen.len());
+    }
 }

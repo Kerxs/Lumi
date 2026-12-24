@@ -1,11 +1,12 @@
-"""Linux icon font for the desktop app: the Fluent UI System Icons it uses (MIT, Microsoft), placed
+"""Icon font for the desktop app on Linux and macOS: the Fluent UI System Icons it uses (MIT, Microsoft), placed
 at the Segoe Fluent Icons code points the interface already uses (`ui/theme.slint` → `Icons`).
-Windows keeps the system's Segoe Fluent Icons; that font may not be shipped, so Linux gets this one.
+Windows keeps the system's Segoe Fluent Icons; that font may not be shipped, so the others get this one.
 
     python assets/make_linux_icons.py <FluentSystemIcons-Regular.ttf> <FluentSystemIcons-Regular.json>
 
 Source: github.com/microsoft/fluentui-system-icons, fonts/ (commit e4d15ea). Writes
-rust/crates/xxt-desktop/ui/assets/lumi-icons.ttf. A new glyph in `Icons`: add it to MAP.
+rust/crates/xxt-desktop/ui/assets/lumi-icons.ttf. A new glyph in the interface (`Icons`,
+`fields.rs`, `schema.json`): add it to MAP; the test `every_icon_is_in_the_built_in_font` finds what is missing.
 """
 import json
 import sys
@@ -27,6 +28,7 @@ MAP = {
     0xE9D5: "clipboard_task_list_ltr", 0xE99A: "bot", 0xEA8F: "alert", 0xEA18: "shield",
     0xE790: "color", 0xE896: "arrow_download", 0xE734: "star", 0xF0E2: "grid", 0xE8A9: "square",
     0xE945: "sparkle", 0xE83E: "plug_connected", 0xE8EE: "arrow_repeat_all",
+    0xE77B: "person", 0xE9F5: "settings_cog_multiple", 0xE8EF: "calculator", 0xE72E: "lock_closed",
 }
 FAMILY = "Lumi Icons"
 OUT = Path(__file__).resolve().parent.parent / "rust/crates/xxt-desktop/ui/assets/lumi-icons.ttf"

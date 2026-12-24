@@ -36,7 +36,7 @@ Lumi 课光以 GPL-3.0 发布（见 `LICENSE`），基于开源项目 [Samueli92
 | 软件 | 许可证 | 用途 |
 |---|---|---|
 | ksni | Unlicense | 托盘图标（StatusNotifierItem） |
-| Fluent UI System Icons（微软） | MIT | 界面图标（`lumi-icons.ttf`，只取用到的 46 个，编译进程序；Windows 用系统的 Segoe Fluent Icons） |
+| Fluent UI System Icons（微软） | MIT | 界面图标（`lumi-icons.ttf`，只取用到的 50 个，编译进程序；Windows 用系统的 Segoe Fluent Icons） |
 | zbus、secret-service | MIT / MIT 或 Apache-2.0 | D-Bus：通知、防止睡眠、系统密钥环、屏幕读题（AT-SPI） |
 | x11rb | MIT 或 Apache-2.0 | 屏幕读题的快捷键、截图和点击（X11） |
 | gtk-rs（gtk、glib、gdk 等）、webkit2gtk-rs | MIT | `lumi-preview` 调用系统的 WebKitGTK |
