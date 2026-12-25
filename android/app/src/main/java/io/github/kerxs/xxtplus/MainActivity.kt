@@ -105,22 +105,24 @@ private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_P
  * disclaimer is asked again only when its text changes.
  */
 object Guide {
-    // 2: + 自动完成 step · 3: + 匿名统计 · 6 (1.1.0): + Lumi 1.1.0 新功能 · 7 (1.2.0): + 1.2.0 新功能
-    // (屏幕读题). From 6 on the same number as the desktop guide (app.rs ONBOARDING_VERSION); 4 and 5
-    // were never used here.
-    const val VERSION = 7
+    // 2: + 自动完成 step · 3: + 匿名统计 · 6 (1.1.0): + Lumi 1.1.0 新功能 · 7 (1.2.0): + 屏幕读题 ·
+    // 8 (1.2.0): + 1.2.0 新功能 and 外观. From 6 on the same number as the desktop guide (app.rs
+    // ONBOARDING_VERSION); 4 and 5 were never used here.
+    const val VERSION = 8
     const val TELEMETRY_PAGE = 5
     const val AUTO_PAGE = 3
     const val UPGRADE_PAGE = 6            // what is new (no settings)
     const val UPGRADE_SETTINGS_PAGE = 7   // its settings
-    const val UPGRADE_SCREEN_PAGE = 8     // 1.2.0: 屏幕读题
+    const val UPGRADE_120_PAGE = 8        // 1.2.0: what is new
+    const val UPGRADE_LOOK_PAGE = 9       // 1.2.0: the look to choose
+    const val UPGRADE_SCREEN_PAGE = 10    // 1.2.0: 屏幕读题
     /** The setting rows on the page after 1.1.0 新功能 (desktop UPGRADE_FIELDS); the mode is picked from cards. */
     val UPGRADE_FIELDS = listOf("tiku.ai_review")
     /** Bump when the DISCLAIMER text changes: everyone has to accept it once more. */
     const val DISCLAIMER_VERSION = 1
     const val DISCLAIMER_PAGE = 1
     /** Page index (as in OnboardingScreen) to the guide version that added or last changed it. */
-    private val since = listOf(1, 1, 1, 2, 1, 3, 6, 6, 7, 1)   // 欢迎, 免责声明, 账号, 自动完成, 答题来源, 匿名统计, 更新内容, 新设置, 1.2.0 新功能, 权限设置
+    private val since = listOf(1, 1, 1, 2, 1, 3, 6, 6, 8, 8, 7, 1)   // 欢迎, 免责声明, 账号, 自动完成, 答题来源, 匿名统计, 1.1.0 新功能, 答题设置, 1.2.0 新功能, 外观, 屏幕读题, 权限设置
 
     fun plan(seen: Int, disclaimer: Int): Pair<List<Int>, Boolean> {
         val needDisclaimer = disclaimer < DISCLAIMER_VERSION
@@ -129,8 +131,7 @@ object Guide {
         // the end of the 答题来源 page instead of a page each; so are the 1.1.0 settings (新功能 is
         // only for people updating).
         if (seen <= 0) return since.indices.filter {
-            it != 0 && it != AUTO_PAGE && it != TELEMETRY_PAGE && it != UPGRADE_PAGE && it != UPGRADE_SETTINGS_PAGE &&
-                it != UPGRADE_SCREEN_PAGE &&
+            it != 0 && it != AUTO_PAGE && it != TELEMETRY_PAGE && it !in UPGRADE_PAGE..UPGRADE_SCREEN_PAGE &&
                 (it != DISCLAIMER_PAGE || needDisclaimer)
         } to false
         return since.indices.filter { i ->

@@ -27,10 +27,10 @@ pub const RESTART_RESET: Duration = Duration::from_secs(30 * 60);
 pub const HANG: Duration = Duration::from_secs(20 * 60);
 pub const EXIT_STOPPED: i32 = 2;
 pub const AUTOSAVE: Duration = Duration::from_millis(600);
-/// 6 (1.1.0): + Lumi 1.1.0 新功能; 7 (1.2.0): + 1.2.0 新功能 (屏幕读题). The phone's guide
+/// 6 (1.1.0): + Lumi 1.1.0 新功能; 7 (1.2.0): + 屏幕读题; 8 (1.2.0): + 1.2.0 新功能 and 外观. The phone's guide
 /// (`MainActivity.kt` `Guide.VERSION`) uses the same number.
-pub const ONBOARDING_VERSION: i64 = 7;
-pub const ONBOARDING_STEPS: [(&str, i64); 10] = [
+pub const ONBOARDING_VERSION: i64 = 8;
+pub const ONBOARDING_STEPS: [(&str, i64); 12] = [
     ("welcome", 1),
     ("disclaimer", 1),
     ("account", 1),
@@ -39,6 +39,8 @@ pub const ONBOARDING_STEPS: [(&str, i64); 10] = [
     ("telemetry", 5),
     ("upgrade", 6),
     ("upgrade_settings", 6),
+    ("upgrade_120", 8),
+    ("upgrade_look", 8),
     ("upgrade_screen", 7),
     ("start", 1),
 ];
@@ -2408,9 +2410,11 @@ impl App {
                     "auto" => "自动完成",
                     "advanced" => "答题来源",
                     "telemetry" => "匿名统计",
-                    "upgrade" => "更新内容",
-                    "upgrade_settings" => "新设置",
-                    "upgrade_screen" => "1.2.0 新功能",
+                    "upgrade" => "1.1.0 新功能",
+                    "upgrade_settings" => "答题设置",
+                    "upgrade_120" => "1.2.0 新功能",
+                    "upgrade_look" => "外观",
+                    "upgrade_screen" => "屏幕读题",
                     _ => "开始使用",
                 })
             })
@@ -2880,20 +2884,41 @@ mod tests {
                 "telemetry",
                 "upgrade",
                 "upgrade_settings",
+                "upgrade_120",
+                "upgrade_look",
                 "upgrade_screen",
                 "start"
             ]
         );
         assert!(!n);
-        let (s, n) = onboarding_plan("true", 7, "1");
+        let (s, n) = onboarding_plan("true", ONBOARDING_VERSION, "1");
         assert!(s.is_empty() && n);
         let (s, n) = onboarding_plan("true", 4, "1.2.9");
-        assert_eq!(s, vec!["telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]);
+        assert_eq!(
+            s,
+            vec![
+                "telemetry",
+                "upgrade",
+                "upgrade_settings",
+                "upgrade_120",
+                "upgrade_look",
+                "upgrade_screen"
+            ]
+        );
         assert!(n);
         let (s, _) = onboarding_plan("true", 3, "");
         assert_eq!(
             s,
-            vec!["disclaimer", "auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]
+            vec![
+                "disclaimer",
+                "auto",
+                "telemetry",
+                "upgrade",
+                "upgrade_settings",
+                "upgrade_120",
+                "upgrade_look",
+                "upgrade_screen"
+            ]
         );
         let (s, _) = onboarding_plan("false", 5, "1");
         assert!(!s.contains(&"disclaimer"));
@@ -3070,13 +3095,61 @@ mod tests {
     #[test]
     fn guide_after_updating_to_1_2_0() {
         for (seen, want) in [
-            (1, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
-            (2, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
-            (3, vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
-            (4, vec!["telemetry", "upgrade", "upgrade_settings", "upgrade_screen"]),
-            (5, vec!["upgrade", "upgrade_settings", "upgrade_screen"]),
-            (6, vec!["upgrade_screen"]),
-            (7, vec![]),
+            (
+                1,
+                vec![
+                    "auto",
+                    "telemetry",
+                    "upgrade",
+                    "upgrade_settings",
+                    "upgrade_120",
+                    "upgrade_look",
+                    "upgrade_screen",
+                ],
+            ),
+            (
+                2,
+                vec![
+                    "auto",
+                    "telemetry",
+                    "upgrade",
+                    "upgrade_settings",
+                    "upgrade_120",
+                    "upgrade_look",
+                    "upgrade_screen",
+                ],
+            ),
+            (
+                3,
+                vec![
+                    "auto",
+                    "telemetry",
+                    "upgrade",
+                    "upgrade_settings",
+                    "upgrade_120",
+                    "upgrade_look",
+                    "upgrade_screen",
+                ],
+            ),
+            (
+                4,
+                vec![
+                    "telemetry",
+                    "upgrade",
+                    "upgrade_settings",
+                    "upgrade_120",
+                    "upgrade_look",
+                    "upgrade_screen",
+                ],
+            ),
+            (
+                5,
+                vec!["upgrade", "upgrade_settings", "upgrade_120", "upgrade_look", "upgrade_screen"],
+            ),
+            (6, vec!["upgrade_120", "upgrade_look", "upgrade_screen"]),
+            // someone who tried 1.2.0 Beta1 to Beta7
+            (7, vec!["upgrade_120", "upgrade_look"]),
+            (8, vec![]),
         ] {
             assert_eq!(onboarding_plan("true", seen, "1"), (want, true), "seen {seen}");
         }
@@ -3085,7 +3158,7 @@ mod tests {
             !new_only && full.contains(&"upgrade_screen"),
             "open_guide drops it from the full guide"
         );
-        assert_eq!(ONBOARDING_VERSION, 7);
+        assert_eq!(ONBOARDING_VERSION, 8);
     }
 
     #[test]
@@ -3093,7 +3166,18 @@ mod tests {
         let (s, n) = onboarding_plan("true", 3, "1.2.7");
         assert_eq!(
             (s, n),
-            (vec!["auto", "telemetry", "upgrade", "upgrade_settings", "upgrade_screen"], true),
+            (
+                vec![
+                    "auto",
+                    "telemetry",
+                    "upgrade",
+                    "upgrade_settings",
+                    "upgrade_120",
+                    "upgrade_look",
+                    "upgrade_screen"
+                ],
+                true
+            ),
             "accepted before: not written out again"
         );
         assert_eq!(

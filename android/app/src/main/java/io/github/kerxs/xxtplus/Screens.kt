@@ -30,7 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -49,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -228,11 +234,12 @@ private fun StepIndicator(count: Int, step: Int) {
  * phone: they default to 本机通知, and the notification permission is part of 权限设置.
  */
 @Composable
-fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), newOnly: Boolean = false, onDone: () -> Unit) {
+fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOnly: Boolean = false, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
-    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "Lumi 1.1.0 新功能", "现在就设置", "Lumi 1.2.0 新功能", "权限设置")
+    val steps = listOf("欢迎", "欢迎与声明", "账号", "自动完成", "答题来源", "匿名统计", "Lumi 1.1.0 新功能", "现在就设置",
+        "Lumi 1.2.0 新功能", "选一个喜欢的外观", "屏幕读题", "权限设置")
     // Old installs may have "false" stored for the statistics that the user never chose (it was
     // the old default): the first time the guide is shown the switch is on; after that it is theirs.
     LaunchedEffect(Unit) {
@@ -243,7 +250,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
         }
     }
     // `order`: the pages shown this time (Guide.plan); `pos` walks through it, `step` is the page.
-    val pages = order.ifEmpty { (0..8).toList() }
+    val pages = order.ifEmpty { steps.indices.toList() }
     var pos by rememberSaveable { mutableIntStateOf(0) }
     val step = pages[pos.coerceIn(0, pages.lastIndex)]
     var typed by rememberSaveable { mutableStateOf("") }
@@ -399,9 +406,30 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = (0..8).toList(), n
                             }, color = c.muted, fontSize = 13.sp)
                         } else Text("你目前没有使用 AI 答题，可以在“设置 → 答题来源”里开启。", color = c.muted, fontSize = 13.sp)
                     }
+                    Guide.UPGRADE_120_PAGE -> {
+                        // Same content as the desktop Upgrade120Page.
+                        Text("换了一套新外观，颜色和玻璃都能自己选，还修好了一批答题和章节检测的问题。", color = c.muted, fontSize = 13.sp)
+                        RowsCard {
+                            Options {
+                                NewRow(Icons.Filled.AutoAwesome, "全新外观", "新图标、新的卡片和设置页，“运行”页改名“课程任务”。默认深色，也可以选浅色；以前选过的不变。")
+                                NewRow(Icons.Filled.Palette, "主题颜色", "默认黑白，另有 7 种颜色，也可以自己调。")
+                                NewRow(Icons.Filled.BlurOn, "液态玻璃", "底栏、弹窗和按钮变成玻璃，内容从下面经过时在边缘弯折、散出彩色。默认关闭。")
+                                NewRow(Icons.Filled.PlayArrow, "动画更连贯", "换页、卡片、弹窗和按钮用同一套节奏，不喜欢可以关掉。")
+                                NewRow(Icons.Filled.Quiz, "屏幕读题", "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。默认关闭。")
+                            }
+                        }
+                        XCard(Modifier.fillMaxWidth(), title = "其他改进", appearDelay = 60) {
+                            Text("· 填空题按超星的格式逐空提交，不再存成空白；选择题对答案更准。\n· 章节检测遇到验证码、已截止或次数用完时不再反复提交，会提醒你处理，其他章节照常进行。\n· 任务通知展开后能看到完整的课程、章节和文件名。\n· 去掉已经失效的视频倍速，视频按 1 倍速看完；应用被系统冻结的时间不再算成观看时长。",
+                                color = c.text, fontSize = 13.sp, lineHeight = 20.sp)
+                        }
+                    }
+                    Guide.UPGRADE_LOOK_PAGE -> {
+                        Text("点一下马上生效，之后也能在“设置 → 外观与动画”里修改。", color = c.muted, fontSize = 13.sp)
+                        LookCards()
+                    }
                     Guide.UPGRADE_SCREEN_PAGE -> {
                         // Same content as the desktop UpgradeScreenPage (the phone has a 读题 button instead of a hotkey).
-                        Text("屏幕读题：随堂练习、课堂活动和考试，也能帮你读题、作答、填写。", color = c.muted, fontSize = 13.sp)
+                        Text("随堂练习、课堂活动和考试，也能帮你读题、作答、填写。", color = c.muted, fontSize = 13.sp)
                         RowsCard { ReviewSteps("打开题目页面", "点屏幕边上的“读题”按钮", "读题、查答案、填写；查到的题够多才自动交卷") }
                         Text("· 答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。\n· 只在你点按钮时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。",
                             color = c.text, fontSize = 13.sp, lineHeight = 20.sp)
@@ -461,6 +489,15 @@ internal fun ModeRows(pickable: Boolean) {
         }
     }
 }
+
+/** One thing that is new, on the update pages. */
+@Composable
+private fun NewRow(icon: ImageVector, title: String, text: String) = OptionRow(title, false, null, text, picture = {
+    val c = X.colors
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(c.accentSoft), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = c.accent)
+    }
+})
 
 /** What happens one after the other, as numbered rows of a card. */
 @Composable

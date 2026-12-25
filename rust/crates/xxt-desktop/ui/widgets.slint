@@ -326,11 +326,11 @@ export component Card inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <string> icon;
-    in property <length> spacing: 10px;
+    in property <length> spacing: Theme.fit(7px, 10px);
     // rows that light up under the pointer (OptionRow) go closer to the edge
     in property <length> inset: Theme.pad;
     VerticalLayout {
-        spacing: 9px;
+        spacing: Theme.fit(6px, 9px);
         if title != "": GroupTitle {
             title: root.title;
             subtitle: root.subtitle;
@@ -422,7 +422,7 @@ export component OptionRow inherits Rectangle {
     in property <bool> enabled: true;
     in property <length> pad: 0px;
     callback picked();
-    min-height: hint == "" ? 44px : 54px;
+    min-height: hint == "" ? Theme.fit(38px, 44px) : Theme.fit(48px, 54px);
     border-radius: Theme.radius;
     background: ta.has-hover && enabled ? Theme.surface-alt : transparent;
     animate background { duration: Theme.fast; }
@@ -742,7 +742,7 @@ export component StatTile inherits Rectangle {
         running: root.lit;
         triggered => { root.lit = false; }
     }
-    height: 78px;
+    height: Theme.fit(66px, 78px);
     background: Theme.surface;
     border-radius: Theme.radius-large;
     animate background { duration: Theme.slow; }
@@ -758,7 +758,9 @@ export component StatTile inherits Rectangle {
     }
     VerticalLayout {
         padding: 12px;
-        spacing: 6px;
+        padding-top: Theme.fit(9px, 12px);
+        padding-bottom: Theme.fit(9px, 12px);
+        spacing: Theme.fit(3px, 6px);
         HorizontalLayout {
             spacing: 6px;
             Glyph {

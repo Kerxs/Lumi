@@ -93,8 +93,11 @@ export component AppWindow inherits Window {
     // adaptive.rs MIN: the run panel and settings still fit both columns
     min-width: 820px;
     min-height: 600px;
-    preferred-width: 1280px;
-    preferred-height: 820px;
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    property <float> room: clamp(Math.min((root.width - 960px) / 300px, (root.height - 640px) / 170px), 0, 1);
+    changed room => { Theme.room = root.room; }
+    init => { Theme.room = root.room; }
     background: Theme.bg;
     default-font-family: Theme.ui-font;
 
@@ -146,11 +149,11 @@ export component AppWindow inherits Window {
         y: 0;
         height: parent.height;
         DashboardPage {
-            x: 16px + (Ctl.page == "run" ? root.page-x : 0px);
+            x: Theme.edge + (Ctl.page == "run" ? root.page-x : 0px);
             y: 60px;
             opacity: Ctl.page == "run" ? root.page-e : 1;
-            width: parent.width - 32px;
-            height: parent.height - 76px;
+            width: parent.width - 2 * Theme.edge;
+            height: parent.height - 60px - Theme.edge;
             visible: Ctl.page == "run";
             overlay-open: root.overlay || Ctl.page != "run";
             settings-requested => {
@@ -160,20 +163,20 @@ export component AppWindow inherits Window {
             stop-requested => { Ctl.stop(); }
         }
         ScreenPage {
-            x: 16px + (Ctl.page == "screen" ? root.page-x : 0px);
+            x: Theme.edge + (Ctl.page == "screen" ? root.page-x : 0px);
             y: 60px;
             opacity: Ctl.page == "screen" ? root.page-e : 1;
-            width: parent.width - 32px;
-            height: parent.height - 76px;
+            width: parent.width - 2 * Theme.edge;
+            height: parent.height - 60px - Theme.edge;
             visible: Ctl.page == "screen";
         }
         SettingsPage {
-            x: 16px + (Ctl.page == "settings" ? root.page-x : 0px);
+            x: Theme.edge + (Ctl.page == "settings" ? root.page-x : 0px);
             y: 60px - self.under;
             under: Theme.glass > 0 ? 60px : 0px;
             opacity: Ctl.page == "settings" ? root.page-e : 1;
-            width: parent.width - 32px;
-            height: parent.height - 76px + self.under;
+            width: parent.width - 2 * Theme.edge;
+            height: parent.height - 60px - Theme.edge + self.under;
             visible: Ctl.page == "settings";
             guide-requested => { Ctl.restart-guide(); }
             update-requested => { Ctl.show-update(); }

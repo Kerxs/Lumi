@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ORG = "LumiPromo"
-ONBOARDING_VERSION = "7"                # xxt-desktop/src/app.rs
+ONBOARDING_VERSION = "8"                # xxt-desktop/src/app.rs
 
 
 def prepare(home: Path, theme: str) -> None:

@@ -32,7 +32,7 @@ REC = SHOTS / "rec"
 ADB = r"D:\Android\platform-tools\adb.exe"
 PKG = "io.github.kerxs.xxtplus"
 APK = Path(r"D:\Claude\xxtplus\android\app\build\outputs\apk")     # ASCII path (Gradle refuses the real one)
-GUIDE_VERSION = 7                       # MainActivity.kt Guide.VERSION
+GUIDE_VERSION = 8                       # MainActivity.kt Guide.VERSION
 FPS = 30
 
 

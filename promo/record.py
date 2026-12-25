@@ -45,7 +45,7 @@ ORG = "XxtplusPromo"
 APP_NAME = "Lumi"
 TEST_KEY = "LumiPromo"
 INSTALL_DIR = Path("D:/Programs") / APP_NAME          # LOCALAPPDATA=D:\ while recording the installer
-ONBOARDING_VERSION = 7                                 # xxt-desktop/src/app.rs
+ONBOARDING_VERSION = 8                                 # xxt-desktop/src/app.rs
 DISCLAIMER_VERSION = 1
 NO_WINDOW = 0x08000000
 

@@ -5,7 +5,7 @@ import { Theme, Icons, Curves } from "theme.slint";
 import { AppButton, IconButton, Card, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, SpinBox, Select, Segmented, SettingRow, SwitchRow, OptionRow, GroupTitle, Divider, Choice, ThreeModes } from "widgets.slint";
 import { Ctl, SettingField, MenuEntry, ProviderPick, BackupItem } from "ctl.slint";
 import { ScrollView } from "scroll.slint";
-import { LookPicture, LookChip, LookRow, AccentPicker } from "look.slint";
+import { LookPicture, LookChip, AccentPicker, ThemeRows, GrayRow, BlackRow, GlassRows } from "look.slint";
 
 component MenuItem inherits Rectangle {
     in property <MenuEntry> entry;
@@ -583,17 +583,15 @@ export component SettingsPage inherits Rectangle {
                     icon: Icons.eye;
                     spacing: 2px;
                     inset: 6px;
-                    LookRow { text: "跟随系统"; split: true; black: Theme.black; current: Ctl.theme-mode == "system"; picked => { Ctl.set-pref("ui/theme", "system"); } }
-                    LookRow { text: "浅色"; current: Ctl.theme-mode == "light"; picked => { Ctl.set-pref("ui/theme", "light"); } }
-                    LookRow { text: "深色"; dark: true; black: Theme.black; current: Ctl.theme-mode == "dark"; picked => { Ctl.set-pref("ui/theme", "dark"); } }
+                    ThemeRows { }
                 }
                 if Ctl.section == "look": Card {
                     title: "深色背景";
                     icon: Icons.hide;
                     spacing: 2px;
                     inset: 6px;
-                    LookRow { text: "深灰"; dark: true; current: !Theme.black; picked => { Ctl.set-pref("ui/black", "false"); } }
-                    LookRow { text: "纯黑"; hint: "OLED 屏幕更省电"; dark: true; black: true; current: Theme.black; picked => { Ctl.set-pref("ui/black", "true"); } }
+                    GrayRow { }
+                    BlackRow { }
                 }
                 if Ctl.section == "look": Card {
                     title: "主题颜色";
@@ -607,17 +605,7 @@ export component SettingsPage inherits Rectangle {
                     icon: Icons.restore;
                     spacing: 2px;
                     inset: 6px;
-                    LookRow { text: "关闭"; dark: Theme.dark; black: Theme.black; current: Ctl.glass == "none"; picked => { Ctl.set-pref("ui/glass", "none"); } }
-                    LookRow { text: "标准"; hint: "弯折少一些，玻璃上的字更清楚"; dark: Theme.dark; black: Theme.black; glass: 1; current: Ctl.glass == "standard"; picked => { Ctl.set-pref("ui/glass", "standard"); } }
-                    LookRow { text: "极致"; hint: "更透，弯折和彩边更明显"; dark: Theme.dark; black: Theme.black; glass: 2; current: Ctl.glass == "ultra"; picked => { Ctl.set-pref("ui/glass", "ultra"); } }
-                    if Ctl.glass-failed: HorizontalLayout {
-                        padding: 8px;
-                        Muted { text: "没有可用的显卡加速，画不出液态玻璃"; color: Theme.warning; }
-                    }
-                    if Platform.os == OperatingSystemType.macos && Theme.glass > 0: HorizontalLayout {
-                        padding: 8px;
-                        Muted { text: Ctl.glass-native ? "标题栏和弹窗正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
-                    }
+                    GlassRows { }
                 }
                 if Ctl.section == "look": Card {
                     title: "动画";

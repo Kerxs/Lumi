@@ -103,6 +103,24 @@ fun AppearancePage() {
         LookPicture(2.3.dp, c)
         LookNow(c)
     }
+    LookCards()
+    RowsCard("动画", icon = Icons.Filled.PlayArrow) {
+        SwitchRow("界面动画", "页面和卡片的过渡；关掉后立即切换", UiPrefs.motion) { set { UiPrefs.motion = it } }
+        RowDivider()
+        SwitchRow("启动动画", "打开应用时播放图标动画", UiPrefs.splash) { set { UiPrefs.splash = it } }
+    }
+    RowsCard("提醒", icon = Icons.Filled.Notifications) {
+        SwitchRow("运行结束提醒", "任务结束时用系统通知告诉你", UiPrefs.alertOnFinish) { set { UiPrefs.alertOnFinish = it } }
+    }
+}
+
+/** What there is to choose, on the page above and in the guide after updating. */
+@Composable
+fun LookCards() {
+    val ctx = LocalContext.current
+    val c = X.colors
+    fun set(change: () -> Unit) { change(); UiPrefs.save(ctx) }
+
     RowsCard("明暗", icon = Icons.Filled.Visibility) {
         Options {
             LookRow("跟随系统", UiPrefs.theme == "system", dark = false, split = true) { set { UiPrefs.theme = "system" } }
@@ -125,14 +143,6 @@ fun AppearancePage() {
         }
         val limits = glassLimits()
         if (UiPrefs.glass != "none" && limits.isNotEmpty()) Cell { Text(limits, color = c.warning, fontSize = 12.sp, lineHeight = 17.sp) }
-    }
-    RowsCard("动画", icon = Icons.Filled.PlayArrow) {
-        SwitchRow("界面动画", "页面和卡片的过渡；关掉后立即切换", UiPrefs.motion) { set { UiPrefs.motion = it } }
-        RowDivider()
-        SwitchRow("启动动画", "打开应用时播放图标动画", UiPrefs.splash) { set { UiPrefs.splash = it } }
-    }
-    RowsCard("提醒", icon = Icons.Filled.Notifications) {
-        SwitchRow("运行结束提醒", "任务结束时用系统通知告诉你", UiPrefs.alertOnFinish) { set { UiPrefs.alertOnFinish = it } }
     }
 }
 

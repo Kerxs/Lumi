@@ -1,5 +1,5 @@
 // First-run guide: 欢迎与声明 → 账号 → 答题来源 → 开始使用, plus the
-// pages only users of an older guide see (自动完成, 匿名统计). Which pages and in which order
+// pages only users of an older guide see (自动完成, 匿名统计, 新功能). Which pages and in which order
 // comes from the controller (ONBOARDING_STEPS); this file draws the current one.
 
 import { Theme, Icons, Curves } from "theme.slint";
@@ -7,6 +7,7 @@ import { AppButton, Label, Muted, Glyph, AppTextField, AppSwitch, AppCheckBox, C
 import { Ctl } from "ctl.slint";
 import { FieldRow } from "settings.slint";
 import { ScreenStep } from "screenread.slint";
+import { ThemeRows, GrayRow, BlackRow, GlassRows, AccentPicker } from "look.slint";
 import { ScrollView } from "scroll.slint";
 
 component Heading inherits VerticalLayout {
@@ -250,11 +251,79 @@ component UpgradePage inherits VerticalLayout {
     Feature { glyph: Icons.download; text: "热更新下载时左上角图标变成进度环，下载好就直接显示更新内容。"; }
 }
 
+// The update guide of 1.2.0: what is new, the look to choose at once, and 屏幕读题.
+component Upgrade120Page inherits VerticalLayout {
+    spacing: Theme.fit(10px, 14px);
+    alignment: start;
+    Heading {
+        title: "Lumi 1.2.0 新功能";
+        text: "换了一套新外观，颜色和玻璃都能自己选，还修好了一批答题和章节检测的问题。";
+    }
+    VerticalLayout {
+        spacing: 10px;
+        Feature { glyph: Icons.star; title: "全新外观"; text: "新图标、新的卡片和设置页，“运行”页改名“课程任务”。默认深色，也可以选浅色；以前选过的不变。"; }
+        Feature { glyph: Icons.palette; title: "主题颜色"; text: "默认黑白，另有 7 种颜色，也可以自己调。"; }
+        Feature { glyph: Icons.restore; title: "液态玻璃"; text: "标题栏、弹窗和按钮变成玻璃，内容从下面经过时在边缘弯折、散出彩色。默认关闭。"; }
+        Feature { glyph: Icons.play; title: "动画更连贯"; text: "换页、卡片、弹窗和按钮用同一套节奏，不喜欢可以关掉。"; }
+        if Ctl.screen-available: Feature { glyph: Icons.quiz; title: "屏幕读题"; text: "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。默认关闭。"; }
+    }
+    SectionTitle { text: "其他改进"; }
+    VerticalLayout {
+        spacing: 6px;
+        Muted { color: Theme.text; text: "· 填空题按超星的格式逐空提交，不再存成空白；选择题对答案更准。"; }
+        Muted { color: Theme.text; text: "· 章节检测遇到验证码、已截止或次数用完时不再反复提交，会提醒你处理，其他章节照常进行。"; }
+        Muted { color: Theme.text; text: "· 去掉已经失效的视频倍速，视频按 1 倍速看完；电脑睡眠的时间不再算成观看时长。"; }
+    }
+}
+
+component UpgradeLookPage inherits VerticalLayout {
+    spacing: Theme.fit(10px, 14px);
+    alignment: start;
+    Heading {
+        title: "选一个喜欢的外观";
+        text: "点一下马上生效，之后也能在“设置 → 外观与动画”里修改。";
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            // both columns as wide, whatever is in them
+            horizontal-stretch: 1;
+            preferred-width: 1px;
+            alignment: start;
+            spacing: 6px;
+            SectionTitle { text: "明暗"; }
+            ThemeRows { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 1px;
+            alignment: start;
+            spacing: 6px;
+            SectionTitle { text: "液态玻璃"; }
+            GlassRows { narrow: true; }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        SectionTitle { text: "深色背景"; }
+        HorizontalLayout {
+            spacing: 16px;
+            GrayRow { horizontal-stretch: 1; preferred-width: 1px; }
+            BlackRow { horizontal-stretch: 1; preferred-width: 1px; }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        SectionTitle { text: "主题颜色"; }
+        AccentPicker { }
+    }
+}
+
 component UpgradeScreenPage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
     Heading {
-        title: "Lumi 1.2.0 新功能：屏幕读题";
+        title: "屏幕读题";
         text: "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。";
     }
     HorizontalLayout {
@@ -375,11 +444,15 @@ component StartPage inherits VerticalLayout {
 }
 
 export component Onboarding inherits Rectangle {
+    // seven steps (from a very old version) do not fit a small window with all their names
+    property <bool> names: root.width > Ctl.guide-steps.length * 130px + 80px;
+    property <bool> update-page: Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings"
+        || Ctl.guide-step == "upgrade_120" || Ctl.guide-step == "upgrade_look" || Ctl.guide-step == "upgrade_screen";
     background: Theme.bg;
     TouchArea { }
     VerticalLayout {
-        padding: 24px;
-        spacing: 16px;
+        padding: Theme.fit(14px, 24px);
+        spacing: Theme.fit(10px, 16px);
         alignment: stretch;
         // step dots
         HorizontalLayout {
@@ -424,7 +497,7 @@ export component Onboarding inherits Rectangle {
                         color: i == Ctl.guide-index ? Theme.accent-text : Theme.muted;
                     }
                 }
-                Label {
+                if root.names || i == Ctl.guide-index: Label {
                     text: s;
                     font-size: 12px;
                     color: i == Ctl.guide-index ? Theme.text : Theme.muted;
@@ -450,7 +523,7 @@ export component Onboarding inherits Rectangle {
             // the update pages are short: their card fits them (centred) instead of filling the window.
             // In a short window (high display scaling) the card gets smaller and scrolls: it must
             // never push the buttons below out of the window (issue #4).
-            if Ctl.guide-step == "upgrade" || Ctl.guide-step == "upgrade_settings" || Ctl.guide-step == "upgrade_screen": VerticalLayout {
+            if root.update-page: VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: min(640px, root.width - 48px);
@@ -465,15 +538,17 @@ export component Onboarding inherits Rectangle {
                         width: parent.width;
                         height: parent.height;
                         upgrade-content := VerticalLayout {
-                            padding: 28px;
+                            padding: Theme.fit(20px, 28px);
                             if Ctl.guide-step == "upgrade": UpgradePage { }
                             if Ctl.guide-step == "upgrade_settings": UpgradeSettingsPage { }
+                            if Ctl.guide-step == "upgrade_120": Upgrade120Page { }
+                            if Ctl.guide-step == "upgrade_look": UpgradeLookPage { }
                             if Ctl.guide-step == "upgrade_screen": UpgradeScreenPage { }
                         }
                     }
                 }
             }
-            if Ctl.guide-step != "upgrade" && Ctl.guide-step != "upgrade_settings" && Ctl.guide-step != "upgrade_screen": Rectangle {
+            if !root.update-page: Rectangle {
                 width: min(640px, root.width - 48px);
                 background: Theme.surface;
                 border-radius: Theme.radius-large;
@@ -481,7 +556,7 @@ export component Onboarding inherits Rectangle {
                 border-color: Theme.border;
                 ScrollView {
                     VerticalLayout {
-                        padding: 28px;
+                        padding: Theme.fit(20px, 28px);
                         if Ctl.guide-step == "welcome": WelcomePage { }
                         if Ctl.guide-step == "account": AccountPage { }
                         if Ctl.guide-step == "auto": AutoPage { }

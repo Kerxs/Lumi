@@ -63,8 +63,16 @@ export global Theme {
 
     out property <length> radius: 12px;
     out property <length> radius-large: 18px;
-    out property <length> gap: 12px;
-    out property <length> pad: 16px;
+    // the spaces between things give way in a small window, the words do not: 0 in one of 960 by 640,
+    // 1 from 1260 by 810 on (app.slint sets it)
+    in-out property <float> room: 1;
+    pure public function fit(small: length, large: length) -> length {
+        return Math.round((small + (large - small) * root.room) / 1px) * 1px;
+    }
+    out property <length> gap: fit(8px, 12px);
+    out property <length> pad: fit(12px, 16px);
+    // from the window's edge to the pages
+    out property <length> edge: fit(12px, 16px);
 
     out property <duration> fast: motion ? 140ms : 0ms;
     out property <duration> normal: motion ? 240ms : 0ms;

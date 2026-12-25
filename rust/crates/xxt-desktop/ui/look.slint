@@ -135,9 +135,44 @@ export component LookRow inherits OptionRow {
     in property <bool> black;
     in property <bool> split;
     in property <int> glass;
-    min-height: 58px;
+    min-height: Theme.fit(50px, 58px);
     pad: 8px;
     LookPicture { dark: root.dark; black: root.black; split: root.split; glass: root.glass; }
+}
+
+// What there is to choose, in 设置 → 外观与动画 and in the guide after updating.
+export component ThemeRows inherits VerticalLayout {
+    spacing: 2px;
+    LookRow { text: "跟随系统"; split: true; black: Theme.black; current: Ctl.theme-mode == "system"; picked => { Ctl.set-pref("ui/theme", "system"); } }
+    LookRow { text: "浅色"; current: Ctl.theme-mode == "light"; picked => { Ctl.set-pref("ui/theme", "light"); } }
+    LookRow { text: "深色"; dark: true; black: Theme.black; current: Ctl.theme-mode == "dark"; picked => { Ctl.set-pref("ui/theme", "dark"); } }
+}
+
+export component GrayRow inherits LookRow {
+    text: "深灰"; dark: true; current: !Theme.black;
+    picked => { Ctl.set-pref("ui/black", "false"); }
+}
+
+export component BlackRow inherits LookRow {
+    text: "纯黑"; hint: "OLED 屏幕更省电"; dark: true; black: true; current: Theme.black;
+    picked => { Ctl.set-pref("ui/black", "true"); }
+}
+
+export component GlassRows inherits VerticalLayout {
+    // in half the width
+    in property <bool> narrow;
+    spacing: 2px;
+    LookRow { text: "关闭"; dark: Theme.dark; black: Theme.black; current: Ctl.glass == "none"; picked => { Ctl.set-pref("ui/glass", "none"); } }
+    LookRow { text: "标准"; hint: root.narrow ? "弯折少一些，字更清楚" : "弯折少一些，玻璃上的字更清楚"; dark: Theme.dark; black: Theme.black; glass: 1; current: Ctl.glass == "standard"; picked => { Ctl.set-pref("ui/glass", "standard"); } }
+    LookRow { text: "极致"; hint: "更透，弯折和彩边更明显"; dark: Theme.dark; black: Theme.black; glass: 2; current: Ctl.glass == "ultra"; picked => { Ctl.set-pref("ui/glass", "ultra"); } }
+    if Ctl.glass-failed: HorizontalLayout {
+        padding: 8px;
+        Muted { text: "没有可用的显卡加速，画不出液态玻璃"; color: Theme.warning; }
+    }
+    if Platform.os == OperatingSystemType.macos && Theme.glass > 0: HorizontalLayout {
+        padding: 8px;
+        Muted { text: Ctl.glass-native ? "标题栏和弹窗正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
+    }
 }
 
 // A round colour; the chosen one has a ring and a tick.

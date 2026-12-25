@@ -118,7 +118,7 @@ component TaskList inherits Card {
     subtitle: Ctl.tasks.length == 0 ? "开始运行后显示正在处理的视频和任务" : Ctl.tasks.length + " 项";
     icon: Icons.list;
     ListView {
-        min-height: 60px;
+        min-height: Theme.fit(40px, 60px);
         for t in Ctl.tasks: VerticalLayout {
             padding-bottom: 6px;
             TaskRow { item: t; }
@@ -168,7 +168,7 @@ component LogPanel inherits Card {
                     follow.running = true;
                 }
             }
-            min-height: 80px;
+            min-height: Theme.fit(48px, 80px);
             for l in Ctl.logs: HorizontalLayout {
                 spacing: 8px;
                 padding-bottom: 3px;
@@ -573,11 +573,11 @@ export component DashboardPage inherits Rectangle {
             BasicParams { }
             TaskList {
                 vertical-stretch: 1;
-                min-height: 150px;
+                min-height: Theme.fit(96px, 150px);
             }
             LogPanel {
                 vertical-stretch: 2;
-                min-height: 160px;
+                min-height: Theme.fit(136px, 160px);
             }
         }
         }
