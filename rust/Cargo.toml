@@ -4,7 +4,7 @@ members = ["crates/xxt-core", "crates/xxt-onnx", "crates/xxt-worker", "crates/xx
 exclude = ["patches/parley_engine", "patches/i-slint-backend-winit", "patches/i-slint-renderer-femtovg", "patches/femtovg"]
 
 [workspace.package]
-version = "1.2.0-Beta5"
+version = "1.2.0-Beta6"
 edition = "2021"
 license = "GPL-3.0"
 

@@ -438,6 +438,9 @@ pub fn fill_actions(it: &Item) -> Vec<Action> {
     }
 }
 
+/// How many times the page is read for the answers just filled, 400 ms apart, before one counts as not filled.
+const FILLED_READS: usize = 12;
+
 /// After filling: does the page now show the answer? (Unknown states count as filled.)
 fn filled(it: &Item, again: &Page) -> bool {
     let Some(now) = again.items.iter().find(|i| i.q.title == it.q.title) else {
@@ -668,10 +671,11 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, report: &mut dyn
                 };
             }
             if !by_points {
-                // The page's accessibility tree catches up a moment after a click: look again a
-                // few times before calling an answer not filled.
+                // The page's accessibility tree catches up a moment after a click, on a slow computer
+                // some seconds: look again before calling an answer not filled. It is not filled a
+                // second time: a click that shows late would be undone.
                 let mut again = Page::default();
-                for _ in 0..4 {
+                for _ in 0..FILLED_READS {
                     screen.pause(400);
                     again = parse(&screen.snapshot()?);
                     let all_in = fresh
@@ -684,6 +688,9 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, report: &mut dyn
                 }
                 for it in fresh.iter_mut().filter(|i| i.answer.is_some() && i.state == State::Read) {
                     it.state = if filled(it, &again) { State::Filled } else { State::Failed };
+                    if it.state == State::Failed {
+                        warn!("屏幕读题：第 {} 题填写后页面上没有显示出来", it.q.id);
+                    }
                 }
                 last = again;
             } else {
@@ -960,6 +967,8 @@ mod tests {
         empty_reads: usize,
         /// reads after 交卷 before the confirm dialog is in the tree
         dialog_late: usize,
+        /// reads after filling that still show the page as it was (a slow computer)
+        shown_late: usize,
     }
     impl Fake {
         fn new(pages: Vec<Snapshot>) -> Self {
@@ -972,6 +981,7 @@ mod tests {
                 log: vec![],
                 empty_reads: 0,
                 dialog_late: 0,
+                shown_late: 0,
             }
         }
     }
@@ -980,6 +990,10 @@ mod tests {
             if self.empty_reads > 0 {
                 self.empty_reads -= 1;
                 return Ok(Snapshot::default());
+            }
+            if self.shown_late > 0 && !self.log.is_empty() {
+                self.shown_late -= 1;
+                return Ok(self.pages[self.page].clone());
             }
             let mut s = self.snap.clone();
             if self.dialog {
@@ -1117,6 +1131,32 @@ mod tests {
         assert_eq!((sum.total, sum.filled), (5, 5), "{sum:?}");
         assert!(sum.submitted, "{sum:?}");
         assert_eq!(fake.submitted, 1);
+    }
+
+    #[test]
+    fn answers_that_show_late_are_waited_for_and_not_filled_twice() {
+        let _d = data_dir();
+        let srv = adapter(ALL);
+        let t = tiku(&srv);
+        let opts = Options {
+            auto_fill: true,
+            auto_submit: true,
+            delay: 0.0,
+        };
+        let mut fake = Fake::new(vec![exam()]);
+        fake.shown_late = 8;
+        let sum = run(&mut fake, &t, opts, &mut |_| {}).unwrap();
+        assert_eq!((sum.filled, sum.failed), (5, 0), "{sum:?}");
+        assert!(sum.submitted, "{sum:?}");
+        let once = fake.log.len();
+
+        // never shown: said so, and not submitted
+        let mut fake = Fake::new(vec![exam()]);
+        fake.shown_late = usize::MAX;
+        let sum = run(&mut fake, &t, opts, &mut |_| {}).unwrap();
+        assert!(sum.failed > 0 && !sum.submitted, "{sum:?}");
+        assert_eq!(fake.submitted, 0);
+        assert!(fake.log.len() < once, "filled a second time: {:?}", fake.log);
     }
 
     #[test]

@@ -51,14 +51,17 @@ impl Pane {
     fn new(mtm: MainThreadMarker, window: &NSView, level: i32, dark: bool) -> Self {
         let cover = Cover::new(mtm, window.bounds());
         let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), window.bounds());
-        glass.setStyle(if level > 1 {
-            NSGlassEffectViewStyle::Clear
-        } else {
-            NSGlassEffectViewStyle::Regular
-        });
-        // left alone it is darker than a light page
-        if !dark {
-            glass.setTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.5)));
+        // not Clear: it only bends what is under it, and the words there mix with the dialog's
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        // left alone it is darker than a light page; 标准 has more of the pane's own colour
+        let own = match (dark, level > 1) {
+            (true, true) => None,
+            (true, false) => Some((0.19, 0.5)),
+            (false, true) => Some((1.0, 0.5)),
+            (false, false) => Some((1.0, 0.7)),
+        };
+        if let Some((white, alpha)) = own {
+            glass.setTintColor(Some(&NSColor::colorWithWhite_alpha(white, alpha)));
         }
         let words = NSView::initWithFrame(NSView::alloc(mtm), window.bounds());
         words.setWantsLayer(true);

@@ -112,7 +112,7 @@
   - 各平台数值相同（dp，σ 是标准差）：标准 底栏 边缘 16、弯折 28、底色 0.56（顶部 0.62），弹窗 20 / 34 / 0.70，散色 0.30、边缘 σ 1.4、中间 σ 12、keep 0.8；极致 18 / 34 / 0.46（0.52），24 / 44 / 0.60，0.36、1.1、10、0.9。写在 `Glass.kt`、`glass.rs`、`glasspane.rs` 三处，一起改。
   - 按钮不模糊：边缘不超过半高的一半，否则会取到按钮外面。没有自己颜色的按钮底色是半透明的（文字颜色 6%，深色 8.5%），透出下面的玻璃或卡片；上亮下暗要很轻（亮底 30% / 5%，暗底 10% / 12%），否则像旧式的凸起按钮。
   - 阴影只画在玻璃外面：画在下面会透出来，把颜色压暗。电脑版由渲染器处理（`draw_box_shadow` 的 `Lumi:`）。
-  - 有系统原生的就用原生（`glassEffect`：iOS 26；`NSGlassEffectView`：macOS 26；`uiMaterial.ImmersiveMaterial`：鸿蒙 API 26 且设备支持），否则用内置的：
+  - 有系统原生的就用原生（`glassEffect`：iOS 26；`NSGlassEffectView`：macOS 26；`uiMaterial.ImmersiveMaterial`：鸿蒙 API 26 且设备支持），否则用内置的。系统的只用标准的那种（iOS / macOS 的 regular，鸿蒙 THIN / REGULAR），不用最透的（clear、ULTRA_THIN）：它几乎不模糊，下面的字会和弹窗上的字混在一起；“标准”档再加一层底色。内置的：
     安卓 `Glass.kt`（Backdrop 2.0.1 + AGSL；13 以下只有模糊，12 以下实色；2.0.2 要 compileSdk 37.2）；电脑 `glass.rs` + `rust/patches` 的 `lens_path`（要显卡，`glass::ready()`）；iOS 26 以下和鸿蒙：截下面的画面交给核心 `glasspane.rs`（FFI `lumi_glass`），`Glass.swift` / `Glass.ets`。
   - macOS：界面自绘，玻璃上的字和玻璃下的页面在同一张画面里，所以渲染器把一帧在最上面那块玻璃处切开（`rust/patches/README.md`），`macglass.rs` 把系统玻璃夹在中间。只有最上面一块用系统的，按钮和被弹窗盖住的标题栏用内置的。系统的玻璃在浅色下比页面暗，要加白色（`setTintColor`）。窗口在事件循环转起来之后才建好，要用窗口的启动步骤放在 `main.rs` 的 `when_there` 里，否则圆角和玻璃会丢。截图（`snap`）不切，看到的是内置的；真实窗口看 CI 的 `macos-glass`（`packaging/macos/ci_glass.sh`）；那里的虚拟机把系统玻璃只画成模糊，看不到弯折（对照不经过应用的 `probe.png`）。
   - 鸿蒙截图：`getComponentSnapshot().get` 同时给 `region` 和 `scale` 会截错位置，要先截再缩小；用异步的，同步的会卡住界面约 0.1 秒。没有滚动也会变的页面（运行中）每秒刷新一次。

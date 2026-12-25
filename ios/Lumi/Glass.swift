@@ -203,7 +203,11 @@ extension View {
         if !GlassLook.shared.on {
             panel(border: Theme.border, radius: radius)
         } else if #available(iOS 26.0, *), GlassLook.native {
-            glassEffect(Prefs.shared.glass == "ultra" ? .clear : .regular, in: .rect(cornerRadius: radius))
+            // not `.clear`: it only bends what is under it, and the words there mix with the dialog's
+            glassEffect(
+                Prefs.shared.glass == "ultra" ? .regular : .regular.tint(Theme.surface.opacity(0.5)),
+                in: .rect(cornerRadius: radius)
+            )
         } else {
             background { DrawnPane(kind: "dialog", radius: radius) }
         }

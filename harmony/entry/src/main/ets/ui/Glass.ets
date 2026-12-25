@@ -145,11 +145,12 @@ export const glass: Glass = new Glass();
 
 /** The system's material as the ground of what floats. */
 class Material implements AttributeModifier<CommonAttribute> {
-  private clear: boolean = prefs.glass === 'ultra';
+  private thin: boolean = prefs.glass === 'ultra';
 
   applyNormalAttribute(it: CommonAttribute): void {
     it.systemMaterial(new uiMaterial.ImmersiveMaterial({
-      style: this.clear ? uiMaterial.ImmersiveStyle.ULTRA_THIN : uiMaterial.ImmersiveStyle.REGULAR
+      // not ULTRA_THIN: the words under a dialog would mix with its own
+      style: this.thin ? uiMaterial.ImmersiveStyle.THIN : uiMaterial.ImmersiveStyle.REGULAR
     }));
   }
 }
