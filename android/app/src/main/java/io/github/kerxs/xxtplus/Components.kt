@@ -368,7 +368,7 @@ fun XButton(
     var finger by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(source) { source.interactions.collect { if (it is PressInteraction.Press) finger = it.pressPosition } }
     val alpha by animateFloatAsState(if (enabled) 1f else 0.55f, m.fastSpec(), label = "btnAlpha")
-    val ground = stateColor(if (pressed && !glass) press else base, kind to pressed)
+    val ground = stateColor(if (glass && kind == Kind.Secondary) clearGround(c, pressed) else if (pressed && !glass) press else base, Triple(kind, pressed, glass))
     Box(
         modifier
             .scale(scale)

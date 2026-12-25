@@ -154,17 +154,22 @@ class Material implements AttributeModifier<CommonAttribute> {
   }
 }
 
+/** The ground of a plain button of glass: the text's colour at 6 % (dark 8.5 %), so that the pane or the card under it is seen. */
+export function clearGround(pressed: boolean): string {
+  return theme.dark ? (pressed ? '#23F5F5F5' : '#16F5F5F5') : pressed ? '#18111111' : '#0F111111';
+}
+
 /** The ground of a button: `color`, with 液态玻璃 in the system's material or with a little light on it. */
 export class Pressable implements AttributeModifier<ButtonAttribute> {
   private glass: boolean = glass.on;
-  private dark: boolean = theme.dark;
   private color: string;
   private bright: boolean;
   private plain: boolean;
 
   constructor(color: string, plain: boolean) {
     this.color = color;
-    this.bright = parseInt(color.substring(color.length - 6), 16) > 0x808080; // shade makes a bright one look dirty
+    // a bright ground cannot get brighter, and shade makes it look dirty; on a dark one much light looks like dust
+    this.bright = color.length > 7 ? !theme.dark : parseInt(color.substring(1), 16) > 0x808080;
     this.plain = plain;
   }
 
@@ -181,7 +186,7 @@ export class Pressable implements AttributeModifier<ButtonAttribute> {
     } else {
       it.backgroundColor(this.color).linearGradient({
         direction: GradientDirection.Bottom,
-        colors: [[this.dark ? '#24FFFFFF' : '#4DFFFFFF', 0], ['#00FFFFFF', 0.5], ['#00000000', 0.5], [this.bright ? '#0D000000' : '#33000000', 1]]
+        colors: [[this.bright ? '#4DFFFFFF' : '#1AFFFFFF', 0], ['#00FFFFFF', 0.5], ['#00000000', 0.5], [this.bright ? '#0D000000' : '#1F000000', 1]]
       });
     }
   }

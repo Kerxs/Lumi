@@ -36,7 +36,7 @@ mod text;
 
 mod error;
 pub use error::ErrorKind;
-pub use filters::Lens;
+pub use filters::{Frost, Lens};
 
 pub use text::{
     Align, Atlas, Baseline, DrawCommand, FontId, FontMetrics, GlyphDrawCommands, Quad, RenderMode, VariationAxisInfo,

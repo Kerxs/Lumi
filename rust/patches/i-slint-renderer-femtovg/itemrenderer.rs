@@ -580,7 +580,20 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                 if shadow_options.shape_size().is_empty() {
                     return None;
                 }
-                let fill_paint = self.brush_to_paint(background.clone(), layout.brush_size);
+                // Lumi: a pane of glass has a shadow like anything solid, but only around it: under it
+                // one would be seen through it
+                let pane = crate::glass::styled() && !background.is_opaque();
+                let outline = |by: PhysicalPoint| {
+                    rect_with_radius_to_path(
+                        PhysicalRect::new(by, size * self.scale_factor),
+                        box_shadow.logical_border_radius() * self.scale_factor,
+                    )
+                };
+                let fill_paint = if pane {
+                    None
+                } else {
+                    self.brush_to_paint(background.clone(), layout.brush_size)
+                };
                 let border_paint =
                     self.brush_to_paint(layout.border_color.clone(), layout.brush_size);
                 let shadow_rect = PhysicalRect::from_size(shadow_options.drop_texture_size());
@@ -612,6 +625,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
                     let pad = blur.get() + shadow_options.spread.get();
                     canvas.translate(pad, pad);
+                    if pane {
+                        canvas.fill_path(
+                            &outline(PhysicalPoint::default()),
+                            &femtovg::Paint::color(femtovg::Color::black()),
+                        );
+                    }
                     if !layout.background_rect.is_empty()
                         && let Some(paint) = fill_paint
                     {
@@ -635,14 +654,33 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                     canvas.restore();
                 }
 
-                blur_and_colorize(
+                let shadow_image = blur_and_colorize(
                     &self.canvas,
                     &self.textures_to_delete_after_flush,
                     current_render_target,
                     shadow_image,
                     shadow_options,
-                )
-                .map(ItemGraphicsCacheEntry::Texture)
+                )?;
+                if pane {
+                    let pad = blur.get() + shadow_options.spread.get();
+                    let offset =
+                        LogicalPoint::from_lengths(box_shadow.offset_x(), box_shadow.offset_y())
+                            * self.scale_factor;
+                    let mut canvas = self.canvas.borrow_mut();
+                    canvas.set_render_target(shadow_image.as_render_target());
+                    canvas.save_with(|canvas| {
+                        canvas.reset();
+                        canvas.global_composite_operation(
+                            femtovg::CompositeOperation::DestinationOut,
+                        );
+                        canvas.fill_path(
+                            &outline(PhysicalPoint::new(pad - offset.x, pad - offset.y)),
+                            &femtovg::Paint::color(femtovg::Color::black()),
+                        );
+                    });
+                    canvas.set_render_target(current_render_target);
+                }
+                Some(ItemGraphicsCacheEntry::Texture(shadow_image))
             },
         );
 

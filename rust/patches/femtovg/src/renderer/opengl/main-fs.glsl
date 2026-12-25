@@ -45,6 +45,12 @@ uniform vec4 frag[UNIFORMARRAY_SIZE];
 #define lensBend feather
 #define lensSpread conicStartAngle
 #define lensGain frag[5].w
+// and of its frosted middle, where a blur keeps its kernel
+#define lensOwn imageBlurFilterDirection.x
+#define lensTint imageBlurFilterDirection.y
+#define lensKeep imageBlurFilterSigma
+#define lensLively imageBlurFilterCoeff.x
+#define lensFrosted imageBlurFilterCoeff.y
 
 uniform sampler2D tex;
 uniform sampler2D glyphtex;
@@ -430,12 +436,38 @@ vec2 lensGradient(vec2 at, float rad) {
     return sign(at) * vec2(across, 1.0 - across);
 }
 
+#if SELECT_SHADER == SHADER_TYPE_FillBlur
+// what lies under the pane: before the frost was drawn over it, if it has any
+vec4 lensTap(vec2 pos) {
+    return lensFrosted > 0.5 ? texture2D(glyphtex, pos / extent) : blurTap(pos);
+}
+#else
+#define lensTap blurTap
+#endif
+
+// what the rim shows of a place: never more than the same light in the frosted middle, so that over a plain
+// ground the two are alike
+vec3 lensShown(vec3 seen) {
+    return min(seen * lensKeep, mix(seen, vec3(lensTint), lensOwn));
+}
+
 vec4 renderLens(vec2 pos) {
     vec2 at = pos - lensCenter;
     float depth = max(-sdroundrect(at, lensHalf, lensRadius), 0.0);
+    vec4 flat_ = blurTap(pos);
+    vec3 light = min(flat_.rgb * lensGain, vec3(1.0));
+    vec3 ground = vec3(0.0);
+    float rim = 1.0;
+    if (lensFrosted > 0.5) {
+        rim = 1.0 - smoothstep(0.25 * lensBand, lensBand, depth);
+        float grey = dot(light, vec3(0.2126, 0.7152, 0.0722));
+        vec3 lively = clamp(mix(vec3(grey), light, lensLively), 0.0, 1.0);
+        // light that is far from the pane's own (white under a dark one) would swallow the words on it
+        float own = lensOwn + (1.0 - lensOwn) * 0.75 * (1.0 - rim) * (grey - lensTint) * (grey - lensTint);
+        ground = max(mix(lively, vec3(lensTint), own) - rim * lensShown(light), vec3(0.0));
+    }
     if (depth >= lensBand) {
-        vec4 flat_ = blurTap(pos);
-        return vec4(min(flat_.rgb * lensGain, vec3(1.0)), flat_.a);
+        return vec4(lensFrosted > 0.5 ? ground : light, flat_.a);
     }
     // a quarter circle: flat inside, steep at the very edge
     float x = 1.0 - depth / lensBand;
@@ -447,12 +479,14 @@ vec4 renderLens(vec2 pos) {
     for (int i = 0; i < 15; i++) {
         float k = float(i) / 7.0 - 1.0; // red .. violet, which bends most
         vec3 tone = max(1.0 - abs(vec3(k) - vec3(-0.6, 0.0, 0.6)) / vec3(0.75, 0.7, 0.75), vec3(0.0));
-        vec4 tap = blurTap(pos - outward * (bend * (1.0 + lensSpread * k)));
+        vec4 tap = lensTap(pos - outward * (bend * (1.0 + lensSpread * k)));
         seen += tap.rgb * tone;
         sum += tone;
         alpha += tap.a;
     }
-    return vec4(min(seen / sum * lensGain, vec3(1.0)), alpha / 15.0);
+    seen = min(seen / sum * lensGain, vec3(1.0));
+    if (lensFrosted > 0.5) seen = min(ground + rim * lensShown(seen), vec3(1.0));
+    return vec4(seen, alpha / 15.0);
 }
 
 // A blur's draw as a fill: its texture coordinates carry the fill's fringe,

@@ -20,6 +20,53 @@ pub struct Lens {
     /// How far the pane goes on beyond the path to the left, to the right and above: only the lower
     /// edge is one of glass then, as for a strip across a window. 0 for a whole pane.
     pub beyond: f32,
+    /// Makes the middle of the pane frosted; without it the pane is clear all over.
+    pub frost: Option<Frost>,
+}
+
+/// Lumi: the middle of a pane of [`Lens`]. What lies under it is only a soft light there, so that words on
+/// the pane can be read; the bent rim shows it sharp. Over a plain ground rim and middle are alike.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frost {
+    /// The standard deviation of the blur.
+    pub sigma: f32,
+    /// The pane's own colour: a grey from 0 to 1.
+    pub tint: f32,
+    /// How much of it lies over the light, 0 to 1; more over light that is far from it, like white under a
+    /// dark pane, which would swallow the words on it.
+    pub own: f32,
+    /// How strongly the rim shows what is under it, 0 to 1.
+    pub keep: f32,
+    /// The saturation of the light: 1 for as it is.
+    pub lively: f32,
+}
+
+/// Lumi: what a blur's fill does beyond a plain blur.
+#[derive(Clone, Copy)]
+enum Extra {
+    None,
+    /// Only copies what the lens will read; [`Canvas::blur_fill`] gives the copy back.
+    Grab { bent: f32 },
+    /// The pane's middle and half its size, and the copy taken before the frost was drawn.
+    Lens { lens: Lens, center: [f32; 2], half: [f32; 2], sharp: Option<ImageId> },
+}
+
+impl Extra {
+    /// How far beside the pixel it draws the fill reads.
+    fn reach(self) -> u32 {
+        let bent = match self {
+            Self::None => return 0,
+            Self::Grab { bent } => bent,
+            Self::Lens { lens, .. } => lens.reach(),
+        };
+        bent.ceil() as u32 + 1
+    }
+}
+
+impl Lens {
+    fn reach(&self) -> f32 {
+        self.bend.abs() * (1.0 + self.spread.abs())
+    }
 }
 
 /// A pyramid level: how many times a pass's image is halved along x and
@@ -840,7 +887,8 @@ where
     pub fn blur_rect(&mut self, x: u32, y: u32, width: u32, height: u32, sigma: f32) -> Result<(), ErrorKind> {
         let mut rect = Path::new();
         rect.rect(x as f32, y as f32, width as f32, height as f32);
-        self.blur_fill(&rect, &Transform2D::identity(), false, FillRule::NonZero, sigma, 1.0, None)
+        self.blur_fill(&rect, &Transform2D::identity(), false, FillRule::NonZero, sigma, 1.0, Extra::None)
+            .map(|_| ())
     }
 
     /// Blurs the current render target in place inside `path`, filled with
@@ -863,7 +911,7 @@ where
         let transform = self.state().transform;
         let Transform2D([a, b, c, d, ..]) = transform;
         let sigma = sigma * (a * d - b * c).abs().sqrt();
-        self.blur_fill(path, &transform, true, fill_rule, sigma, self.state().alpha, None)
+        self.blur_fill(path, &transform, true, fill_rule, sigma, self.state().alpha, Extra::None).map(|_| ())
     }
 
     /// Lumi: bends the current render target inside `path`, a rounded
@@ -889,7 +937,23 @@ where
         };
         let alpha = self.state().alpha;
         // No sigma to speak of: both draws take one tap where a blur takes many.
-        self.blur_fill(path, &transform, true, FillRule::NonZero, 1e-3, alpha, Some((lens, center.into(), half)))
+        let draw =
+            |canvas: &mut Self, extra| canvas.blur_fill(path, &transform, true, FillRule::NonZero, 1e-3, alpha, extra);
+        // The rim is read from a copy taken before the frost lies on the target, the middle from the frost.
+        let sharp = match lens.frost {
+            Some(_) => draw(self, Extra::Grab { bent: lens.reach() })?,
+            None => None,
+        };
+        let frosted = match lens.frost {
+            Some(frost) => self.blur_path(path, FillRule::NonZero, frost.sigma),
+            None => Ok(()),
+        };
+        let center = center.into();
+        let bent = frosted.and_then(|()| draw(self, Extra::Lens { lens, center, half, sharp }));
+        if let Some(sharp) = sharp {
+            self.release_transient_image(sharp);
+        }
+        bent.map(|_| ())
     }
 
     /// Blurs the current render target by `sigma` in place inside `path`
@@ -903,29 +967,29 @@ where
         fill_rule: FillRule,
         sigma: f32,
         alpha: f32,
-        lens: Option<(Lens, [f32; 2], [f32; 2])>,
-    ) -> Result<(), ErrorKind> {
+        extra: Extra,
+    ) -> Result<Option<ImageId>, ErrorKind> {
         // An open capture draws into its store, not onto the render target.
         if self.layers.iter().any(|layer| layer.image.is_some()) {
             return Err(ErrorKind::UnsupportedOperation);
         }
         let Some(sigma) = chain_blur_sigma(sigma) else {
-            return Ok(());
+            return Ok(None);
         };
         if alpha <= 0.0 || self.commands_suppressed() {
-            return Ok(());
+            return Ok(None);
         }
         self.reconcile_current_clip_plane();
         let mut shared = None;
         let (clip, path_cache, fringe_width) = self.fill_outline(path, transform, anti_alias, fill_rule, &mut shared);
         let Some([x, y, width, height]) = self.fill_region(path_cache.expanded_bounds(), &clip) else {
-            return Ok(());
+            return Ok(None);
         };
         let (target_width, target_height) = self.render_target_size();
         let (target_width, target_height) = (target_width as u32, target_height as u32);
         let (right, bottom) = (x + width, y + height);
         // Lumi: a lens reads beside what a clip leaves of it, as far as it bends.
-        let bent = lens.map_or(0, |(lens, ..)| (lens.bend.abs() * (1.0 + lens.spread.abs())).ceil() as u32 + 1);
+        let bent = extra.reach();
         let reach = ((3.0 * sigma).ceil() as u32).max(bent);
         let (left, top) = (x.saturating_sub(reach), y.saturating_sub(reach));
         let src = [
@@ -994,6 +1058,10 @@ where
         });
         cmd.triangles_verts = Some(self.push_device_quad([0, 0, first_width as u32, first_height as u32]));
         self.append_cmd(cmd);
+        // Lumi: with no sigma to speak of there is one pass, and `first` is the whole footprint.
+        if let (Extra::Grab { .. }, Some(copy)) = (extra, x_scratch) {
+            return Ok(Some(copy));
+        }
 
         let (source, y_sigma, flip_y) = match x_scratch {
             Some(x_scratch) => (x_scratch, sigma, true),
@@ -1019,11 +1087,13 @@ where
             &clip,
             self.fringe_width,
         );
-        let fill_params = match lens {
-            Some((lens, center, half)) => {
-                fill_params.with_lens(&lens, sample_transform.transform_point(center[0], center[1]).into(), half)
+        let (fill_params, sharp) = match extra {
+            Extra::Lens { mut lens, center, half, sharp } => {
+                lens.frost = lens.frost.filter(|_| sharp.is_some());
+                let center = sample_transform.transform_point(center[0], center[1]).into();
+                (fill_params.with_lens(&lens, center, half), sharp)
             }
-            None => fill_params,
+            _ => (fill_params, None),
         };
         // Without a fringe, alpha or a clip that ramps, the fill covers every
         // pixel it draws whole, and the blur replaces it.
@@ -1039,6 +1109,8 @@ where
             erase,
         });
         cmd.image = Some(source);
+        // Lumi: the slot of a glyph's texture is free here.
+        cmd.glyph_texture = sharp.map_or(GlyphTexture::None, GlyphTexture::ColorTexture);
         cmd.fill_rule = fill_rule;
         self.push_fill(&mut cmd, &path_cache, fringe_width);
         self.append_cmd(cmd);
@@ -1046,7 +1118,7 @@ where
         for id in x_scratch.into_iter().chain(pyramid.images()) {
             self.release_transient_image(id);
         }
-        Ok(())
+        Ok(None)
     }
 
     /// The pixels of the render target a fill over `bounds`, in device

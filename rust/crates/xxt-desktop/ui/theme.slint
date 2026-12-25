@@ -14,8 +14,10 @@ export global Theme {
     out property <Shades> shades: dark ? dark-shades : light-shades;
     // 液态玻璃 (glass.rs): 0 none, 1 标准, 2 极致. What floats over the pages is glass; cards are not.
     in-out property <int> glass: 0;
-    // how soft what is under it gets
-    out property <length> blur-over: glass == 0 ? 0px : glass > 1 ? 1.8px : 3px;
+    // the topmost pane is the system's own (macOS 26), to which the renderer adds no colour
+    in-out property <bool> glass-native: false;
+    // how soft the edge of a pane shows what is under it; its middle is much softer (glass.rs)
+    out property <length> blur-over: glass == 0 ? 0px : glass > 1 ? 1.1px : 1.4px;
     // 界面动画 off: every transition is instant
     in-out property <bool> motion: true;
     // false while the window is hidden or minimized: endless animations stop
@@ -29,12 +31,17 @@ export global Theme {
     out property <color> surface-alt: dark ? (black ? #191919 : #242424) : #f7f7f7;
     // buttons, number fields and other controls on a card
     out property <color> fill: dark ? (black ? #1f1f1f : #2a2a2a) : #f0f0f0;
+    // the same made of glass: the pane or the card under it is seen
+    out property <color> clear: text.with-alpha(dark ? 0.085 : 0.06);
+    out property <color> clear-hover: text.with-alpha(dark ? 0.13 : 0.1);
     out property <color> sunken: dark ? (black ? #000000 : #0c0c0c) : #f0f0f0;
     out property <color> border: dark ? (black ? #242424 : #2a2a2a) : #e5e5e5;
     out property <color> border-strong: dark ? #3a3a3a : #d4d4d4;
-    // what floats over the pages: solid, or the tint of a pane of glass, a little lighter than the cards,
-    // so that the pane can be seen where nothing passes under it
-    out property <color> over: glass == 0 ? surface : (dark ? (black ? #252525 : #303030) : #ffffff).with-alpha(glass > 1 ? 0.30 : 0.44);
+    // what floats over the pages: solid, or a pane of glass, whose own colour the renderer adds (glass.rs);
+    // glass has no border
+    out property <color> over: glass == 0 ? surface : !glass-native ? transparent
+        : (dark ? (black ? #252525 : #303030) : #ffffff).with-alpha(glass > 1 ? 0.30 : 0.44);
+    out property <color> over-border: glass == 0 ? border : transparent;
     // what dims the window around a dialog: a light one hardly, or it turns grey (glass.rs counts with these)
     out property <color> dim: dark ? #00000060 : #0000001f;
 

@@ -277,7 +277,8 @@ struct Btn: ButtonStyle {
         private var back: Color {
             switch kind {
             case .primary: pressed ? Theme.accentPressed : Theme.accent
-            case .secondary: pressed ? Theme.borderStrong : Theme.fill
+            case .secondary:
+                GlassLook.shared.on ? Theme.clear(pressed: pressed) : pressed ? Theme.borderStrong : Theme.fill
             case .danger: Theme.dangerSoft
             case .warning: Theme.warningSoft
             case .ghost: pressed ? Theme.fill : Color.clear

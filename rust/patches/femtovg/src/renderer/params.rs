@@ -115,6 +115,11 @@ impl Params {
         self.outer_col = [half[0], half[1], lens.radius.min(half[0]).min(half[1]).max(0.0), lens.band];
         self.feather = lens.bend;
         self.conic_start_angle = lens.spread;
+        // what the blur itself does not need: with a lens it takes one tap
+        let frost = lens.frost;
+        self.image_blur_filter_direction = frost.map_or([0.0; 2], |f| [f.own, f.tint]);
+        self.image_blur_filter_sigma = frost.map_or(0.0, |f| f.keep);
+        self.image_blur_filter_coeff = [frost.map_or(1.0, |f| f.lively), f32::from(u8::from(frost.is_some())), 0.0];
         self
     }
 

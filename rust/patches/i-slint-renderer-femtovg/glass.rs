@@ -7,15 +7,31 @@
 use i_slint_core::graphics::{Rgba8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
 
-/// Lengths in logical pixels, the rest as in [`femtovg::Lens`].
+/// What a pane of one kind is like.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Style {
+pub struct Shape {
     /// The width of the curved rim.
     pub band: f32,
     /// How far the very edge moves what is seen through it.
     pub bend: f32,
+    /// How much of the pane's own colour lies over what is seen in its middle, 0 to 1.
+    pub own: f32,
+}
+
+/// Lengths in logical pixels, the rest as in [`femtovg::Lens`] and [`femtovg::Frost`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    /// The strip across the top of the window, and the rim of buttons.
+    pub strip: Shape,
+    /// Dialogs, lists and notes: with words to read.
+    pub dialog: Shape,
     /// How far the colors part, as a part of `bend`.
     pub spread: f32,
+    /// How soft the middle of a pane is (a standard deviation); buttons are clear.
+    pub frost: f32,
+    pub tint: f32,
+    pub keep: f32,
+    pub lively: f32,
     /// How much of the window's light a dialog's dim layer takes, 0 to 1. Through a dialog the page is
     /// seen as it was.
     pub dim: f32,
@@ -76,8 +92,13 @@ pub fn set_host(host: Option<Host>) {
     }
 }
 
+/// Whether panes are glass.
+pub(crate) fn styled() -> bool {
+    STYLE.get().is_some()
+}
+
 pub(crate) fn hosted() -> bool {
-    STYLE.get().is_some() && HOST.with_borrow(Option::is_some)
+    styled() && HOST.with_borrow(Option::is_some)
 }
 
 pub(crate) fn show(above: Option<Above>) {
@@ -113,17 +134,26 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, scale: f32) -> Option<f
     let half = width.min(height) / 2.;
     // a button lies over nothing but its own ground: it must not be bent past that
     let small = !is_pane(width, height, radius, scale);
-    let band = (style.band * scale).min(half * if small { 0.5 } else { 0.84 });
+    let shape = if small || radius <= 0. { style.strip } else { style.dialog };
+    let band = (shape.band * scale).min(half * if small { 0.5 } else { 0.84 });
     if band.is_nan() || band < 1. {
         return None;
     }
+    let dialog = radius / scale > DIALOG_RADIUS && !small;
     Some(femtovg::Lens {
         radius: radius.min(half).max(1.),
         band,
-        bend: (style.bend * scale).min(half * if small { 0.75 } else { 2.1 }),
+        bend: (shape.bend * scale).min(half * if small { 0.75 } else { 2.1 }),
         spread: style.spread,
-        gain: if radius / scale > DIALOG_RADIUS && !small { 1. / (1. - style.dim) } else { 1. },
+        gain: if dialog { 1. / (1. - style.dim) } else { 1. },
         beyond: if radius > 0. { 0. } else { 40. * scale },
+        frost: (!small).then(|| femtovg::Frost {
+            sigma: style.frost * scale,
+            tint: style.tint,
+            own: shape.own,
+            keep: style.keep,
+            lively: style.lively,
+        }),
     })
 }
 
@@ -131,18 +161,32 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, scale: f32) -> Option<f
 mod tests {
     use super::*;
 
+    const STYLE: Style = Style {
+        strip: Shape { band: 16., bend: 30., own: 0.5 },
+        dialog: Shape { band: 20., bend: 40., own: 0.6 },
+        spread: 0.2,
+        frost: 10.,
+        tint: 0.2,
+        keep: 0.9,
+        lively: 1.5,
+        dim: 0.5,
+    };
+
     #[test]
     fn small_panes_are_curved_less() {
         assert_eq!(lens(400., 300., 18., 1.), None, "plain without a style");
-        set_style(Some(Style { band: 20., bend: 40., spread: 0.2, dim: 0.5 }));
+        set_style(Some(STYLE));
         let dialog = lens(800., 600., 27., 1.5).unwrap();
         assert_eq!((dialog.radius, dialog.band, dialog.bend), (27., 30., 60.));
+        assert_eq!(dialog.frost.map(|f| (f.sigma, f.own)), Some((15., 0.6)));
         let chip = lens(120., 30., 40., 1.5).unwrap();
         assert_eq!(chip.radius, 15.);
-        assert!(chip.band <= 7.5 && chip.bend < 15. && chip.gain == 1.);
+        assert!(chip.band <= 7.5 && chip.bend < 15. && chip.gain == 1. && chip.frost.is_none());
         assert_eq!((dialog.beyond, dialog.gain), (0., 2.));
         assert_eq!(lens(200., 300., 12., 1.).unwrap().gain, 1., "a list");
-        assert!(lens(800., 48., 0., 1.).unwrap().beyond > 0., "a strip has only its lower edge");
+        let strip = lens(800., 48., 0., 1.).unwrap();
+        assert!(strip.beyond > 0., "a strip has only its lower edge");
+        assert_eq!((strip.band, strip.frost.map(|f| f.own)), (16., Some(0.5)));
         assert_eq!(lens(800., 1., 9., 1.), None);
         set_style(None);
     }
@@ -157,7 +201,7 @@ mod tests {
             seen.set(seen.get() + 1);
         })));
         assert!(!hosted(), "no glass");
-        set_style(Some(Style { band: 20., bend: 40., spread: 0.2, dim: 0.5 }));
+        set_style(Some(STYLE));
         assert!(hosted());
         show(None);
         assert!(hosted(), "still there after a frame");

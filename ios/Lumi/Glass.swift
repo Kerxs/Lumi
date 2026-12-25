@@ -169,6 +169,33 @@ private struct DrawnPane: View {
     }
 }
 
+/// The ground of a button of glass that the app draws: `color` with a little more light above than below.
+private struct Lit: View {
+    let color: Color
+    @Environment(\.self) private var look
+
+    /// A bright ground cannot get brighter, and shade makes it look dirty; on a dark one much light looks
+    /// like dust.
+    private var bright: Bool {
+        let it = color.resolve(in: look)
+        let own = 0.2126 * it.linearRed + 0.7152 * it.linearGreen + 0.0722 * it.linearBlue
+        return own * it.opacity + (look.colorScheme == .dark ? 0 : 1 - it.opacity) > 0.5
+    }
+
+    var body: some View {
+        ZStack {
+            Capsule().fill(color)
+            Capsule().fill(LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(bright ? 0.3 : 0.1), location: 0), .init(color: .white.opacity(0), location: 0.5),
+                    .init(color: .black.opacity(0), location: 0.5), .init(color: .black.opacity(bright ? 0.05 : 0.12), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            ))
+        }
+    }
+}
+
 extension View {
     /// The ground of a dialog: solid with a thin border, or glass.
     @MainActor @ViewBuilder
@@ -191,16 +218,7 @@ extension View {
         } else if #available(iOS 26.0, *), GlassLook.native {
             glassEffect(.regular.tint(color).interactive(), in: .capsule)
         } else {
-            background {
-                Capsule().fill(color)
-                Capsule().fill(LinearGradient(
-                    stops: [
-                        .init(color: .white.opacity(0.16), location: 0), .init(color: .white.opacity(0), location: 0.5),
-                        .init(color: .black.opacity(0), location: 0.5), .init(color: .black.opacity(0.08), location: 1),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                ))
-            }
+            background { Lit(color: color) }
         }
     }
 

@@ -1,5 +1,7 @@
 package io.github.kerxs.xxtplus
 
+import android.graphics.BlendMode
+import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -39,14 +42,15 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.effect
 import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.max
 import kotlin.math.min
 
 /*
  * 液态玻璃: what floats over the pages (the bars, dialogs, notices) is a thick pane of glass.
- * What passes under it is softened a little, bent at its round edge and parted into its colours there;
- * nothing is painted on the edge. Cards and the background stay as they are. What is under a pane comes
+ * In its middle what passes under it is only a soft light, so that words can be read there; at its round edge
+ * it is sharp, bent and parted into its colours. Nothing is painted on the edge, and over a plain ground edge
+ * and middle are alike. Cards and the background stay as they are. What is under a pane comes
  * from Backdrop (github.com/Kyant0/AndroidLiquidGlass, Apache-2.0), LENS is made from its lens. The same
  * sizes as on the desktop (glass.rs). Without 液态玻璃 what floats is solid.
  */
@@ -61,13 +65,26 @@ fun glassLimits(sdk: Int = Build.VERSION.SDK_INT) = when {
     else -> "这台手机的系统只能做出半透明；模糊要 Android 12，弯折和彩边要 Android 13"
 }
 
-/**
- * A level: how wide the edge is, from how far inside it shows things, how far it parts their colours, how
- * soft they are and how much of the pane's own colour lies over them.
- */
-private class Level(val band: Dp, val bend: Dp, val split: Float, val soft: Dp, val tint: Float)
+/** How wide the edge of a pane is, from how far inside it shows things, how much of its own colour lies over its middle. */
+private class Edge(val band: Dp, val bend: Dp, val own: Float)
 
-private val LEVELS = listOf(Level(24.dp, 60.dp, 0.18f, 5.dp, 0.36f), Level(34.dp, 100.dp, 0.30f, 3.dp, 0.22f))
+/**
+ * A level. [bar]: the bar with the tabs, the strip and buttons; [dialog]: with words to read. [split]: how far the
+ * edge parts the colours; [soft]: how soft it shows things; [frost]: how soft the middle does (standard
+ * deviations); [keep]: how strongly the edge shows them. The same numbers as in glass.rs and glasspane.rs.
+ */
+private class Level(val bar: Edge, val strip: Float, val dialog: Edge, val split: Float, val soft: Dp, val frost: Dp, val keep: Float)
+
+private val LEVELS = listOf(
+    Level(Edge(16.dp, 28.dp, 0.56f), 0.62f, Edge(20.dp, 34.dp, 0.70f), 0.30f, 1.4.dp, 12.dp, 0.8f),
+    Level(Edge(18.dp, 34.dp, 0.46f), 0.52f, Edge(24.dp, 44.dp, 0.60f), 0.36f, 1.1.dp, 10.dp, 0.9f),
+)
+
+/** The saturation of the light in the middle of a pane. */
+private const val LIVELY = 1.5f
+
+/** Android's blur is told a radius: for this standard deviation in pixels. */
+private fun radius(sigma: Float) = max((sigma - 0.5f) / 0.57735f, 0.1f)
 
 private const val SHAPE = """
 uniform float2 size;
@@ -89,55 +106,133 @@ float2 outward(float2 c, float2 h, float r) {
 """
 
 /**
+ * What both halves of a pane know. "shown": what the edge shows of a place, never more than the same light in the
+ * middle, so that over a plain ground the two are alike. "edge": 1 at the very edge, 0 in the middle.
+ */
+private const val PANE = SHAPE + """
+uniform float band;
+uniform float own;
+uniform float tint;
+uniform float keep;
+
+float3 shown(float3 c) { return min(c * keep, mix(c, float3(tint), own)); }
+float edge(float depth) { return 1.0 - smoothstep(0.25 * band, band, depth); }
+"""
+
+/** The soft light all over the pane, less what [LENS] adds at the edge. */
+private const val FROST = "uniform shader content;\n" + PANE + """
+uniform float lively;
+
+half4 main(float2 p) {
+    float2 h = size * 0.5;
+    float2 c = p - offset - h;
+    float rim = edge(inside(c, h, radiusAt(c)));
+    float3 light = float3(content.eval(p).rgb);
+    float grey = dot(light, float3(0.2126, 0.7152, 0.0722));
+    float3 full = clamp(mix(float3(grey), light, lively), 0.0, 1.0);
+    // light that is far from the pane's own (white under a dark one) would swallow the words on it
+    float firm = own + (1.0 - own) * 0.75 * (1.0 - rim) * (grey - tint) * (grey - tint);
+    float3 ground = mix(full, float3(tint), firm) - rim * shown(light);
+    return half4(half3(max(ground, 0.0)), 1.0);
+}"""
+
+/**
  * From Backdrop's lens (Copyright 2025 Kyant, Apache License 2.0; internal/Shaders.kt). Changed: the
  * colours part evenly all along the edge and pass into each other.
  */
-private const val LENS = "uniform shader content;\nuniform float band;\nuniform float bend;\nuniform float split;\n" + SHAPE + """
+private const val BEND = """
+uniform float bend;
+uniform float split;
+
+float4 bent(float2 p, float2 c, float2 h, float r, float depth) {
+    float t = 1.0 - max(depth, 0.0) / band;
+    float by = (1.0 - sqrt(max(1.0 - t * t, 0.0))) * bend;
+    float2 n = outward(c, h, r);
+    float4 seen = float4(0.0);
+    float4 sum = float4(0.0);
+    for (int i = 0; i < 15; i++) {
+        float k = float(i) / 7.0 - 1.0;             // red .. violet, which bends most
+        float4 tone = max(1.0 - abs(float4(k) - float4(-0.6, 0.0, 0.6, 0.0)) / float4(0.75, 0.7, 0.75, 1.1), 0.0);
+        seen += float4(content.eval(p - n * (by * (1.0 + split * k)))) * tone;
+        sum += tone;
+    }
+    return seen / sum;
+}
+"""
+
+/** The edge of a pane, to be added to [FROST]. */
+private const val LENS = "uniform shader content;\n" + PANE + BEND + """
+half4 main(float2 p) {
+    float2 h = size * 0.5;
+    float2 c = p - offset - h;
+    float r = radiusAt(c);
+    float depth = inside(c, h, r);
+    if (depth >= band) return half4(0.0, 0.0, 0.0, 1.0);
+    return half4(half3(edge(depth) * shown(bent(p, c, h, r, depth).rgb)), 1.0);
+}"""
+
+/** A button: clear all over. Its ground may be one that lets things through: then how much so is bent with the colours. */
+private const val DROP = "uniform shader content;\nuniform float band;\n" + SHAPE + BEND + """
 half4 main(float2 p) {
     float2 h = size * 0.5;
     float2 c = p - offset - h;
     float r = radiusAt(c);
     float depth = inside(c, h, r);
     if (depth >= band) return content.eval(p);
-    float t = 1.0 - max(depth, 0.0) / band;
-    float by = (1.0 - sqrt(max(1.0 - t * t, 0.0))) * bend;
-    float2 n = outward(c, h, r);
-    float3 seen = float3(0.0);
-    float3 sum = float3(0.0);
-    for (int i = 0; i < 15; i++) {
-        float k = float(i) / 7.0 - 1.0;             // red .. violet, which bends most
-        float3 tone = max(1.0 - abs(float3(k) - float3(-0.6, 0.0, 0.6)) / float3(0.75, 0.7, 0.75), 0.0);
-        seen += float3(content.eval(p - n * (by * (1.0 + split * k))).rgb) * tone;
-        sum += tone;
-    }
-    return half4(half3(seen / sum), 1.0);
+    float4 it = bent(p, c, h, r, depth);
+    return half4(half3(min(it.rgb, float3(it.a))), it.a);
 }"""
 
-/** [strip]: only the lower edge is one of glass, the others are the window's; so the pane goes on beyond them. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class Optics(private val level: Level, private val strip: Boolean) {
+private fun RuntimeShader.shape(shape: CornerBasedShape, size: Size, density: Density, offset: Float, beyond: Float = 0f) = with(density) {
+    val half = size.minDimension / 2
+    setFloatUniform("size", size.width + 2 * beyond, size.height + beyond)
+    setFloatUniform("offset", offset - beyond, offset - beyond)
+    setFloatUniform("radii", min(shape.topStart.toPx(size, this), half), min(shape.topEnd.toPx(size, this), half),
+        min(shape.bottomEnd.toPx(size, this), half), min(shape.bottomStart.toPx(size, this), half))
+}
+
+/** A pane. For a strip only the lower edge is one of glass, the others are the window's; so the pane goes on beyond them. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class Optics(private val level: Level, private val kind: Floats) {
+    private val frost = RuntimeShader(FROST)
     private val lens = RuntimeShader(LENS)
+    private val edge = if (kind == Floats.Dialog) level.dialog else level.bar
 
-    private fun RuntimeShader.shape(shape: CornerBasedShape, size: Size, density: Density, offset: Float) = with(density) {
+    /** [offset]: how much larger than the pane the picture is that the effect gets, on each side; [tint]: a grey. */
+    fun effect(shape: CornerBasedShape, size: Size, density: Density, offset: Float, own: Float, tint: Float) = with(density) {
         val half = size.minDimension / 2
-        val beyond = if (strip) 40.dp.toPx() else 0f
-        setFloatUniform("size", size.width + 2 * beyond, size.height + beyond)
-        setFloatUniform("offset", offset - beyond, offset - beyond)
-        setFloatUniform("radii", min(shape.topStart.toPx(size, this), half), min(shape.topEnd.toPx(size, this), half),
-            min(shape.bottomEnd.toPx(size, this), half), min(shape.bottomStart.toPx(size, this), half))
-    }
-
-    /**
-     * [offset]: how much larger than the pane the picture is that the effect gets, on each side. [small]:
-     * a button, over nothing but its own ground: it must not be bent past that.
-     */
-    fun bent(shape: CornerBasedShape, size: Size, density: Density, offset: Float, small: Boolean = false) = with(density) {
-        val half = size.minDimension / 2
-        lens.shape(shape, size, this, offset)
-        lens.setFloatUniform("band", min(level.band.toPx(), half * if (small) 0.5f else 0.84f))
-        lens.setFloatUniform("bend", min(level.bend.toPx(), half * if (small) 0.75f else 2.1f))
+        for (s in listOf(frost, lens)) {
+            s.shape(shape, size, this, offset, if (kind == Floats.Strip) 40.dp.toPx() else 0f)
+            s.setFloatUniform("band", min(edge.band.toPx(), half * 0.84f))
+            s.setFloatUniform("own", own)
+            s.setFloatUniform("tint", tint)
+            s.setFloatUniform("keep", level.keep)
+        }
+        frost.setFloatUniform("lively", LIVELY)
+        lens.setFloatUniform("bend", min(edge.bend.toPx(), half * 2.1f))
         lens.setFloatUniform("split", level.split)
-        android.graphics.RenderEffect.createRuntimeShaderEffect(lens, "content").asComposeRenderEffect()
+        fun through(shader: RuntimeShader, sigma: Dp): RenderEffect {
+            val r = radius(sigma.toPx())
+            return RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"),
+                RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+        }
+        RenderEffect.createBlendModeEffect(through(frost, level.frost), through(lens, level.soft), BlendMode.PLUS).asComposeRenderEffect()
+    }
+}
+
+/** A button lies over nothing but its own ground: it must not be bent past that. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class Drop(private val level: Level) {
+    private val lens = RuntimeShader(DROP)
+
+    fun effect(shape: CornerBasedShape, size: Size, density: Density) = with(density) {
+        val half = size.minDimension / 2
+        lens.shape(shape, size, this, 0f)
+        lens.setFloatUniform("band", min(level.bar.band.toPx(), half * 0.5f))
+        lens.setFloatUniform("bend", min(level.bar.bend.toPx(), half * 0.75f))
+        lens.setFloatUniform("split", level.split)
+        RenderEffect.createRuntimeShaderEffect(lens, "content").asComposeRenderEffect()
     }
 }
 
@@ -189,17 +284,20 @@ fun Modifier.floating(shape: CornerBasedShape, page: Page? = LocalPage.current, 
     val number = glassLevel(UiPrefs.glass)
     if (number == 0 || page == null) return clip(shape).background(tint).border(1.dp, c.border, shape)
     val level = LEVELS[number - 1]
-    val optics = remember(level, kind) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Optics(level, kind == Floats.Strip) else null }
-    // where the system cannot blur, the text under it must not show through
-    val own = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.95f else if (kind == Floats.Bar) level.tint else level.tint + if (c.dark) 0.08f else 0.2f
+    val optics = remember(level, kind) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Optics(level, kind) else null }
+    // dark words on a light pane are lost sooner over something dark
+    val own = (when (kind) { Floats.Bar -> level.bar.own; Floats.Strip -> level.strip; Floats.Dialog -> level.dialog.own }) + if (c.dark) 0f else 0.1f
     // a little lighter than the cards, so that the pane can be seen where nothing passes under it
     val body = if (c.dark) lerp(tint, Color.White, 0.09f) else tint
     val glass = remember(shape, level, c.dark, body, own, page, optics) {
         val shadow = if (kind == Floats.Strip) null else Shadow(18.dp, DpOffset(0.dp, 6.dp), Color.Black.copy(alpha = if (c.dark) 0.4f else 0.16f))
         Modifier.drawBackdrop(Behind(page), { shape }, {
-            blur(level.soft.toPx())
-            if (optics != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) effect(optics.bent(shape, size, this, padding))
-        }, highlight = null, shadow = { shadow }, onDrawSurface = { drawRect(body, alpha = own) })
+            if (optics != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) renderEffect = optics.effect(shape, size, this, padding, own, body.green)
+            else blur(radius(level.frost.toPx()))
+        }, highlight = null, shadow = { shadow }, onDrawSurface = {
+            // where the system cannot blur, the text under it must not show through
+            if (optics == null) drawRect(body, alpha = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.95f else own)
+        })
     }
     return this then glass
 }
@@ -214,19 +312,20 @@ fun Modifier.floating(shape: CornerBasedShape, page: Page? = LocalPage.current, 
 fun Modifier.underGlass(shape: CornerBasedShape): Modifier {
     val number = glassLevel(UiPrefs.glass)
     if (number == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return clip(shape)
-    val optics = remember(number) { Optics(LEVELS[number - 1], strip = false) }
-    return clip(shape).graphicsLayer {
-        if (size.minDimension > 0f) renderEffect = optics.bent(shape, size, this, 0f, small = true)
-    }
+    val drop = remember(number) { Drop(LEVELS[number - 1]) }
+    return clip(shape).graphicsLayer { if (size.minDimension > 0f) renderEffect = drop.effect(shape, size, this) }
 }
+
+/** The ground of a glass button without a colour of its own: clear, so that the pane or the card under it is seen. */
+fun clearGround(c: XColors, pressed: Boolean) = c.text.copy(alpha = (if (c.dark) 0.085f else 0.06f) * if (pressed) 1.6f else 1f)
 
 /** The ground of a glass button: [color] with a little more light above than below, and the finger's light at [at]. */
 fun DrawScope.glassGround(color: Color, dark: Boolean, at: Offset, light: Float) {
-    // a bright ground cannot get brighter, and shade makes it look dirty
-    val bright = color.luminance() > 0.5f
+    // a bright ground cannot get brighter, and shade makes it look dirty; on a dark one much light looks like dust
+    val bright = color.compositeOver(if (dark) Color.Black else Color.White).luminance() > 0.5f
     drawRect(color)
-    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.14f else 0.3f), 0.55f to Color.White.copy(alpha = 0f)))
-    drawRect(Brush.verticalGradient(0.45f to Color.Black.copy(alpha = 0f), 1f to Color.Black.copy(alpha = if (bright) 0.08f else 0.2f)))
+    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (bright) 0.3f else 0.1f), 0.6f to Color.White.copy(alpha = 0f)))
+    drawRect(Brush.verticalGradient(0.4f to Color.Black.copy(alpha = 0f), 1f to Color.Black.copy(alpha = if (bright) 0.05f else 0.12f)))
     if (light > 0f) drawRect(Brush.radialGradient(0f to Color.White.copy(alpha = 0.75f * light), 0.35f to Color.White.copy(alpha = 0.28f * light),
         1f to Color.Transparent, center = at, radius = size.height * 1.5f))
 }

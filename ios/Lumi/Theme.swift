@@ -183,6 +183,15 @@ enum Theme {
     /// The same colour in the light and the dark look.
     static func solid(_ v: UInt32) -> Color { Color(color(v)) }
 
+    /// The ground of a plain button of glass: the pane or the card under it is seen.
+    static func clear(pressed: Bool) -> Color {
+        let more: CGFloat = pressed ? 1.6 : 1
+        return Color(UIColor {
+            $0.userInterfaceStyle == .dark ? color(0xF5F5F5).withAlphaComponent(0.085 * more)
+                : color(0x111111).withAlphaComponent(0.06 * more)
+        })
+    }
+
     static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         let day = color(light), night = color(dark)
         return Color(UIColor { $0.userInterfaceStyle == .dark ? night : day })

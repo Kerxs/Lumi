@@ -1,6 +1,6 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { EASE, GAP, PAD, RADIUS, RADIUS_DIALOG, RADIUS_LARGE, theme } from './Theme';
-import { glass, Pane, Pressable } from './Glass';
+import { clearGround, glass, Pane, Pressable } from './Glass';
 import { prefs } from '../core/Prefs';
 import { run } from '../core/Run';
 import { Option } from '../core/Types';
@@ -366,7 +366,7 @@ export struct Btn {
       case 'ghost':
         return this.down ? theme.c.fill : CLEAR;
       default:
-        return this.down ? theme.c.borderStrong : this.bare ? theme.onPage : theme.c.fill;
+        return glass.on ? clearGround(this.down) : this.down ? theme.c.borderStrong : this.bare ? theme.onPage : theme.c.fill;
     }
   }
 
