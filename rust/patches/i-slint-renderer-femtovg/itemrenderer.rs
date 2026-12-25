@@ -117,6 +117,13 @@ pub(super) struct Split {
     target: femtovg::RenderTarget,
 }
 
+/// Where the pane lies: what is inside goes to the picture on it, all the rest to the window.
+fn pane_path(rect: PhysicalRect, radius: f32) -> femtovg::Path {
+    let mut path = femtovg::Path::new();
+    path.rounded_rect(rect.min_x(), rect.min_y(), rect.width(), rect.height(), radius);
+    path
+}
+
 fn append_rect_with_radius_to_path(
     path: &mut femtovg::Path,
     rect: PhysicalRect,
@@ -1522,10 +1529,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let above = self.above.as_ref()?;
         let size = above.size()?;
         let (width, height) = (size.width as f32, size.height as f32);
-        let mut path = femtovg::Path::new();
-        path.rect(0., 0., width, height);
         let r = split.rect;
-        path.rounded_rect(r.origin.x, r.origin.y, r.size.width, r.size.height, split.radius);
+        let mut path = pane_path(r, split.radius);
+        path.rect(0., 0., width, height);
         let paint = above.as_paint().with_fill_rule(femtovg::FillRule::EvenOdd);
         let mut canvas = self.canvas.borrow_mut();
         canvas.set_render_target(split.target);
@@ -1561,10 +1567,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         canvas.set_render_target(femtovg::RenderTarget::Image(id));
         canvas.reset();
         canvas.clear_rect(0, 0, width as u32, height as u32, femtovg::Color::rgba(0, 0, 0, 0));
-        let mut path = femtovg::Path::new();
-        path.rect(0., 0., width, height);
+        // not the corners outside the pane: the shadow in them is on the window already, see `join`
+        let path = pane_path(split.rect.translate([-x, -y].into()), split.radius);
         let (w, h) = (whole.width as f32, whole.height as f32);
-        let paint = femtovg::Paint::image(above.id(), -x, -y, w, h, 0., 1.).with_anti_alias(false);
+        let paint = femtovg::Paint::image(above.id(), -x, -y, w, h, 0., 1.);
         canvas.fill_path(&path, &paint);
         flush(&mut canvas);
         let shot = canvas.screenshot().ok();
@@ -1963,4 +1969,26 @@ fn to_femtovg_stops(
 
 pub fn to_femtovg_color(col: &Color) -> femtovg::Color {
     femtovg::Color::rgba(col.red(), col.green(), col.blue(), col.alpha())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shadow in the corners was on the window and once more on the pane's picture: grey squares
+    /// round a light dialog.
+    #[test]
+    fn a_pane_has_nothing_in_its_corners() {
+        let mut canvas = Canvas::new(femtovg::renderer::Void).unwrap();
+        canvas.set_size(500, 300, 1.);
+        let path =
+            pane_path(PhysicalRect::new(PhysicalPoint::new(100., 50.), [300., 200.].into()), 33.);
+        let on = |x, y| canvas.contains_point(&path, x, y, femtovg::FillRule::NonZero);
+        for (x, y) in [(102., 52.), (398., 52.), (102., 248.), (398., 248.), (90., 150.)] {
+            assert!(!on(x, y), "{x} {y}");
+        }
+        for (x, y) in [(250., 52.), (102., 150.), (398., 150.), (250., 248.), (114., 64.)] {
+            assert!(on(x, y), "{x} {y}");
+        }
+    }
 }
