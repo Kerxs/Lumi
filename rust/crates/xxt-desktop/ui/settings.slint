@@ -515,7 +515,7 @@ export component SettingsPage inherits Rectangle {
                     Divider { }
                     SettingRow {
                         label: "关闭窗口时";
-                        hint: "后台运行：程序留在系统托盘，任务继续进行，点击托盘图标重新打开，右键菜单可退出";
+                        hint: Theme.mac ? "后台运行：程序留在菜单栏，任务继续进行，点程序坞或菜单栏里的图标重新打开，菜单栏图标里可以退出" : "后台运行：程序留在系统托盘，任务继续进行，点击托盘图标重新打开，右键菜单可退出";
                         Segmented {
                             model: [{ value: "ask", label: "每次询问" }, { value: "tray", label: "后台运行" }, { value: "quit", label: "直接退出" }];
                             current: Ctl.close-action;
@@ -525,7 +525,7 @@ export component SettingsPage inherits Rectangle {
                     Divider { }
                     SwitchRow {
                         label: "运行结束时提醒";
-                        hint: "任务完成或退出时提醒：窗口在后台时用托盘通知，否则闪烁任务栏按钮";
+                        hint: Theme.mac ? "任务完成或退出时提醒：窗口在后台时发系统通知，否则程序坞里的图标跳一下" : "任务完成或退出时提醒：窗口在后台时用托盘通知，否则闪烁任务栏按钮";
                         checked: Ctl.alert-on-finish;
                         toggled(v) => { Ctl.set-pref("ui/alertOnFinish", v ? "true" : "false"); }
                     }

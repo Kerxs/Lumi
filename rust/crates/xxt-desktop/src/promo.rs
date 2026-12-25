@@ -383,9 +383,10 @@ fn rec_start(w: &slint::Window, path: PathBuf) -> Result<String, String> {
     let mut child = Command::new(ffmpeg)
         .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
         .arg(format!("{w}x{h}"))
-        .args([
-            "-r", "30", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p",
-        ])
+        .args(["-r", "30", "-i", "-"])
+        // the encoder takes even sizes only, and a window that fits its screen can have an odd one
+        .args(["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0"])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p"])
         .arg(&path)
         .stdin(Stdio::piped())
         .spawn()
@@ -422,7 +423,7 @@ fn rec_stop(w: &slint::Window, h: &Hooks) -> Result<String, String> {
     let status = r.child.wait().map_err(|e| e.to_string())?;
     let meta = json!({
         "fps": FPS as u32,
-        "size": [r.size.0, r.size.1],
+        "size": [r.size.0 / 2 * 2, r.size.1 / 2 * 2],
         "scale": w.scale_factor(),
         "theme": (h.dark)(),
         "frames": r.frames,

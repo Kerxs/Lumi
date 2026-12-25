@@ -128,7 +128,7 @@ export component ManualDialog inherits DialogFrame {
 
 export component CloseDialog inherits DialogFrame {
     title: "关闭窗口";
-    subtitle: "后台运行时程序留在系统托盘，任务继续进行，点击托盘图标可以重新打开。";
+    subtitle: Theme.mac ? "后台运行时程序留在菜单栏，任务继续进行，点程序坞或菜单栏里的图标可以重新打开。" : "后台运行时程序留在系统托盘，任务继续进行，点击托盘图标可以重新打开。";
     close => { Ctl.close-choice("cancel", false); }
     remember := AppCheckBox { text: "以后都这样，不再询问（可在 设置 → 运行 中修改）"; }
     HorizontalLayout {

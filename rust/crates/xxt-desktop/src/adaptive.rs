@@ -57,6 +57,33 @@ pub fn centered(origin: (f32, f32), area: (f32, f32), size: (f32, f32)) -> (f32,
     )
 }
 
+/// Linux: only the window library knows the screen and its scale, and it says so only once its event loop
+/// runs, just before it makes the window. The window manager places the window.
+#[cfg(target_os = "linux")]
+pub struct FitScreen;
+
+#[cfg(target_os = "linux")]
+impl slint::winit_030::CustomApplicationHandler for FitScreen {
+    fn resumed(&mut self, event_loop: &slint::winit_030::winit::event_loop::ActiveEventLoop) -> slint::winit_030::EventResult {
+        use slint::ComponentHandle;
+        // without a primary screen X11 names a made-up one of 1x1
+        let screen = event_loop
+            .primary_monitor()
+            .into_iter()
+            .chain(event_loop.available_monitors())
+            .find(|m| m.size().width > 1);
+        if let Some(m) = screen {
+            let area = m.size().to_logical::<f32>(m.scale_factor());
+            crate::with_app(move |a| {
+                let (w, h) = initial_size(crate::saved_size(), Some((area.width, area.height)));
+                a.w.window().set_size(slint::LogicalSize::new(w, h));
+                crate::gui_log(&format!("window {w}x{h} on a screen of {}x{}", area.width, area.height));
+            });
+        }
+        slint::winit_030::EventResult::Propagate
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

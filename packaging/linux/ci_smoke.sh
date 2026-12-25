@@ -58,6 +58,8 @@ xvfb-run -a -s "-screen 0 1440x900x24" sh -c '
 ' "$LUMI" "$W" || { cat "$W/gui.log"; fail "window"; }
 grep -qi "panic" "$W/gui.log" && { cat "$W/gui.log"; fail "panic in the window"; }
 cp "$DATA/gui.log" "$W/gui-app.log" 2>/dev/null || true
+# the first window fits the screen (xxt-desktop/src/adaptive.rs)
+grep -q "window 960x640 on a screen of 1440x900" "$W/gui-app.log" || { cat "$W/gui-app.log"; fail "window size"; }
 
 # uninstall with the data
 sh "$HOME/.local/lib/lumi/install.sh" --uninstall --remove-data

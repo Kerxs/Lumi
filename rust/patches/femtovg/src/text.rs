@@ -866,7 +866,9 @@ impl GlyphAtlas {
             let scaler_builder = scale_context
                 .builder(font_ref)
                 .size(raster_size)
-                .hint(true)
+                // Lumi: macOS never fits letters to the pixels, and its fonts are not made for it: a small
+                // "4" of Hiragino Sans GB lost its bar
+                .hint(!cfg!(target_os = "macos"))
                 .normalized_coords(normalized_coords);
             let mut scaler = scaler_builder.build();
 

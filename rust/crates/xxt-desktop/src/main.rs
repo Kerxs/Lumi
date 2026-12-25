@@ -249,6 +249,14 @@ pub fn window_resize(a: &mut App, side: &str) {
     });
 }
 
+/// The window size kept from last time.
+fn saved_size() -> Option<(f32, f32)> {
+    match (prefs::get_i64("window/width", 0), prefs::get_i64("window/height", 0)) {
+        (w, h) if w > 0 && h > 0 => Some((w as f32, h as f32)),
+        _ => None,
+    }
+}
+
 pub fn flash_window(a: &App) {
     with_winit(a, |w| {
         w.request_user_attention(Some(winit::window::UserAttentionType::Informational))
@@ -390,14 +398,16 @@ fn main() {
         });
     }
 
+    // if this fails, the first window picks the same backend by itself
+    #[cfg(target_os = "linux")]
+    let _ = slint::BackendSelector::new()
+        .with_winit_custom_application_handler(adaptive::FitScreen)
+        .select();
     let w = AppWindow::new().expect("window");
     // fit the screen: a share of it on first start, a saved size shrunk if the screen got smaller
-    let saved = match (prefs::get_i64("window/width", 0), prefs::get_i64("window/height", 0)) {
-        (w, h) if w > 0 && h > 0 => Some((w as f32, h as f32)),
-        _ => None,
-    };
+    // (Linux: `adaptive::FitScreen`, a moment later)
     let work = winsys::work_area();
-    let (width, height) = adaptive::initial_size(saved, work.map(|(_, _, w, h, _)| (w, h)));
+    let (width, height) = adaptive::initial_size(saved_size(), work.map(|(_, _, w, h, _)| (w, h)));
     w.window().set_size(slint::LogicalSize::new(width, height));
     if let Some((x, y, aw, ah, scale)) = work {
         let (cx, cy) = adaptive::centered((x, y), (aw, ah), (width, height));
