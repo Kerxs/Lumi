@@ -113,4 +113,15 @@ mod tests {
         }
         assert!(seen.len() > 40, "{}", seen.len());
     }
+
+    /// A font that macOS does not have would show the interface there in a mix of others, without bold.
+    #[test]
+    fn the_font_of_the_interface_comes_with_macos() {
+        let theme = include_str!("../ui/theme.slint");
+        let (_, rest) = theme.split_once("ui-font: root.mac ? \"").unwrap();
+        let font = rest.split('"').next().unwrap();
+        assert_eq!(font, "Hiragino Sans GB");
+        #[cfg(target_os = "macos")]
+        assert!(std::path::Path::new("/System/Library/Fonts").join(format!("{font}.ttc")).is_file());
+    }
 }

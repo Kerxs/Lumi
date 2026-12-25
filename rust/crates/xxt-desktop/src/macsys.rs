@@ -177,14 +177,6 @@ mod tests {
         assert!(!installed_bundle(Path::new("/src/target/debug/xxt-desktop")));
     }
 
-    /// A font that this macOS does not have would show the interface in a mix of others, without bold.
-    #[test]
-    fn the_font_of_the_interface_comes_with_macos() {
-        let font = "Hiragino Sans GB";
-        assert!(include_str!("../ui/theme.slint").contains(&format!("OperatingSystemType.macos ? \"{font}\"")));
-        assert!(Path::new("/System/Library/Fonts").join(format!("{font}.ttc")).is_file());
-    }
-
     #[test]
     fn keep_awake_starts_and_ends() {
         assert!(keep_awake(true));
