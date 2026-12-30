@@ -32,6 +32,7 @@ pub struct Style {
     pub tint: f32,
     pub keep: f32,
     pub lively: f32,
+    pub calm: f32,
     /// How much of the window's light a dialog's dim layer takes, 0 to 1. Through a dialog the page is
     /// seen as it was.
     pub dim: f32,
@@ -39,8 +40,8 @@ pub struct Style {
 
 /// Dialogs have rounder corners than lists and notes, over which nothing is dimmed (logical pixels).
 const DIALOG_RADIUS: f32 = 17.;
-/// Panes less than twice this high are buttons (logical pixels).
-const SMALL: f32 = 24.;
+/// A blur softer than this (logical pixels) makes a pane; a button asks for hardly any: it is clear.
+const CLEAR: f32 = 1.;
 
 /// A pane that the system draws, and what stands on it. Physical pixels, from the window's top left.
 pub struct Above {
@@ -122,18 +123,18 @@ pub(crate) fn counted(panes: usize) -> bool {
 }
 
 /// Not a button: those lie on their own ground and stay lenses.
-pub(crate) fn is_pane(width: f32, height: f32, radius: f32, scale: f32) -> bool {
-    radius <= 0. || width.min(height) / 2. / scale >= SMALL
+pub(crate) fn is_pane(sigma: f32, radius: f32, scale: f32) -> bool {
+    radius <= 0. || sigma / scale >= CLEAR
 }
 
 /// The lens of a pane of this size, all in physical pixels: small panes are curved less deep and
 /// bend less, so their middle stays flat enough to read. Square corners: a strip across the top of the
 /// window, whose other edges are the window's; only the lower one is one of glass.
-pub(crate) fn lens(width: f32, height: f32, radius: f32, scale: f32) -> Option<femtovg::Lens> {
+pub(crate) fn lens(width: f32, height: f32, radius: f32, sigma: f32, scale: f32) -> Option<femtovg::Lens> {
     let style = STYLE.get()?;
     let half = width.min(height) / 2.;
     // a button lies over nothing but its own ground: it must not be bent past that
-    let small = !is_pane(width, height, radius, scale);
+    let small = !is_pane(sigma, radius, scale);
     let shape = if small || radius <= 0. { style.strip } else { style.dialog };
     let band = (shape.band * scale).min(half * if small { 0.5 } else { 0.84 });
     if band.is_nan() || band < 1. {
@@ -153,6 +154,7 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, scale: f32) -> Option<f
             own: shape.own,
             keep: style.keep,
             lively: style.lively,
+            calm: style.calm,
         }),
     })
 }
@@ -169,25 +171,28 @@ mod tests {
         tint: 0.2,
         keep: 0.9,
         lively: 1.5,
+        calm: 0.5,
         dim: 0.5,
     };
 
     #[test]
     fn small_panes_are_curved_less() {
-        assert_eq!(lens(400., 300., 18., 1.), None, "plain without a style");
+        assert_eq!(lens(400., 300., 18., 11., 1.), None, "plain without a style");
         set_style(Some(STYLE));
-        let dialog = lens(800., 600., 27., 1.5).unwrap();
+        let dialog = lens(800., 600., 27., 16., 1.5).unwrap();
         assert_eq!((dialog.radius, dialog.band, dialog.bend), (27., 30., 60.));
         assert_eq!(dialog.frost.map(|f| (f.sigma, f.own)), Some((15., 0.6)));
-        let chip = lens(120., 30., 40., 1.5).unwrap();
+        let chip = lens(120., 30., 40., 0.6, 1.5).unwrap();
         assert_eq!(chip.radius, 15.);
         assert!(chip.band <= 7.5 && chip.bend < 15. && chip.gain == 1. && chip.frost.is_none());
+        let key = lens(81., 81., 40.5, 0.6, 1.5).unwrap();
+        assert!(key.frost.is_none(), "a large round key is a button, not a pane");
         assert_eq!((dialog.beyond, dialog.gain), (0., 2.));
-        assert_eq!(lens(200., 300., 12., 1.).unwrap().gain, 1., "a list");
-        let strip = lens(800., 48., 0., 1.).unwrap();
+        assert_eq!(lens(200., 300., 12., 11., 1.).unwrap().gain, 1., "a list");
+        let strip = lens(800., 48., 0., 11., 1.).unwrap();
         assert!(strip.beyond > 0., "a strip has only its lower edge");
         assert_eq!((strip.band, strip.frost.map(|f| f.own)), (16., Some(0.5)));
-        assert_eq!(lens(800., 1., 9., 1.), None);
+        assert_eq!(lens(800., 1., 9., 11., 1.), None);
         set_style(None);
     }
 

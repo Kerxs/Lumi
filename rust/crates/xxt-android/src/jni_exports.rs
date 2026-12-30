@@ -195,7 +195,7 @@ pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_run<'l>(
 /// ScreenReadService.Reader, called on the thread that called screenRun (a background thread of the
 /// service): `snapshot(): String` (JSON, or "!" + why it cannot read), `act(json: String): String`,
 /// `screenshot(): String`, `place(node: String): String`, `tint(areas: String): String`,
-/// `stopped(): String` ("1" when 停止 was pressed), `report(json: String)`. A new one also goes into
+/// `stopped(): String` ("1" when 停止 was pressed), `byItself(): String` ("1": 自动读题), `report(json: String)`. A new one also goes into
 /// proguard-rules.pro.
 struct KotlinScreen {
     vm: JavaVM,
@@ -258,6 +258,9 @@ impl bridge::PhoneScreen for KotlinScreen {
     fn stopped(&self) -> bool {
         self.call_str("stopped", None).as_deref() == Some("1")
     }
+    fn by_itself(&self) -> bool {
+        self.call_str("byItself", None).as_deref() == Some("1")
+    }
     fn report(&self, json: &str) {
         let Ok(mut env) = self.vm.attach_current_thread_permanently() else {
             return;
@@ -270,6 +273,19 @@ impl bridge::PhoneScreen for KotlinScreen {
             let _ = env.exception_clear();
         }
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_screenNewExam<'l>(
+    env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    screen: JObject<'l>,
+) -> jni::sys::jboolean {
+    let (Ok(vm), Ok(screen)) = (env.get_java_vm(), env.new_global_ref(screen)) else {
+        return 0;
+    };
+    let screen = KotlinScreen { vm, screen };
+    guard(false, || bridge::screen_new_exam(&screen)).into()
 }
 
 #[no_mangle]

@@ -125,7 +125,7 @@ private struct LookNow: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            LookPicture(dark: scheme == .dark, black: prefs.black, glass: GlassCard.levels[prefs.glass] ?? 0, unit: 2.2)
+            LookPicture(dark: scheme == .dark, black: prefs.black, glass: 0, unit: 2.2)
             VStack(alignment: .leading, spacing: 8) {
                 Text("外观").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
@@ -190,7 +190,7 @@ private struct GlassCard: View {
     private var prefs: Prefs { .shared }
 
     private func row(_ title: String, _ hint: String, _ value: String) -> some View {
-        let picture = LookPicture(dark: scheme == .dark, black: prefs.black, glass: Self.levels[value] ?? 0)
+        let picture = LookPicture(dark: scheme == .dark, black: prefs.black, glass: 0)
         return OptionRow(title: title, hint: hint, picture: picture, on: prefs.glass == value) {
             if prefs.glass == value { return }
             Theme.fade()
@@ -199,13 +199,15 @@ private struct GlassCard: View {
     }
 
     var body: some View {
-        Card(title: "液态玻璃", subtitle: "底栏、弹窗和按钮变成玻璃，内容从下面经过时在边缘弯折", icon: "circle.dotted") {
+        Card(title: "液态玻璃", subtitle: "按钮等可以点的地方变成玻璃", icon: "circle.dotted") {
             Options {
                 row("关闭", GlassLook.native ? "底栏由系统显示，仍是玻璃" : "", "none")
-                row("标准", "玻璃上的字更清楚", "standard")
+                row("标准", "更柔和，字更清楚", "standard")
                 row("极致", "更透", "ultra")
             }
             if prefs.glass != "none" {
+                SwitchRow(label: "底板也用液态玻璃", hint: "底栏和弹窗变成磨砂玻璃；关闭时是实色" + (GlassLook.native ? "（底栏由系统显示，仍是玻璃）" : ""),
+                          on: Binding { prefs.glassPanes } set: { prefs.glassPanes = $0 })
                 Cell(top: 0) { Hint(GlassLook.native ? "正在使用系统自带的液态玻璃" : "系统没有液态玻璃，正在使用应用内置的") }
             }
         }

@@ -907,8 +907,21 @@
      "key": "enabled",
      "type": "switch",
      "label": "屏幕读题",
-     "hint": "打开后，在题目页面按快捷键（手机点悬浮按钮）读一次屏幕上的题，用答题来源里的题库或 AI 作答。只在你按下时读取，不在后台监视。考试中使用可能违反学校规定，后果自负",
+     "hint": "打开后，在题目页面按快捷键（手机点悬浮按钮）读一次屏幕上的题，用答题来源里的题库或 AI 作答。考试中使用可能违反学校规定，后果自负",
      "default": "false"
+    },
+    {
+     "id": "screen.auto",
+     "section": "screen",
+     "key": "auto",
+     "type": "switch",
+     "label": "自动读题",
+     "hint": "换到新的题目页面就自动读，不用每次点。只在你手动读过一次题的 APP 或浏览器里生效；交卷前倒数 5 秒，可以停止",
+     "default": "true",
+     "show": {
+      "key": "screen.enabled",
+      "on": true
+     }
     },
     {
      "id": "screen.auto_fill",
@@ -941,6 +954,36 @@
        "on": true
       }
      ]
+    },
+    {
+     "id": "screen.order",
+     "section": "screen",
+     "key": "order",
+     "type": "choice",
+     "label": "读题顺序",
+     "hint": "先用哪种方式读题；没读出题目时自动换下一种",
+     "default": "elements,words,picture",
+     "options": [
+      {
+       "value": "elements,words,picture",
+       "label": "页面文字",
+       "hint": "先读网页或 APP 里的文字，最快，能确认填没填上。读不到时识别截图里的字，最后才让 AI 看截图"
+      },
+      {
+       "value": "words,elements,picture",
+       "label": "识别截图",
+       "hint": "先在本机识别截图里的字，每题约 1 秒。适合页面文字读出来是错的或不全的网页，只填写、不自动交卷"
+      },
+      {
+       "value": "picture,elements,words",
+       "label": "AI 看截图",
+       "hint": "先把截图交给 AI 找题目，每页约 10～30 秒，需要能看图的 AI。适合题目是图片的页面，只填写、不自动交卷"
+      }
+     ],
+     "show": {
+      "key": "screen.enabled",
+      "on": true
+     }
     },
     {
      "id": "screen.hotkey",

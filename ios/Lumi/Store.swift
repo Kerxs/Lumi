@@ -26,6 +26,8 @@ final class Prefs {
     private(set) var look: Look
     /// 液态玻璃: none | standard | ultra
     var glass: String { didSet { store.set(glass, forKey: "glass") } }
+    /// 底板也用液态玻璃
+    var glassPanes: Bool { didSet { store.set(glassPanes, forKey: "glassPanes") } }
     var motion: Bool { didSet { store.set(motion, forKey: "motion") } }
     var splash: Bool { didSet { store.set(splash, forKey: "splash") } }
     var alertOnFinish: Bool { didSet { store.set(alertOnFinish, forKey: "alertOnFinish") } }
@@ -50,6 +52,7 @@ final class Prefs {
         look = Look(black: onBlack, accent: picked)
         let level = store.string(forKey: "glass") ?? ""
         glass = ["standard", "ultra"].contains(level) ? level : "none"
+        glassPanes = store.bool(forKey: "glassPanes")
         motion = store.bool(forKey: "motion")
         splash = store.bool(forKey: "splash")
         alertOnFinish = store.bool(forKey: "alertOnFinish")

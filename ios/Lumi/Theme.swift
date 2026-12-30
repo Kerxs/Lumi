@@ -187,8 +187,8 @@ enum Theme {
     static func clear(pressed: Bool) -> Color {
         let more: CGFloat = pressed ? 1.6 : 1
         return Color(UIColor {
-            $0.userInterfaceStyle == .dark ? color(0xF5F5F5).withAlphaComponent(0.085 * more)
-                : color(0x111111).withAlphaComponent(0.06 * more)
+            $0.userInterfaceStyle == .dark ? color(0xF5F5F5).withAlphaComponent(0.15 * more)
+                : color(0x111111).withAlphaComponent(0.07 * more)
         })
     }
 

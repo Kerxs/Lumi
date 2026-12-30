@@ -119,7 +119,7 @@ impl Params {
         let frost = lens.frost;
         self.image_blur_filter_direction = frost.map_or([0.0; 2], |f| [f.own, f.tint]);
         self.image_blur_filter_sigma = frost.map_or(0.0, |f| f.keep);
-        self.image_blur_filter_coeff = [frost.map_or(1.0, |f| f.lively), f32::from(u8::from(frost.is_some())), 0.0];
+        self.image_blur_filter_coeff = [frost.map_or(1.0, |f| f.lively), f32::from(u8::from(frost.is_some())), frost.map_or(0.0, |f| f.calm)];
         self
     }
 

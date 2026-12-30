@@ -379,7 +379,7 @@ fun XButton(
             .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (glass) Box(Modifier.matchParentSize().underGlass(Pill).drawBehind { glassGround(ground, c.dark, finger, light) })
+        if (glass) Box(Modifier.matchParentSize().underGlass(Pill).drawBehind { glassGround(ground, c.dark, finger, light) }.thick(Pill, c.dark))
         Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = stateColor(fg, kind), fontSize = 14.sp,
             fontWeight = if (kind == Kind.Primary) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

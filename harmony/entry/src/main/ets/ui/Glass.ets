@@ -10,7 +10,8 @@ import { RADIUS_DIALOG, theme } from './Theme';
 // that (HarmonyOS 26, on devices that support it) it is that one, and how it bends and colours what is under
 // it is the system's matter. Elsewhere the app draws it: ArkUI can blur what is under a component but not bend
 // it, so a picture of it goes to the core, which draws the pane as the other apps do (glasspane.rs).
-// Cards are never glass, and without 液态玻璃 what floats is solid.
+// What is pressed is of glass, and with 底板也用液态玻璃 also the grounds of the bar and the dialogs, which are solid at
+// first. Cards never are.
 
 /** The id of what lies under everything that floats. */
 export const PAGE = 'lumi-page';
@@ -48,9 +49,14 @@ class Glass {
     return this.works && prefs.glass !== 'none';
   }
 
+  /** What floats is of glass too. */
+  get floats(): boolean {
+    return prefs.glassPanes && this.on;
+  }
+
   /** Also once more when it has come to rest: the last picture may be of the frame before. */
   moved(): void {
-    if (!this.on || this.native) {
+    if (!this.floats || this.native) {
       return;
     }
     this.turn = this.turn + 1;
@@ -62,7 +68,7 @@ class Glass {
 
   /** The page moves by itself for a while: another tab, another look. */
   moving(ms: number = 480): void {
-    if (!this.on || this.native) {
+    if (!this.floats || this.native) {
       return;
     }
     clearInterval(this.timer);
@@ -155,9 +161,9 @@ class Material implements AttributeModifier<CommonAttribute> {
   }
 }
 
-/** The ground of a plain button of glass: the text's colour at 6 % (dark 8.5 %), so that the pane or the card under it is seen. */
+/** The ground of a plain button of glass: the text's colour at 7 % (dark 15 %), so that the pane or the card under it is seen. */
 export function clearGround(pressed: boolean): string {
-  return theme.dark ? (pressed ? '#23F5F5F5' : '#16F5F5F5') : pressed ? '#18111111' : '#0F111111';
+  return theme.dark ? (pressed ? '#3DF5F5F5' : '#26F5F5F5') : pressed ? '#1D111111' : '#12111111';
 }
 
 /** The ground of a button: `color`, with 液态玻璃 in the system's material or with a little light on it. */
@@ -187,8 +193,10 @@ export class Pressable implements AttributeModifier<ButtonAttribute> {
     } else {
       it.backgroundColor(this.color).linearGradient({
         direction: GradientDirection.Bottom,
-        colors: [[this.bright ? '#4DFFFFFF' : '#1AFFFFFF', 0], ['#00FFFFFF', 0.5], ['#00000000', 0.5], [this.bright ? '#0D000000' : '#1F000000', 1]]
-      });
+        // the fine light above and below (measured on a phone's control centre); a border can only have one colour
+        colors: [['#8CFFFFFF', 0], ['#66FFFFFF', 0.018], [this.bright ? '#4DFFFFFF' : '#1AFFFFFF', 0.045], ['#00FFFFFF', 0.5], ['#00FFFFFF', 0.95],
+          ['#66FFFFFF', 0.982], ['#8CFFFFFF', 1]]
+      }).border({ width: 0.7, color: '#14FFFFFF', radius: 100 });
     }
   }
 }
@@ -210,7 +218,7 @@ export struct Pane {
   private busy: boolean = false;
   private again: boolean = false;
 
-  @Monitor('page.turn', 'page.on')
+  @Monitor('page.turn', 'page.floats')
   moved(): void {
     if (glass.native) {
       return;
@@ -227,7 +235,7 @@ export struct Pane {
     this.busy = true;
     do {
       this.again = false;
-      this.picture = this.area === undefined || !glass.on || glass.native ? undefined
+      this.picture = this.area === undefined || !glass.floats || glass.native ? undefined
         : await glass.draw(this.getUIContext(), this.kind, this.area, this.radius);
     } while (this.again);
     this.busy = false;
@@ -235,7 +243,7 @@ export struct Pane {
 
   /** Neither drawn by the app nor by the system. */
   private solid(): boolean {
-    return this.picture === undefined && !(glass.on && glass.native);
+    return this.picture === undefined && !(glass.floats && glass.native);
   }
 
   build() {
@@ -250,7 +258,7 @@ export struct Pane {
           .hitTestBehavior(HitTestMode.Transparent)
           .accessibilityLevel('no')
       }
-      if (glass.on && glass.native) {
+      if (glass.floats && glass.native) {
         Column() {
           this.content()
         }

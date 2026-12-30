@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 液态玻璃: the bar with the tabs, the dialogs and the buttons. From iOS 26 on it is the system's own, and
+/// 液态玻璃: what is pressed is of glass, and with 底板也用液态玻璃 also the grounds of the bar and the dialogs, which
+/// are solid at first. Cards never are. From iOS 26 on it is the system's own, and
 /// how it bends and colours what is under it is the system's matter. Before that the app draws it: SwiftUI
 /// can blur what is under a view but not bend it, so a picture of it goes to the core, which draws the pane
-/// as the other apps do (glasspane.rs). Cards are never glass; without 液态玻璃 what floats is solid.
+/// as the other apps do (glasspane.rs).
 @MainActor @Observable
 final class GlassLook {
     static let shared = GlassLook()
@@ -27,7 +28,9 @@ final class GlassLook {
 
     var on: Bool { Prefs.shared.glass != "none" }
     /// The app draws the glass itself; its own bar then floats over the page in place of the system's.
-    var drawn: Bool { on && !Self.native }
+    var drawn: Bool { panes && !Self.native }
+    /// The grounds of what floats are of glass too.
+    var panes: Bool { on && Prefs.shared.glassPanes }
 
     func moved() {
         guard drawn else { return }
@@ -192,6 +195,16 @@ private struct Lit: View {
                 ],
                 startPoint: .top, endPoint: .bottom
             ))
+            // the fine light along its edge, strong above and below (measured on a phone's control centre)
+            Capsule().strokeBorder(LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.55), location: 0), .init(color: .white.opacity(0.4), location: 0.07),
+                    .init(color: .white.opacity(0.15), location: 0.2), .init(color: .white.opacity(0.06), location: 0.36),
+                    .init(color: .white.opacity(0.06), location: 0.64), .init(color: .white.opacity(0.15), location: 0.8),
+                    .init(color: .white.opacity(0.4), location: 0.93), .init(color: .white.opacity(0.55), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            ), lineWidth: 0.8)
         }
     }
 }
@@ -200,7 +213,7 @@ extension View {
     /// The ground of a dialog: solid with a thin border, or glass.
     @MainActor @ViewBuilder
     func floating(radius: CGFloat) -> some View {
-        if !GlassLook.shared.on {
+        if !GlassLook.shared.panes {
             panel(border: Theme.border, radius: radius)
         } else if #available(iOS 26.0, *), GlassLook.native {
             // not `.clear`: it only bends what is under it, and the words there mix with the dialog's

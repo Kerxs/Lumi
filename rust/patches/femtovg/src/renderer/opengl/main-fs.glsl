@@ -51,6 +51,7 @@ uniform vec4 frag[UNIFORMARRAY_SIZE];
 #define lensKeep imageBlurFilterSigma
 #define lensLively imageBlurFilterCoeff.x
 #define lensFrosted imageBlurFilterCoeff.y
+#define lensCalm imageBlurFilterCoeff.z
 
 uniform sampler2D tex;
 uniform sampler2D glyphtex;
@@ -462,9 +463,8 @@ vec4 renderLens(vec2 pos) {
         rim = 1.0 - smoothstep(0.25 * lensBand, lensBand, depth);
         float grey = dot(light, vec3(0.2126, 0.7152, 0.0722));
         vec3 lively = clamp(mix(vec3(grey), light, lensLively), 0.0, 1.0);
-        // light that is far from the pane's own (white under a dark one) would swallow the words on it
-        float own = lensOwn + (1.0 - lensOwn) * 0.75 * (1.0 - rim) * (grey - lensTint) * (grey - lensTint);
-        ground = max(mix(lively, vec3(lensTint), own) - rim * lensShown(light), vec3(0.0));
+        // bright light is taken down first: white under white words would swallow them
+        ground = max(mix(lively * (1.0 - lensCalm * grey), vec3(lensTint), lensOwn) - rim * lensShown(light), vec3(0.0));
     }
     if (depth >= lensBand) {
         return vec4(lensFrosted > 0.5 ? ground : light, flat_.a);

@@ -85,7 +85,14 @@ pub fn settings_schema() -> String {
                 "screen.enabled" => {
                     // a switch with "confirm" asks before it turns on (Settings.kt)
                     f["confirm"] = json!(xxt_core::screenread::ENABLE_WARNING.replace("按快捷键或点读题按钮", "点读题按钮"));
-                    f["hint"] = json!("打开后在屏幕边上显示一个悬浮按钮，点一下读取当前屏幕上的题目（需要打开无障碍服务和悬浮窗权限）。考试时使用可能违反学校规定，后果自负")
+                    f["hint"] = json!("打开后在屏幕边上显示一个悬浮按钮，点一下读取当前屏幕上的题目（需要打开无障碍服务）。考试时使用可能违反学校规定，后果自负")
+                }
+                "screen.order" => {
+                    // no recognising of words on the phone
+                    if let Some(options) = f["options"].as_array_mut() {
+                        options.retain(|o| o["value"].as_str().is_some_and(|v| !v.starts_with("words")));
+                        options[0]["hint"] = json!("先读网页或 APP 里的文字，最快，能确认填没填上。读不到时再让 AI 看截图");
+                    }
                 }
                 "common.hot_update" => {
                     f["hint"] = json!("小修复不用重装：后台下载，左上角图标显示进度，下好后告诉你更新了什么，下次打开应用时生效")
@@ -582,6 +589,10 @@ pub trait PhoneScreen {
     fn tint(&self, areas_json: &str) -> String;
     /// The user pressed 停止.
     fn stopped(&self) -> bool;
+    /// 自动读题 began this reading.
+    fn by_itself(&self) -> bool {
+        false
+    }
     /// A panel update (`{"phase", "message", "items", …}`).
     fn report(&self, json: &str);
 }
@@ -614,6 +625,12 @@ impl xxt_core::screenread::Screen for Phone<'_> {
     }
 }
 
+/// 自动读题: does the screen show questions that were not read yet?
+pub fn screen_new_exam(screen: &dyn PhoneScreen) -> bool {
+    use xxt_core::screenread::{new_exam, Screen};
+    Phone(screen).snapshot().is_ok_and(|s| new_exam(&s))
+}
+
 /// Read, answer, fill and (when the settings allow) submit what the screen shows. Returns the
 /// summary JSON, or `{"error": …}`.
 pub fn screen_run(config: &str, screen: &dyn PhoneScreen) -> String {
@@ -622,7 +639,10 @@ pub fn screen_run(config: &str, screen: &dyn PhoneScreen) -> String {
         return json!({"error": "请先在 设置 → 屏幕读题 里打开屏幕读题"}).to_string();
     }
     let tiku = xxt_core::answer::Tiku::for_screen(&ini);
-    let opts = xxt_core::screenread::Options::from_ini(&ini);
+    let opts = xxt_core::screenread::Options {
+        by_itself: screen.by_itself(),
+        ..xxt_core::screenread::Options::from_ini(&ini)
+    };
     let mut report = |v: Value| screen.report(&v.to_string());
     match xxt_core::screenread::run(&mut Phone(screen), &tiku, opts, &|| screen.stopped(), &mut report) {
         Ok(sum) => serde_json::to_string(&sum).unwrap_or_default(),
@@ -673,6 +693,12 @@ mod tests {
         assert!(!fields.iter().any(|f| f["type"] == "localmodels" || f["type"] == "hidden"));
         assert!(fields.iter().any(|f| f["id"] == "screen.enabled"));
         assert!(!fields.iter().any(|f| f["id"] == "screen.hotkey"), "no hotkey on the phone");
+        let order = fields.iter().find(|f| f["id"] == "screen.order").unwrap();
+        assert_eq!(
+            order["options"].as_array().unwrap().len(),
+            2,
+            "no recognising of words on the phone"
+        );
         let screen = fields.iter().find(|f| f["id"] == "screen.enabled").unwrap();
         assert!(screen["confirm"].as_str().unwrap().contains("考试"), "asks before it turns on");
         // nothing on a phone speaks of the computer the app does not run on, or of its keys

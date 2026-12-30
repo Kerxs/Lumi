@@ -34,6 +34,8 @@ class ScreenReadTest {
     private val asked = Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var pageServed = false
     private var answers = ALL
+    /** How long an answer takes (a recording: -e slow 900). */
+    private val slow = InstrumentationRegistry.getArguments().getString("slow")?.toLong() ?: 0L
     private lateinit var server: ServerSocket
     private var servicesBefore = ""
 
@@ -105,14 +107,83 @@ class ScreenReadTest {
         assertEquals("$result", want, want.keys.associateWith { submitted[0].optString(it) })
     }
 
-    private fun readPage(): JSONObject {
+    /** Not a web page: an app's own views, the system's controls and rows it draws itself. */
+    @Test
+    fun anAppsOwnPagesAreFilledAndHandedIn() {
+        answers = BLOCKS
+        val result = readPage(app = true)
+        val want = mapOf(1 to "A", 2 to "AC", 3 to "B", 4 to "AB", 5 to "北京", 6 to "春、夏、秋、冬")
+        assertEquals("$result", want, exam("getGiven"))
+        assertTrue(result.toString(), result.optBoolean("submitted"))
+        assertEquals(1, exam("getHandedIn"))
+    }
+
+    /**
+     * The whole of it as the user has it: one tap on the button reads an app's exam; then another page with
+     * new questions is opened in the same app and read without a tap (自动读题).
+     */
+    @Test
+    fun oneTapAndNewQuestionsAreReadByThemselves() {
+        answers = BLOCKS
         val port = server.localPort
-        ActivityScenario.launch<android.app.Activity>(examIntent(port)).use {
+        val before = TaskBridge.loadSettings(app)
+        val known = app.getSharedPreferences("screen", android.content.Context.MODE_PRIVATE)
+        known.edit().clear().commit()
+        for (f in listOf("cache.json", "cache_origin.json")) File(TaskBridge.dataDir(app), f).delete()
+        try {
+            TaskBridge.saveSettings(app, JSONObject(before).put("screen.enabled", "true").put("screen.auto", "true").put("screen.auto_fill", "true")
+                .put("screen.auto_submit", "true").put("tiku.provider", "TikuAdapter").put("tiku.url", "http://127.0.0.1:$port/adapter").toString())
+            ScreenReadService.refresh(app)
+            val exam = Intent().setClassName(app, "io.github.kerxs.xxtplus.ExamAppActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ActivityScenario.launch<android.app.Activity>(exam).use {
+                Thread.sleep(4000)
+                assertTrue("not read in this app before: it waits for the tap", asked.isEmpty())
+                val (x, y) = ScreenReadService.instance!!.buttonAt()
+                shell("input tap $x $y")
+                waitFor(40_000) { exam("getHandedIn") == 1 }
+                assertEquals(1, exam("getHandedIn"))
+                assertEquals(mapOf(1 to "A", 2 to "AC", 3 to "B", 4 to "AB", 5 to "北京", 6 to "春、夏、秋、冬"), exam("getGiven"))
+                waitFor(9000) { !ScreenReadService.instance!!.reading }
+            }
+            waitFor(5000) { !ScreenReadService.instance!!.reading }
+            asked.clear()
+            answers = ALL
+            ActivityScenario.launch<android.app.Activity>(examIntent(port)).use {
+                waitFor(40_000) { submitted.isNotEmpty() }
+                assertEquals("read by itself: $asked", 1, submitted.size)
+                assertEquals("AC", submitted[0].optString("q3"))
+                Thread.sleep(2500)
+                assertEquals(1, submitted.size)
+            }
+        } finally {
+            TaskBridge.saveSettings(app, before)
+            known.edit().clear().commit()
+            ScreenReadService.refresh(app)
+        }
+    }
+
+    private fun waitFor(ms: Long, what: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (!what() && System.currentTimeMillis() < until) Thread.sleep(100)
+    }
+
+    /** ExamAppActivity is only in the debug build, and this file is compiled for the release one too. */
+    private fun exam(getter: String): Any? {
+        val c = Class.forName("io.github.kerxs.xxtplus.ExamAppActivity")
+        val companion = c.getField("Companion").get(null)!!
+        return companion.javaClass.getMethod(getter).invoke(companion)
+    }
+
+    private fun readPage(app: Boolean = false): JSONObject {
+        val port = server.localPort
+        val target = this.app
+        val intent = if (app) Intent().setClassName(target, "io.github.kerxs.xxtplus.ExamAppActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else examIntent(port)
+        ActivityScenario.launch<android.app.Activity>(intent).use {
             val until = System.currentTimeMillis() + 20_000
-            while (!pageServed && System.currentTimeMillis() < until) Thread.sleep(200)
-            assertTrue("the page did not load", pageServed)
+            while (!app && !pageServed && System.currentTimeMillis() < until) Thread.sleep(200)
+            assertTrue("the page did not load", app || pageServed)
             Thread.sleep(2500) // the page's script and the WebView's accessibility tree
-            val dir = File(app.cacheDir, "screen-test").apply { deleteRecursively(); mkdirs() }
+            val dir = File(target.cacheDir, "screen-test").apply { deleteRecursively(); mkdirs() }
             val config = File(dir, "config.ini").apply {
                 writeText("[common]\ntelemetry = false\nhot_update = false\n" +
                     "[tiku]\nprovider = TikuAdapter\nurl = http://127.0.0.1:$port/adapter\ncover_rate = 0.8\ncheck_llm_connection = false\n" +
@@ -120,7 +191,7 @@ class ScreenReadTest {
             }
             // answers cached by an earlier test would skip the questions to the fake TikuAdapter; the
             // cache is in the core's data folder, which NativeCoreTest's run moves to run-test
-            for (d in listOf(TaskBridge.dataDir(app), File(app.cacheDir, "run-test")))
+            for (d in listOf(TaskBridge.dataDir(target), File(target.cacheDir, "run-test")))
                 for (f in listOf("cache.json", "cache_origin.json")) File(d, f).delete()
             val reader = ScreenReadService.instance!!.Reader()
             val started = System.currentTimeMillis()
@@ -153,6 +224,7 @@ class ScreenReadTest {
             else -> {
                 val q = runCatching { JSONObject(body).optString("question") }.getOrDefault("")
                 asked += q
+                Thread.sleep(slow)
                 // two questions of blocks.html share their words
                 val best = if (q.contains("说法正确")) listOf(if (body.contains("个月")) "地球绕着太阳转" else "水往低处流")
                     else answers.entries.firstOrNull { (k, _) -> q.contains(k) }?.value ?: emptyList()
@@ -187,6 +259,7 @@ class ScreenReadTest {
             "哺乳动物" to listOf("鲸", "蝙蝠"),
             "月球是恒星" to listOf("错"),
             "中国的首都" to listOf("北京"),
+            "传统节日" to listOf("春节", "中秋节"),
             "长江流入" to listOf("东", "渤"),
             "四个季节" to listOf("春、夏、秋、冬"),
         )

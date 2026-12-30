@@ -1,7 +1,7 @@
 // 外观: the pictures of the looks to choose from, and the theme colour's swatches.
 
 import { Theme, Icons, Curves } from "theme.slint";
-import { Glyph, Label, Muted, AppTextField, OptionRow } from "widgets.slint";
+import { SwitchRow, Glyph, Label, Muted, AppTextField, OptionRow } from "widgets.slint";
 import { Ctl } from "ctl.slint";
 
 // A window in small, in the light or the dark look; `split`: half of each (跟随系统).
@@ -163,13 +163,19 @@ export component GlassRows inherits VerticalLayout {
     in property <bool> narrow;
     spacing: 2px;
     LookRow { text: "关闭"; dark: Theme.dark; black: Theme.black; current: Ctl.glass == "none"; picked => { Ctl.set-pref("ui/glass", "none"); } }
-    LookRow { text: "标准"; hint: root.narrow ? "弯折少一些，字更清楚" : "弯折少一些，玻璃上的字更清楚"; dark: Theme.dark; black: Theme.black; glass: 1; current: Ctl.glass == "standard"; picked => { Ctl.set-pref("ui/glass", "standard"); } }
-    LookRow { text: "极致"; hint: "更透，弯折和彩边更明显"; dark: Theme.dark; black: Theme.black; glass: 2; current: Ctl.glass == "ultra"; picked => { Ctl.set-pref("ui/glass", "ultra"); } }
+    LookRow { text: "标准"; hint: "更柔和，字更清楚"; dark: Theme.dark; black: Theme.black; glass: 1; current: Ctl.glass == "standard"; picked => { Ctl.set-pref("ui/glass", "standard"); } }
+    LookRow { text: "极致"; hint: "更透"; dark: Theme.dark; black: Theme.black; glass: 2; current: Ctl.glass == "ultra"; picked => { Ctl.set-pref("ui/glass", "ultra"); } }
     if Ctl.glass-failed: HorizontalLayout {
         padding: 8px;
         Muted { text: "没有可用的显卡加速，画不出液态玻璃"; color: Theme.warning; }
     }
-    if Platform.os == OperatingSystemType.macos && Theme.glass > 0: HorizontalLayout {
+    if Ctl.glass != "none" && !Ctl.glass-failed: SwitchRow {
+        label: "底板也用液态玻璃";
+        hint: root.narrow ? "标题栏、弹窗变成磨砂玻璃" : "标题栏、弹窗和读题窗变成磨砂玻璃，透出下面的颜色。关闭时底板是实色";
+        checked: Ctl.glass-panes;
+        toggled(v) => { Ctl.set-pref("ui/glassPanes", v ? "true" : "false"); }
+    }
+    if Platform.os == OperatingSystemType.macos && Theme.panes > 0: HorizontalLayout {
         padding: 8px;
         Muted { text: Ctl.glass-native ? "标题栏和弹窗正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
     }

@@ -196,6 +196,11 @@ class LookTest {
         val end = SystemClock.uptimeMillis() + 5_000
         while (UiPrefs.glass != "ultra" && SystemClock.uptimeMillis() < end) SystemClock.sleep(50)
         assertEquals("ultra", prefs.getString("glass", ""))
+        assertFalse("solid grounds until it is switched on", prefs.getBoolean("glassPanes", false))
+        scrollTo(By.text("底板也用液态玻璃")).click()
+        val until = SystemClock.uptimeMillis() + 5_000
+        while (!UiPrefs.glassPanes && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+        assertTrue(UiPrefs.glassPanes)
         val last = scrollTo(By.text("运行结束提醒"))
         device.waitForIdle()
         for (i in 0 until 3) device.swipe(device.displayWidth / 2, device.displayHeight * 6 / 10, device.displayWidth / 2, device.displayHeight * 2 / 10, 30)

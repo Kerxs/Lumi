@@ -4,51 +4,43 @@
 //! a plain ground edge and middle are alike. Cards and the background stay as they are. The renderer does it
 //! (`rust/patches`: Slint's `backdrop-blur` plus a lens made from the one of Backdrop,
 //! github.com/Kyant0/AndroidLiquidGlass). The same sizes as in the Android app (Glass.kt). From macOS 26 on
-//! the topmost pane is the system's own glass (`macglass.rs`).
+//! the topmost pane is the system's own glass (`macglass.rs`). As long as 底板也用液态玻璃 is off (as it is at
+//! first) these grounds are solid and only what is pressed is of glass.
 
 use crate::app::App;
 use crate::{prefs, Ctl, Theme};
 use i_slint_renderer_femtovg::glass::{self, Shape, Style};
 use slint::ComponentHandle;
 
-/// The panes, by level. The same numbers as in glasspane.rs and Glass.kt.
-fn style(level: i32, dark: bool, black: bool) -> Option<Style> {
-    // dark words on a light pane are lost sooner over something dark
-    let more = if dark { 0.0 } else { 0.1 };
-    let shape = |band: f32, bend: f32, own: f32| Shape {
-        band,
-        bend,
-        own: own + more,
+/// The panes, by level: one recipe measured on a phone's control centre, the same in glasspane.rs and Glass.kt.
+/// Frosted up to the very edge (`Theme.blur-over`), a little white over it, light bent a little and hardly parted.
+fn style(level: i32, dark: bool) -> Option<Style> {
+    // dark words need more white under them than white ones take
+    let own = match (level, dark) {
+        (1, true) => 0.28,
+        (2, true) => 0.20,
+        (1, false) => 0.68,
+        (2, false) => 0.62,
+        _ => return None,
     };
-    let tint = match (dark, black) {
-        (false, _) => 1.0,
-        // a little lighter than the cards, so that the pane can be seen where nothing passes under it
-        (true, false) => 48.0 / 255.0,
-        (true, true) => 37.0 / 255.0,
+    let shape = Shape {
+        band: 14.0,
+        bend: 22.0,
+        own,
     };
-    let common = Style {
-        strip: shape(18.0, 34.0, 0.52),
-        dialog: shape(24.0, 44.0, 0.60),
-        spread: 0.36,
-        frost: 10.0,
-        tint,
+    Some(Style {
+        strip: shape,
+        dialog: shape,
+        spread: 0.1,
+        frost: 16.0,
+        tint: 1.0,
         keep: 0.9,
-        lively: 1.5,
+        lively: 1.9,
+        // bright light would swallow white words
+        calm: if dark { 0.92 } else { 0.0 },
         // `Theme.dim`
         dim: if dark { 96.0 } else { 31.0 } / 255.0,
-    };
-    match level {
-        1 => Some(Style {
-            strip: shape(16.0, 28.0, 0.62),
-            dialog: shape(20.0, 34.0, 0.70),
-            spread: 0.30,
-            frost: 12.0,
-            keep: 0.8,
-            ..common
-        }),
-        2 => Some(common),
-        _ => None,
-    }
+    })
 }
 
 /// The preference: `none` (also for anything unknown), `standard` or `ultra`.
@@ -77,14 +69,19 @@ pub fn apply(a: &App) {
     let ready = glass::ready();
     let level = level(mode);
     let dark = t.get_dark();
-    glass::set_style(style(level, dark, t.get_black()));
+    // the grounds of what floats: only when the user wants them of glass too
+    let grounds = prefs::get_bool("ui/glassPanes", false);
+    // buttons have their lens in any case; a ground is a pane when it asks for a blur (`Theme.blur-over`)
+    glass::set_style(style(level, dark));
     #[cfg(target_os = "macos")]
     {
-        crate::macglass::host(crate::hwnd(a), level, dark);
+        crate::macglass::host(crate::hwnd(a), if grounds { level } else { 0 }, dark);
         c.set_glass_native(crate::macglass::available());
         t.set_glass_native(crate::macglass::available());
     }
     c.set_glass(mode.into());
+    c.set_glass_panes(grounds);
+    t.set_glass_panes(grounds);
     c.set_glass_failed(level != 0 && !ready);
     t.set_glass(if ready { level } else { 0 });
     a.w.window().request_redraw();
@@ -102,19 +99,17 @@ mod tests {
         for (name, n) in [("standard", 1), ("ultra", 2)] {
             assert_eq!(level(mode(name)), n);
         }
-        assert_eq!(style(0, true, false), None);
+        assert_eq!(style(0, true), None);
     }
 
-    /// Both levels bend and part the light, the second one more and with a clearer middle.
+    /// The first level is milkier than the second, and light panes have more white for their dark words.
     #[test]
-    fn both_levels_bend_and_part() {
-        let (a, b) = (style(1, true, false).unwrap(), style(2, true, false).unwrap());
-        for (a, b) in [(a.strip, b.strip), (a.dialog, b.dialog)] {
-            assert!(a.bend >= a.band && b.band > a.band && b.bend > a.bend && b.own < a.own);
-        }
-        assert!(a.spread > 0.0 && b.spread > a.spread && b.frost < a.frost && b.keep > a.keep);
-        let light = style(1, false, false).unwrap();
-        assert!(light.dim < a.dim, "a light window is hardly dimmed");
-        assert!(light.dialog.own > a.dialog.own && light.dialog.own < 1.0);
+    fn levels_differ_in_how_much_white_they_have() {
+        let own = |level, dark| style(level, dark).unwrap().dialog.own;
+        assert!(own(1, true) > own(2, true) && own(1, false) > own(2, false) && own(2, false) > own(1, true));
+        assert!(
+            style(1, false).unwrap().dim < style(1, true).unwrap().dim,
+            "a light window is hardly dimmed"
+        );
     }
 }

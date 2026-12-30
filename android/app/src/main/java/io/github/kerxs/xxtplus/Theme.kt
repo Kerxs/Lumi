@@ -187,6 +187,7 @@ object UiPrefs {
     var accent by mutableStateOf<Accent?>(null) // 主题颜色; null is 黑白
         private set
     var glass by mutableStateOf("none")         // 液态玻璃: none / standard / ultra
+    var glassPanes by mutableStateOf(false)     // 底板也用液态玻璃: the grounds of what floats too, not only what is pressed
     var motion by mutableStateOf(true)
     var splash by mutableStateOf(true)          // 启动动画
     var alertOnFinish by mutableStateOf(true)   // 运行结束提醒
@@ -205,6 +206,7 @@ object UiPrefs {
         shades = text("shades", "")
         accent = Accent.read(shades)?.takeIf { it.color == text("accent", "") }
         glass = text("glass", "").takeIf { glassLevel(it) > 0 } ?: "none"
+        glassPanes = flag("glassPanes", false)
         motion = flag("motion", true)
         splash = flag("splash", true)
         alertOnFinish = flag("alertOnFinish", true)
@@ -215,7 +217,7 @@ object UiPrefs {
         ctx.getSharedPreferences("app", Context.MODE_PRIVATE).edit()
             .putString("theme", theme).putBoolean("black", black)
             .putString("accent", accent?.color ?: "").putString("shades", if (accent == null) "" else shades)
-            .putString("glass", glass).putBoolean("motion", motion).putBoolean("splash", splash)
+            .putString("glass", glass).putBoolean("glassPanes", glassPanes).putBoolean("motion", motion).putBoolean("splash", splash)
             .putBoolean("alertOnFinish", alertOnFinish).putBoolean("autoUpdate", autoUpdate).apply()
     }
 

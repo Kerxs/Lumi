@@ -9,6 +9,8 @@ export struct ScreenCount {
     filled: int,
     unsure: int,
     failed: int,
+    // the question to show when only one is (the panel)
+    at: int,
 }
 
 // One question of 屏幕读题 (screenread.rs): the panel and the 屏幕读题 page.
@@ -221,6 +223,7 @@ export global Ctl {
     callback pick-hue(float);
     // 液态玻璃: none | standard | ultra; whether this system has it; it was picked but not to be had
     in property <string> glass: "none";
+    in property <bool> glass-panes;
     in property <bool> glass-failed;
     // the system has glass of its own, which the title bar or the open dialog is made of
     in property <bool> glass-native;

@@ -1461,7 +1461,13 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let radius = backdrop_blur.logical_border_radius() * self.scale_factor;
         let radius = radius.top_left.max(radius.bottom_right);
         if let Some(lens) =
-            crate::glass::lens(size.width, size.height, radius, self.scale_factor.get())
+            crate::glass::lens(
+                size.width,
+                size.height,
+                radius,
+                sigma,
+                self.scale_factor.get(),
+            )
         {
             let _ = canvas.lens_path(&path, [size.width, size.height], &lens);
         }
@@ -1477,7 +1483,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let pane = size * self.scale_factor;
         let radius = backdrop_blur.logical_border_radius() * self.scale_factor;
         let radius = radius.top_left.max(radius.bottom_right);
-        if !crate::glass::is_pane(pane.width, pane.height, radius, scale) {
+        let sigma = (backdrop_blur.blur() * self.scale_factor).get();
+        if !crate::glass::is_pane(sigma, radius, scale) {
             return false;
         }
         self.panes += 1;

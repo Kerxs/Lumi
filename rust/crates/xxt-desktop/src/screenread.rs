@@ -76,22 +76,91 @@ fn with_panel(f: impl FnOnce(&ScreenPanel)) {
 fn size(small: bool) -> (f32, f32) {
     let room = crate::winsys::work_area().map_or(800.0, |a| a.3);
     if small {
-        (248.0, 64.0)
+        (196.0, 52.0)
     } else {
-        (372.0, 580f32.min(room - 60.0))
+        (372.0, 312f32.min(room - 60.0))
     }
 }
 
-/// 收起 / 展开: the upper right corner stays where it is.
+/// 收起 / 展开: the upper right corner stays where it is, and the window grows or shrinks to its new size.
 fn fold(small: bool) {
+    thread_local! {
+        static GLIDE: slint::Timer = slint::Timer::default();
+    }
     SMALL.set(small);
     with_panel(|w| {
-        let (from, to) = (size(!small), size(small));
+        let to = size(small);
         let win = w.window();
         let (at, scale) = (win.position(), win.scale_factor());
+        let now = win.size().to_logical(scale);
+        let from = (now.width, now.height);
+        let right = at.x as f32 + from.0 * scale;
         w.set_small(small);
-        win.set_size(slint::LogicalSize::new(to.0, to.1));
-        win.set_position(slint::PhysicalPosition::new(at.x + ((from.0 - to.0) * scale) as i32, at.y));
+        let put = move |t: f32| {
+            with_panel(|w| {
+                let (pw, ph) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                w.window().set_size(slint::LogicalSize::new(pw, ph));
+                w.window()
+                    .set_position(slint::PhysicalPosition::new((right - pw * scale) as i32, at.y));
+            })
+        };
+        if !w.global::<Theme>().get_motion() {
+            GLIDE.with(|g| g.stop());
+            return put(1.0);
+        }
+        let begun = std::time::Instant::now();
+        GLIDE.with(|g| {
+            g.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+                let t = (begun.elapsed().as_secs_f32() / 0.28).min(1.0);
+                put(1.0 - (1.0 - t).powi(4));
+                if t >= 1.0 {
+                    GLIDE.with(|g| g.stop());
+                }
+            })
+        });
+    });
+}
+
+/// Where the pictured window is on the screen, in pixels.
+#[cfg(windows)]
+static UNDER_AT: parking_lot::Mutex<[f64; 4]> = parking_lot::Mutex::new([0.0; 4]);
+/// The panel's ground is of glass: pictures of the page are wanted.
+static PANES: AtomicBool = AtomicBool::new(false);
+
+/// The page under the panel's glass stays where it is while the panel is moved.
+fn follow() {
+    #[cfg(windows)]
+    with_panel(|w| {
+        let win = w.window();
+        if w.global::<Theme>().get_panes() == 0 || !win.is_visible() {
+            return;
+        }
+        let (at, scale, [x, y, uw, uh]) = (win.position(), win.scale_factor(), *UNDER_AT.lock());
+        if uw <= 0.0 {
+            return;
+        }
+        let px = |v: f64| v as f32 / scale;
+        w.set_under_x(px(x - f64::from(at.x)));
+        w.set_under_y(px(y - f64::from(at.y)));
+        w.set_under_width(px(uw));
+        w.set_under_height(px(uh));
+    });
+}
+
+/// A new picture of the page's window for the panel's glass; from the reading's thread.
+#[cfg(windows)]
+fn picture_under(screen: &crate::screenread_win::WinScreen) {
+    let Some((w, h, rgb, at, light)) = screen.small_picture() else {
+        return;
+    };
+    app::ui(move |_| {
+        *UNDER_AT.lock() = at;
+        let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&rgb, w, h);
+        with_panel(|p| {
+            p.set_under(slint::Image::from_rgb8(buffer));
+            p.set_under_dim((0.14 / light.max(0.01)).clamp(0.14, 1.0));
+        });
+        follow();
     });
 }
 
@@ -123,6 +192,9 @@ fn panel(a: &App) -> Option<ScreenPanel> {
         let t = a.w.global::<Theme>();
         crate::look::apply(&w.global::<Theme>());
         w.global::<Theme>().set_motion(t.get_motion());
+        w.global::<Theme>().set_glass(t.get_glass());
+        w.global::<Theme>().set_glass_panes(t.get_glass_panes());
+        PANES.store(t.get_panes() > 0, Ordering::SeqCst);
         w.set_hotkey(a.w.global::<Ctl>().get_screen_hotkey());
         Some(w)
     })
@@ -143,7 +215,15 @@ fn open(w: &ScreenPanel) {
         .is_ok()
         .then_some(slint::PhysicalPosition::new(20000, 20000));
     let at = test.or(LEFT_AT.get()).or_else(|| {
+        #[cfg(not(target_os = "linux"))]
         let (x, y, sw, sh, scale) = crate::winsys::work_area()?;
+        // without a place it lands on the page (the upper left corner) and hides the options
+        #[cfg(target_os = "linux")]
+        let (x, y, sw, sh, scale) = {
+            let scale = w.window().scale_factor();
+            let [x, y, w, h] = crate::screenread_linux::work_area()?.map(|v| v as f32 / scale);
+            (x, y, w, h, scale)
+        };
         let (left, top) = (x + sw - pw - 24.0, y + (sh - ph) / 2.0);
         Some(slint::PhysicalPosition::new((left * scale) as i32, (top * scale) as i32))
     });
@@ -151,6 +231,10 @@ fn open(w: &ScreenPanel) {
         w.window().set_position(at);
     }
     let _ = w.show();
+    thread_local! {
+        static FOLLOW: slint::Timer = slint::Timer::default();
+    }
+    FOLLOW.with(|t| t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(40), follow));
     // its window exists only now
     slint::Timer::single_shot(std::time::Duration::from_millis(0), || {
         with_panel(|w| {
@@ -178,7 +262,17 @@ fn count(items: &[ScreenItem]) -> ScreenCount {
         filled,
         unsure,
         failed,
+        at: 0,
     }
+}
+
+/// The question the panel shows: while it reads the last one something is known about, afterwards the first
+/// one the user has to look at.
+fn shown(items: &[ScreenItem], busy: bool) -> i32 {
+    let known = items.iter().rposition(|i| i.state != "read" || !i.answer.is_empty());
+    let open = items.iter().position(|i| i.state == "unsure" || i.state == "failed");
+    let last = items.len().saturating_sub(1);
+    if busy { known.unwrap_or(0) } else { open.unwrap_or(last) }.min(last) as i32
 }
 
 /// One report of the reading, on the panel and on the 屏幕读题 page.
@@ -197,7 +291,10 @@ fn show(a: &App, v: &serde_json::Value) {
                 state: i["state"].as_str().unwrap_or("").into(),
             })
             .collect();
-        let n = count(&rows);
+        let n = ScreenCount {
+            at: shown(&rows, BUSY.load(Ordering::SeqCst) || a.w.global::<Ctl>().get_screen_busy()),
+            ..count(&rows)
+        };
         c.set_screen_count(n.clone());
         with_panel(|w| w.set_count(n));
         ITEMS.with(|have| {
@@ -252,12 +349,25 @@ pub fn demo(a: &App, how: &str) {
         "done" => serde_json::json!({"phase": "not_submitted", "message": "已填写完，没找到交卷按钮，请自己交卷", "items": items}),
         "error" => serde_json::json!({"phase": "error", "message": "没有在页面上找到题目。请先打开题目页面，再读题", "items": []}),
         "start" => serde_json::json!({"phase": "reading", "message": "正在读取页面…", "items": []}),
-        _ => serde_json::json!({"phase": "answering", "message": "找到 1 道题，正在查答案…", "items": items}),
+        _ => serde_json::json!({"phase": "answering", "message": "找到 1 道题", "items": items}),
     };
     show(a, &v);
     open(&w);
     if w.get_small() != (how == "small") {
         fold(how == "small");
+    }
+}
+
+/// The interface script's `screen-under=<png>`: this picture as the page under the panel's glass.
+pub fn demo_under(path: &str) {
+    if let Ok(image) = slint::Image::load_from_path(std::path::Path::new(path)) {
+        let size = image.size();
+        with_panel(|w| {
+            w.set_under(image);
+            w.set_under_width(size.width as f32);
+            w.set_under_height(size.height as f32);
+            w.set_under_dim(0.16);
+        });
     }
 }
 
@@ -297,6 +407,78 @@ pub const AVAILABLE: bool = cfg!(not(target_os = "macos"));
 
 /// The hotkey, the tray entry and the panel's 重新读取.
 pub fn start(a: &mut App) {
+    begin(a, None);
+}
+
+/// The programs the user has read questions in: 自动读题 looks at no other.
+const READ_IN: &str = "screen/readIn";
+static AUTO: AtomicBool = AtomicBool::new(false);
+
+/// 自动读题: every moment, look whether the window in front shows questions that were not read yet. A page that
+/// stays the same is looked at less often.
+fn watch() {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let (mut last, mut same) = (0usize, 0u32);
+        while AUTO.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1500 + 500 * u64::from(same.min(6))));
+            if BUSY.load(Ordering::SeqCst) || !AUTO.load(Ordering::SeqCst) {
+                continue;
+            }
+            let known = crate::prefs::get_or(READ_IN, "");
+            let Some((target, size, found)) = look(&known) else {
+                (last, same) = (0, 0);
+                continue;
+            };
+            same = if size == last { same + 1 } else { 0 };
+            last = size;
+            if found {
+                crate::gui_log("屏幕读题：自动读题发现新的题目");
+                app::ui(move |a| begin(a, Some(target)));
+            }
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+        // switched on again just now
+        if AUTO.load(Ordering::SeqCst) {
+            watch();
+        }
+    });
+}
+
+/// The window in front, how much is in it, and whether there are new questions. None: not one to look at.
+fn look(known: &str) -> Option<(isize, usize, bool)> {
+    use core::Screen;
+    #[cfg(windows)]
+    {
+        let fg = crate::screenread_win::foreground();
+        let name = crate::screenread_win::program_of(fg);
+        if fg == 0 || name.is_empty() || !known.split(',').any(|k| k == name) {
+            return None;
+        }
+        let s = crate::screenread_win::WinScreen::new(fg).ok()?.snapshot().ok()?;
+        Some((fg, s.outline_size(), core::new_exam(&s)))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // it only ever looks at a browser's page
+        if known.is_empty() {
+            return None;
+        }
+        let s = crate::screenread_linux::AtspiScreen::new().ok()?.snapshot().ok()?;
+        Some((0, s.outline_size(), core::new_exam(&s)))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (known, |s: &mut dyn Screen| s.snapshot());
+        None
+    }
+}
+
+/// `auto`: 自动读题 found questions in this window; otherwise the user asked for a reading.
+fn begin(a: &mut App, auto: Option<isize>) {
     if !AVAILABLE {
         return;
     }
@@ -307,7 +489,9 @@ pub fn start(a: &mut App) {
         return;
     }
     #[cfg(windows)]
-    let target = {
+    let target = if let Some(found) = auto {
+        found
+    } else {
         // the panel itself when 重新读取 is clicked: read the window that was read last time
         let fg = crate::screenread_win::foreground();
         let ours = fg == crate::hwnd(a) || PANEL.with(|p| p.borrow().as_ref().is_some_and(|w| fg == panel_hwnd(w)));
@@ -335,6 +519,16 @@ pub fn start(a: &mut App) {
     crate::gui_log(&format!("屏幕读题：窗口 {}", crate::screenread_win::describe(target)));
     #[cfg(windows)]
     LAST.with(|l| l.set(target));
+    if auto.is_none() {
+        #[cfg(windows)]
+        let name = crate::screenread_win::program_of(target);
+        #[cfg(not(windows))]
+        let name = "browser".to_string();
+        let known = crate::prefs::get_or(READ_IN, "");
+        if !name.is_empty() && !known.split(',').any(|k| k == name) {
+            crate::prefs::set(READ_IN, format!("{known},{name}").trim_start_matches(','));
+        }
+    }
     let Some(w) = panel(a) else {
         BUSY.store(false, Ordering::SeqCst);
         return;
@@ -345,7 +539,10 @@ pub fn start(a: &mut App) {
     let ini = a.config();
     std::thread::spawn(move || {
         let tiku = xxt_core::answer::Tiku::for_screen(&ini);
-        let opts = Options::from_ini(&ini);
+        let opts = Options {
+            by_itself: auto.is_some(),
+            ..Options::from_ini(&ini)
+        };
         let result = read(target, &tiku, opts);
         BUSY.store(false, Ordering::SeqCst);
         app::ui(move |a| {
@@ -360,7 +557,16 @@ pub fn start(a: &mut App) {
 
 fn read(target: isize, tiku: &xxt_core::answer::Tiku, opts: Options) -> Result<(), String> {
     let mut said = String::new();
+    #[cfg(windows)]
+    let (glass, mut pictured) = (crate::screenread_win::WinScreen::new(target).ok(), None::<std::time::Instant>);
     let mut report = |v: serde_json::Value| {
+        #[cfg(windows)]
+        if let Some(s) = glass.as_ref().filter(|_| PANES.load(Ordering::SeqCst)) {
+            if pictured.is_none_or(|t| t.elapsed().as_millis() > 600) {
+                picture_under(s);
+                pictured = Some(std::time::Instant::now());
+            }
+        }
         // the stages, not the questions
         let stage = format!(
             "屏幕读题：{} {}",
@@ -490,6 +696,10 @@ mod hotkey {
 /// Register (or drop) the hotkey from the settings; called at start and after every save.
 pub fn refresh_hotkey(a: &mut App) {
     let ini = a.config();
+    AUTO.store(AVAILABLE && core::auto(&ini), Ordering::SeqCst);
+    if AUTO.load(Ordering::SeqCst) {
+        watch();
+    }
     let keys = if core::enabled(&ini) {
         parse_hotkey(&core::hotkey(&ini))
     } else {
@@ -540,6 +750,20 @@ mod tests {
         }
         assert_eq!(cells(20, 10, &px), vec![200, 0, 0, 127, 127, 127]);
         assert!(cells(5, 5, &px).is_empty());
+    }
+
+    #[test]
+    fn the_question_that_is_shown() {
+        let q = |state: &str, answer: &str| crate::ScreenItem {
+            state: state.into(),
+            answer: answer.into(),
+            ..Default::default()
+        };
+        let items = [q("filled", "A"), q("unsure", ""), q("read", "B"), q("read", "")];
+        assert_eq!(super::shown(&items, true), 2, "the last one something is known about");
+        assert_eq!(super::shown(&items, false), 1, "the first one to look at");
+        assert_eq!(super::shown(&items[..1], false), 0);
+        assert_eq!(super::shown(&[], true), 0);
     }
 
     #[test]

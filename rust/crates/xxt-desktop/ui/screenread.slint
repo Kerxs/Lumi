@@ -4,7 +4,7 @@
 
 import { ScrollView } from "scroll.slint";
 import { Theme, Icons, Curves } from "theme.slint";
-import { Label, Muted, Glyph, AppButton, StatusPill, Card } from "widgets.slint";
+import { Label, Muted, Glyph, AppButton, StatusPill, Card, GlassButton } from "widgets.slint";
 import { Ctl, ScreenItem, ScreenCount } from "ctl.slint";
 import { FieldRow } from "settings.slint";
 
@@ -12,8 +12,8 @@ import { FieldRow } from "settings.slint";
 export global ScreenText {
     pure public function status(phase: string, busy: bool) -> string {
         return phase == "submitted" ? "已交卷" : phase == "error" ? "没读成" : phase == "not_submitted" ? "未交卷"
-            : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在作答"
-            : phase == "turning" ? "正在翻页" : phase == "reading" ? "正在读取" : "还没读过";
+            : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在答题"
+            : phase == "turning" ? "正在翻页" : phase == "submitting" ? "即将交卷" : phase == "searching" ? "正在联网查找" : phase == "reading" ? "正在读题" : "还没读过";
     }
     pure public function kind(phase: string, busy: bool) -> string {
         return phase == "submitted" ? "done" : phase == "error" ? "error" : phase == "not_submitted" ? "waiting"
@@ -82,25 +82,6 @@ component ScreenRing inherits Rectangle {
         spacing: 0.5px;
         Label { text: root.count.done; font-size: root.size * 0.31; font-weight: 700; }
         Label { text: "/" + root.count.total; font-size: root.size * 0.2; color: Theme.muted; }
-    }
-}
-
-// How many questions are in one state.
-component CountTag inherits Rectangle {
-    in property <string> text;
-    in property <int> count;
-    in property <color> tone;
-    in property <color> ground;
-    width: row.preferred-width;
-    height: 22px;
-    border-radius: 11px;
-    background: ground;
-    row := HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
-        spacing: 4px;
-        Label { text: root.text; font-size: 11px; color: tone; }
-        Label { text: root.count; font-size: 11px; font-weight: 700; color: tone; }
     }
 }
 
@@ -288,19 +269,167 @@ component PanelButton inherits Rectangle {
     }
 }
 
+// A round key of the panel, as in the phone app: a drop of glass, or solid without 液态玻璃.
+component RoundKey inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tip;
+    in property <length> size: 44px;
+    in property <bool> main;
+    in property <bool> enabled: true;
+    callback clicked();
+    // on a ground of glass the main key is of glass too: larger, not white
+    property <bool> solid: main && Theme.panes == 0;
+    property <bool> glass: Theme.glass > 0;
+    property <color> ground: solid ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : glass ? (ta.has-hover ? Theme.clear-hover : Theme.clear) : ta.has-hover ? Theme.border : Theme.fill;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: ground;
+    opacity: enabled ? 1 : 0.38;
+    transform-scale: ta.pressed && enabled ? (glass ? 1.06 : 0.94) : 1;
+    animate background { duration: Theme.fast; }
+    animate opacity { duration: Theme.normal; }
+    animate transform-scale { duration: Theme.fast; easing: Curves.pop; }
+    accessible-role: button;
+    accessible-label: tip;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    if root.glass: GlassButton { radius: root.size / 2; ground: root.ground; lit: ta.pressed; light-x: ta.mouse-x; light-y: ta.mouse-y; }
+    Glyph { text: root.glyph; font-size: root.size * 0.36; color: root.solid ? Theme.accent-text : Theme.text; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The ring of light of the icon: how far it is; as long as nothing is known an arc that goes round.
+component TurningRing inherits Rectangle {
+    in property <length> size: 26px;
+    in property <float> part;
+    in property <bool> waiting;
+    property <float> shown: waiting ? 0.28 : clamp(part, 0.04, 0.9999);
+    animate shown { duration: Theme.slow; easing: Curves.glide; }
+    property <angle> from: 0deg;
+    property <angle> to: from + shown * 360deg;
+    width: size;
+    height: size;
+    // a small window of its own: only the ring is drawn again
+    Timer {
+        interval: 33ms;
+        running: root.waiting && Theme.loop-motion;
+        triggered => { root.from = Math.mod(root.from + 12deg, 360deg); }
+    }
+    changed waiting => { if (!root.waiting) { root.from = 0deg; } }
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.fill;
+        stroke-width: root.size * 0.11;
+        MoveTo { x: 50; y: 7; }
+        ArcTo { x: 50; y: 93; radius-x: 43; radius-y: 43; sweep: true; }
+        ArcTo { x: 50; y: 7; radius-x: 43; radius-y: 43; sweep: true; }
+    }
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.accent;
+        stroke-width: root.size * 0.11;
+        stroke-line-cap: round;
+        MoveTo { x: 50 + 43 * Math.sin(root.from); y: 50 - 43 * Math.cos(root.from); }
+        ArcTo {
+            x: 50 + 43 * Math.sin(root.to);
+            y: 50 - 43 * Math.cos(root.to);
+            radius-x: 43;
+            radius-y: 43;
+            large-arc: root.shown > 0.5;
+            sweep: true;
+        }
+    }
+}
+
+// What is new comes up a little and becomes visible.
+component Rising inherits Rectangle {
+    in property <length> from-y: 8px;
+    in property <length> from-x: 0px;
+    property <float> t: 0;
+    init => { root.t = 1; }
+    animate t { duration: Theme.normal; easing: Curves.glide; }
+    Rectangle {
+        y: root.from-y * (1 - root.t);
+        x: root.from-x * (1 - root.t);
+        width: parent.width;
+        height: parent.height;
+        opacity: root.t;
+        @children
+    }
+}
+
+// Words that say what is going on: new ones come up from below.
+component Changing inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 12px;
+    in property <int> font-weight: 400;
+    in property <color> tone: Theme.muted;
+    // the words change with it, not with every number in them
+    in property <string> key: text;
+    property <bool> odd;
+    changed key => { root.odd = !root.odd; }
+    min-width: 0px;
+    preferred-height: font-size * 1.5;
+    clip: true;
+    if root.odd: Rising { Label { text: root.text; font-size: root.font-size; font-weight: root.font-weight; color: root.tone; overflow: elide; width: root.width; } }
+    if !root.odd: Rising { Label { text: root.text; font-size: root.font-size; font-weight: root.font-weight; color: root.tone; overflow: elide; width: root.width; } }
+}
+
+// One question, its answer large.
+component BigQuestion inherits Rectangle {
+    in property <ScreenItem> it;
+    in property <bool> busy;
+    property <bool> waiting: it.answer == "" && it.state == "read" && busy;
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            spacing: 6px;
+            Muted { text: root.it.title; font-size: 13px; min-width: 0px; }
+            if root.waiting: Rectangle {
+                height: 34px;
+                Rectangle { x: 0; width: 160px; height: 12px; border-radius: 6px; background: Theme.fill; }
+            }
+            if !root.waiting: Rising {
+                preferred-height: words.preferred-height;
+                height: self.preferred-height;
+                words := Label {
+                    y: 0;
+                    width: parent.width;
+                    text: root.it.answer == "" ? "请自己作答" : root.it.answer;
+                    font-size: root.it.answer.character-count > 22 ? 16px : 22px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
 export component ScreenPanel inherits Window {
     title: "Lumi 课光 · 屏幕读题";
     icon: @image-url("assets/icon32.png");
     always-on-top: true;
     no-frame: true;
-    preferred-width: root.small ? 248px : 372px;
-    preferred-height: root.small ? 64px : 560px;
-    min-width: 200px;
-    min-height: 60px;
-    background: Theme.bg;
+    preferred-width: root.small ? 196px : 372px;
+    preferred-height: root.small ? 52px : 312px;
+    min-width: 160px;
+    min-height: 48px;
+    background: Theme.surface;
     default-font-family: Theme.ui-font;
 
-    // reading / answering / turning / filled / submitted / not_submitted / error
+    // reading / searching / answering / turning / filled / submitting / submitted / not_submitted / error
     in property <string> phase: "reading";
     in property <string> message;
     in property <[ScreenItem]> items;
@@ -317,6 +446,58 @@ export component ScreenPanel inherits Window {
     callback fold(bool);
     callback drag();
 
+    // 底板也用液态玻璃: a picture of the page's window as the reading last saw it, where that is under the panel, and
+    // how much it is dimmed (dark glass stands on dimmed ground, as in a phone's control centre)
+    in property <image> under;
+    in property <length> under-x;
+    in property <length> under-y;
+    in property <length> under-width;
+    in property <length> under-height;
+    in property <float> under-dim: 1;
+    if Theme.panes > 0 && root.under.width > 0: Rectangle {
+        clip: true;
+        Image {
+            source: root.under;
+            x: root.under-x;
+            y: root.under-y;
+            width: root.under-width;
+            height: root.under-height;
+            image-fit: fill;
+        }
+        Rectangle { background: #000000.with-alpha(Theme.dark ? 1 - root.under-dim : 0); }
+    }
+    if Theme.panes > 0 && root.under.width > 0: Rectangle {
+        border-radius: 8px;
+        background: Theme.over;
+        backdrop-blur: Theme.blur-over;
+        border-width: 1px;
+        border-color: Theme.rim-pane;
+    }
+
+    // the question the user turned to; -1: the one the reading is at
+    property <int> chosen: -1;
+    changed busy => { root.chosen = -1; }
+    property <int> at: clamp(chosen >= 0 ? chosen : count.at, 0, max(0, count.total - 1));
+    property <bool> later: true;
+    property <bool> odd;
+    property <int> was;
+    changed at => {
+        root.later = root.at > root.was;
+        root.was = root.at;
+        root.odd = !root.odd;
+    }
+    property <ScreenItem> it: items[at];
+    property <bool> waiting: count.total == 0 || phase == "reading" || (phase == "searching" && count.done == 0);
+    property <string> status: stopping && busy ? "正在停止" : ScreenText.status(phase, busy);
+    pure function word(it: ScreenItem) -> string {
+        return (it.state == "filled" ? "已填" : it.state == "failed" ? "没填上，请自己填" : it.state == "unsure" ? (it.answer == "" ? "没查到" : "只查到一部分")
+            : it.state == "unconfirmed" ? "已点，请看一眼" : it.answer != "" ? "查到了" : root.busy ? "正在查答案" : "没有作答")
+            + (it.answer != "" && (it.state == "filled" || it.state == "read") ? (it.source == "ai" ? " · AI" : it.source == "tiku" ? " · 题库" : it.source == "review" ? " · 多 AI" : "") : "");
+    }
+    pure function tone(state: string) -> color {
+        return state == "filled" ? Theme.success : state == "failed" ? Theme.danger : state == "unsure" || state == "unconfirmed" ? Theme.warning : Theme.muted;
+    }
+
     // over the whole panel, under its buttons
     TouchArea {
         pointer-event(e) => {
@@ -325,130 +506,130 @@ export component ScreenPanel inherits Window {
         double-clicked => { root.fold(!root.small); }
     }
 
-    if root.small: HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 10px;
-        VerticalLayout {
-            alignment: center;
-            ScreenRing { size: 42px; phase: root.phase; busy: root.busy; count: root.count; }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Label { text: ScreenText.status(root.phase, root.busy); font-weight: 600; overflow: elide; min-width: 0px; }
-            Muted { text: "屏幕读题"; font-size: 11px; wrap: no-wrap; }
-        }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 2px;
-                if root.busy: PanelButton { glyph: Icons.stop; tip: "停止"; clicked => { root.stop(); } }
-                if !root.busy: PanelButton { glyph: Icons.refresh; tip: "重新读题"; clicked => { root.reread(); } }
-                PanelButton { glyph: Icons.up; tip: "展开"; clicked => { root.fold(false); } }
+    if root.small: Rising {
+        from-y: 0px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                if root.busy: TurningRing { part: root.count.done / max(1, root.count.total); waiting: root.waiting; }
+                if !root.busy: Image { source: @image-url("assets/icon256.png"); width: 26px; height: 26px; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Changing {
+                    text: root.waiting || !root.busy ? root.status : root.status + " " + root.count.done + "/" + root.count.total;
+                    key: root.status;
+                    font-size: 13px;
+                    font-weight: 600;
+                    tone: Theme.text;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PanelButton { glyph: Icons.down; tip: "展开"; clicked => { root.fold(false); } }
             }
         }
     }
 
-    if !root.small: VerticalLayout {
-        // title bar, as the main window's
-        HorizontalLayout {
-            height: 46px;
-            padding-left: 14px;
-            padding-right: 8px;
-            spacing: 9px;
-            VerticalLayout {
-                alignment: center;
-                Image { source: @image-url("assets/icon256.png"); width: 20px; height: 20px; }
-            }
-            Label { text: "屏幕读题"; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
-            VerticalLayout {
-                alignment: center;
-                HorizontalLayout {
-                    spacing: 2px;
-                    PanelButton { glyph: Icons.down; tip: "收起"; clicked => { root.fold(true); } }
-                    PanelButton { glyph: Icons.close; tip: "关闭"; clicked => { root.close-panel(); } }
+    if !root.small: Rising {
+        from-y: -10px;
+        VerticalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 8px;
+            padding-bottom: 18px;
+            HorizontalLayout {
+                height: 34px;
+                spacing: 9px;
+                if root.count.total == 0 && root.busy: VerticalLayout {
+                    alignment: center;
+                    TurningRing { size: 22px; waiting: true; }
+                }
+                if root.count.total > 0: VerticalLayout {
+                    alignment: center;
+                    Muted { text: "第 " + root.it.no + " 题"; font-size: 13px; font-weight: 600; wrap: no-wrap; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Changing {
+                        text: root.count.total == 0 ? root.status : root.word(root.it);
+                        font-size: root.count.total == 0 ? 16px : 13px;
+                        font-weight: root.count.total == 0 ? 600 : 400;
+                        tone: root.count.total == 0 ? Theme.text : root.tone(root.it.state);
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        PanelButton { glyph: Icons.up; tip: "收起"; clicked => { root.fold(true); } }
+                        PanelButton { glyph: Icons.close; tip: "关闭"; clicked => { root.close-panel(); } }
+                    }
                 }
             }
-        }
-        VerticalLayout {
-            padding: 14px;
-            padding-top: 4px;
-            spacing: 12px;
-            // how far it is
             Rectangle {
-                vertical-stretch: 0;
-                border-radius: Theme.radius-large;
-                background: Theme.surface;
+                vertical-stretch: 1;
+                min-height: 40px;
+                clip: true;
+                if root.count.total > 0 && root.odd: Rising { from-y: 0px; from-x: root.later ? 26px : -26px; BigQuestion { it: root.it; busy: root.busy; } }
+                if root.count.total > 0 && !root.odd: Rising { from-y: 0px; from-x: root.later ? 26px : -26px; BigQuestion { it: root.it; busy: root.busy; } }
+                if root.count.total == 0: VerticalLayout {
+                    padding-top: 8px;
+                    alignment: start;
+                    Muted { text: root.message; min-width: 0px; color: root.phase == "error" ? Theme.danger : Theme.muted; }
+                }
+            }
+            if root.count.total > 0: VerticalLayout {
+                spacing: 7px;
+                padding-top: 10px;
+                // a mark for every question; the one that is shown is higher
                 HorizontalLayout {
-                    padding: 14px;
-                    spacing: 14px;
-                    VerticalLayout {
-                        alignment: center;
-                        ScreenRing { phase: root.phase; busy: root.busy; count: root.count; }
-                    }
-                    VerticalLayout {
+                    height: 6px;
+                    spacing: root.count.total > 24 ? 0px : 4px;
+                    for q[i] in root.items: VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 4px;
-                        Label {
-                            text: root.stopping && root.busy ? "正在停止" : ScreenText.status(root.phase, root.busy);
-                            font-size: 16px;
-                            font-weight: 700;
-                        }
-                        if root.message != "": Muted {
-                            text: root.message;
-                            min-width: 0px;
-                            color: root.phase == "error" ? Theme.danger : Theme.muted;
-                        }
-                        if root.count.total > 0: HorizontalLayout {
-                            padding-top: 4px;
-                            spacing: 6px;
-                            alignment: start;
-                            CountTag { text: "已填"; count: root.count.filled; tone: Theme.success; ground: Theme.success-soft; }
-                            if root.count.unsure > 0: CountTag { text: "没查到"; count: root.count.unsure; tone: Theme.warning; ground: Theme.warning-soft; }
-                            if root.count.failed > 0: CountTag { text: "没填上"; count: root.count.failed; tone: Theme.danger; ground: Theme.danger-soft; }
+                        Rectangle {
+                            height: i == root.at && root.count.total <= 24 ? 6px : 3px;
+                            border-radius: self.height / 2;
+                            background: q.state == "read" ? Theme.text.with-alpha(0.16) : root.tone(q.state);
+                            animate height, background { duration: Theme.normal; }
                         }
                     }
                 }
-            }
-            if root.count.total > 0: ScreenResults {
-                vertical-stretch: 1;
-                items: root.items;
-                busy: root.busy;
-            }
-            if root.count.total == 0: VerticalLayout {
-                vertical-stretch: 1;
-                alignment: center;
-                Muted {
-                    text: root.phase == "error" ? "打开题目页面，让它在最前面，再读一次" : "认出题目后会列在这里";
-                    horizontal-alignment: center;
-                    color: Theme.faint;
+                HorizontalLayout {
+                    spacing: 7px;
+                    if root.busy: VerticalLayout { alignment: center; TurningRing { size: 14px; part: root.count.done / max(1, root.count.total); waiting: root.waiting; } }
+                    height: 18px;
+                    Changing { text: root.status; horizontal-stretch: 1; }
+                    Muted { vertical-alignment: center; text: root.busy ? root.count.done + " / " + root.count.total : "填好 " + root.count.filled + " / " + root.count.total; font-size: 12px; wrap: no-wrap; }
                 }
+                if (!root.busy || root.phase == "submitting") && root.message != "": Muted { text: root.message; font-size: 12px; min-width: 0px; }
             }
             HorizontalLayout {
-                vertical-stretch: 0;
-                spacing: 10px;
-                Muted {
-                    text: root.busy ? "只读你打开的这个页面" : root.hotkey == "" ? "" : root.hotkey + " 再读一次";
-                    color: Theme.faint;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    wrap: no-wrap;
-                    overflow: elide;
+                padding-top: 14px;
+                alignment: center;
+                spacing: 24px;
+                if root.count.total > 0: VerticalLayout {
+                    alignment: center;
+                    RoundKey { glyph: Icons.left; tip: "上一题"; enabled: root.at > 0; clicked => { root.chosen = root.at - 1; } }
                 }
-                if root.busy: AppButton {
-                    text: root.stopping ? "正在停止…" : "停止";
-                    glyph: Icons.stop;
-                    enabled: !root.stopping;
-                    clicked => { root.stop(); }
+                RoundKey {
+                    size: 54px;
+                    main: true;
+                    glyph: root.busy ? Icons.stop : Icons.refresh;
+                    tip: root.busy ? "停止" : "重新读题";
+                    enabled: !(root.busy && root.stopping);
+                    clicked => { if (root.busy) { root.stop(); } else { root.reread(); } }
                 }
-                if !root.busy: AppButton {
-                    text: "重新读题";
-                    glyph: Icons.refresh;
-                    kind: "primary";
-                    clicked => { root.reread(); }
+                if root.count.total > 0: VerticalLayout {
+                    alignment: center;
+                    RoundKey { glyph: Icons.right; tip: "下一题"; enabled: root.at < root.count.total - 1; clicked => { root.chosen = root.at + 1; } }
                 }
             }
         }
@@ -521,7 +702,7 @@ export component ScreenPage inherits Rectangle {
                     for f in Ctl.screen-fields: FieldRow { f: f; }
                 }
                 Muted {
-                    text: "只在你按快捷键或点“读题”时读你打开的页面，一题一页的会自己翻到下一题；不在后台读取屏幕，设置了防截屏的页面不会读取。答案来自“设置 → 答题来源”里的题库或 AI，和自动答题一样不靠猜。考试中使用可能违反学校规定，后果由你自行承担。";
+                    text: "按快捷键或点“读题”读你打开的页面；在一个程序里读过一次后，那里再出现新题目会自己读（“自动读题”，可以关）。一题一页的会自己翻到下一题。设置了防截屏的页面不会读取。答案来自“设置 → 答题来源”里的题库或 AI，和自动答题一样不靠猜。考试中使用可能违反学校规定，后果由你自行承担。";
                 }
             }
         }

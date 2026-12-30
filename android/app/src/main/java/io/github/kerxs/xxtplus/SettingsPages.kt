@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,13 @@ import org.json.JSONObject
 
 private data class Section(val id: String, val title: String, val summary: () -> String)
 
+/** The menu: heading → entries. Every group of the shared form (schema.json) has to be in it (SettingsMenuTest). */
+internal val SETTINGS_MENU = listOf(
+    "账号与运行" to listOf("account", "run"),
+    "任务" to listOf("auto", "tiku", "answer", "screen", "notify"),
+    "应用" to listOf("ui", "data", "update", "about"),
+)
+
 private const val HOMEPAGE = "https://github.com/Kerxs/Lumi"
 private const val UPSTREAM = "https://github.com/Samueli924/chaoxing"
 
@@ -62,6 +70,8 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
         return f?.optJSONArray("options").objects().firstOrNull { it.optString("value") == v }?.optString("label") ?: v
     }
 
+    val resumed = rememberResumeTick()
+    val screenServiceOn = remember(resumed) { ScreenReadService.isOn(ctx) }
     val sections = listOf(
         Section("account", "账号") {
             if (values["common.use_cookies"] == "true") "cookies 登录" else values["common.username"].orEmpty().ifEmpty { "未填写" }
@@ -87,6 +97,14 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
         Section("answer", "答题") {
             if (values["tiku.submit"] == "false") "只保存不提交"
             else "覆盖率 ${((values["tiku.cover_rate"]?.toFloatOrNull() ?: 0.75f) * 100).toInt()}% 时提交"
+        },
+        Section("screen", "屏幕读题") {
+            when {
+                values["screen.enabled"] != "true" -> "未打开"
+                !screenServiceOn -> "还要打开无障碍服务"
+                values["screen.auto_fill"] == "false" -> "已打开 · 只显示答案"
+                else -> "已打开"
+            }
         },
         Section("notify", "通知推送") { groupLabel("notification.provider").ifEmpty { "不推送" } },
         Section("ui", "外观与动画") { lookSummary() },
@@ -130,9 +148,8 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
                 PageHeader("设置", "修改后自动保存")
                 // heading → entries → the entry's page (which may open a further one, e.g. 选择服务商)
-                listOf("账号与运行" to listOf("account", "run"), "任务" to listOf("auto", "tiku", "answer", "notify"),
-                    "应用" to listOf("ui", "data", "update", "about") + if (debugTools) listOf("debug") else emptyList()
-                ).forEach { (heading, ids) ->
+                SETTINGS_MENU.forEach { (heading, entries) ->
+                    val ids = if (debugTools && heading == "应用") entries + "debug" else entries
                     RowsCard(heading) {
                         sections.filter { it.id in ids }.forEachIndexed { i, s ->
                             if (i > 0) RowDivider(start = 52.dp)
@@ -146,7 +163,7 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
             }
         } else {
             val section = sections.first { it.id == current }
-            // 自动完成, 答题来源, 答题, 通知推送: the shared form; its title is the page's
+            // 自动完成, 答题来源, 答题, 屏幕读题, 通知推送: the shared form; its title is the page's
             val group = SettingsModel.group(current)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LocalBarSpace.current).padding(Dimens.pad),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
@@ -164,8 +181,33 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
                     "update" -> UpdatePage()
                     "about" -> AboutPage(reopenGuide)
                     "debug" -> DebugPage(snackbar)
+                    "screen" -> {
+                        if (group != null) SettingsGroupCards(group, titled = false)
+                        AnimatedVisibility(values["screen.enabled"] == "true") { ScreenServiceCard(screenServiceOn) }
+                    }
                     else -> if (group != null) SettingsGroupCards(group, titled = false)
                 }
+            }
+        }
+    }
+}
+
+/** 屏幕读题 also needs its accessibility service, which only the user can turn on, in the system's settings. */
+@Composable
+private fun ScreenServiceCard(on: Boolean) {
+    val ctx = LocalContext.current
+    val c = X.colors
+    XCard(Modifier.fillMaxWidth(), title = "无障碍服务",
+        trailing = { StatusPill(if (on) "running" else "idle", if (on) "已打开" else "未打开") }) {
+        if (on) Text("屏幕边上有“读题”按钮。打开题目页面，点它读取当前屏幕上的题目。", color = c.text, fontSize = 13.sp)
+        else {
+            Text("还差一步：在系统的无障碍设置里找到“Lumi 课光 屏幕读题”并打开（有的手机在“已下载的应用”或“更多服务”里）。打开后屏幕边上出现“读题”按钮。",
+                color = c.text, fontSize = 13.sp)
+            XButton("打开无障碍设置", { openAccessibilitySettings(ctx) }, Modifier.fillMaxWidth(), Kind.Primary)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                Text("如果系统提示“受限制的设置”：打开应用详情，点右上角菜单里的“允许受限制的设置”，再回来打开。",
+                    color = c.muted, fontSize = 12.sp)
+                XButton("应用详情", { KeepAlive.openAppDetails(ctx) }, Modifier.fillMaxWidth())
             }
         }
     }

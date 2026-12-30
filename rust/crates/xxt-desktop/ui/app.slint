@@ -173,7 +173,7 @@ export component AppWindow inherits Window {
         SettingsPage {
             x: Theme.edge + (Ctl.page == "settings" ? root.page-x : 0px);
             y: 60px - self.under;
-            under: Theme.glass > 0 ? 60px : 0px;
+            under: Theme.panes > 0 ? 60px : 0px;
             opacity: Ctl.page == "settings" ? root.page-e : 1;
             width: parent.width - 2 * Theme.edge;
             height: parent.height - 60px - Theme.edge + self.under;
@@ -187,7 +187,7 @@ export component AppWindow inherits Window {
     Rectangle {
         y: 0;
         height: 48px;
-        background: Theme.glass > 0 ? Theme.over : Theme.pane;
+        background: Theme.panes > 0 ? Theme.over : Theme.pane;
         backdrop-blur: Theme.blur-over;
         TouchArea {
             pointer-event(e) => {

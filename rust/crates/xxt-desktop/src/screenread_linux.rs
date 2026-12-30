@@ -28,6 +28,8 @@ static LAST: Mutex<Option<Obj>> = Mutex::new(None);
 
 type Obj = (String, OwnedObjectPath);
 
+pub use x11::work_area;
+
 pub struct AtspiScreen {
     bus: Connection,
     window: Obj,
@@ -460,10 +462,43 @@ mod x11 {
         // xtest: 6 motion, 4 press, 5 release
         c.xtest_fake_input(6, 0, 0, root, x.round() as i16, y.round() as i16, 0)
             .map_err(|_| "模拟点击失败".to_string())?;
+        if own_window_under_mouse(&c, root) {
+            return Err("题目被读题窗口挡住了，请把它拖到旁边再读".into());
+        }
         c.xtest_fake_input(4, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
         c.xtest_fake_input(5, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
         c.flush().map_err(|_| "模拟点击失败".to_string())?;
         Ok(())
+    }
+
+    /// The part of the screen for windows, in pixels: what the desktop says, else the whole screen.
+    pub fn work_area() -> Option<[i32; 4]> {
+        let (c, screen) = x11rb::connect(None).ok()?;
+        let s = &c.setup().roots[screen];
+        let told = || -> Option<[i32; 4]> {
+            let name = c.intern_atom(true, b"_NET_WORKAREA").ok()?.reply().ok()?.atom;
+            let p = c.get_property(false, s.root, name, AtomEnum::CARDINAL, 0, 4).ok()?.reply().ok()?;
+            let v: Vec<i32> = p.value32()?.map(|v| v as i32).collect();
+            v.try_into().ok().filter(|a: &[i32; 4]| a[2] > 0 && a[3] > 0)
+        };
+        told().or(Some([0, 0, i32::from(s.width_in_pixels), i32::from(s.height_in_pixels)]))
+    }
+
+    /// Is a window of Lumi's own (the panel) under the mouse?
+    fn own_window_under_mouse(c: &RustConnection, root: u32) -> bool {
+        let ask = || -> Option<bool> {
+            let pid = c.intern_atom(false, b"_NET_WM_PID").ok()?.reply().ok()?.atom;
+            let mut w = c.query_pointer(root).ok()?.reply().ok()?.child;
+            while w != 0 {
+                let p = c.get_property(false, w, pid, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?;
+                if let Some(id) = p.value32().and_then(|mut v| v.next()) {
+                    return Some(id == std::process::id());
+                }
+                w = c.query_pointer(w).ok()?.reply().ok()?.child;
+            }
+            Some(false)
+        };
+        ask().unwrap_or(false)
     }
 
     /// Is the keyboard in one of Lumi's own windows (the panel), or can that not be told?

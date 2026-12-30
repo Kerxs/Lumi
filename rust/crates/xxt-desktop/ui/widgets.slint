@@ -29,7 +29,7 @@ export component Muted inherits Text {
 // kind: "" (plain) | "primary" | "danger" | "warning" | "flat"
 // 液态玻璃 on a button, over its ground and under its words: a little more light above than below, the
 // pointer's light where it presses, and the lens that bends both at the edge (rust/patches: a small pane).
-component GlassButton inherits Rectangle {
+export component GlassButton inherits Rectangle {
     in property <length> radius;
     in property <color> ground;
     in property <bool> lit;
@@ -69,6 +69,9 @@ component GlassButton inherits Rectangle {
         border-radius: root.radius;
         backdrop-blur: 0.4px;
     }
+    // over the lens, which would bend it away. What makes it thick: a soft light that goes inside from the edge, and the fine one along it
+    for w in [4px, 2.8px, 1.8px]: Rectangle { border-radius: root.radius; border-width: min(w, root.height * 0.2); border-color: #ffffff; opacity: root.bright ? 0.1 : 0.035; }
+    Rectangle { border-radius: root.radius; border-width: 1px; border-color: Theme.rim; }
 }
 
 export component AppButton inherits Rectangle {
@@ -697,7 +700,7 @@ export component Select inherits Rectangle {
             backdrop-blur: Theme.blur-over;
             border-radius: Theme.radius;
             border-width: 1px;
-            border-color: Theme.glass > 0 ? transparent : Theme.border-strong;
+            border-color: Theme.panes > 0 ? Theme.over-border : Theme.border-strong;
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000030;
             VerticalLayout {

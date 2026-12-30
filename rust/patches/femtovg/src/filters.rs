@@ -32,9 +32,10 @@ pub struct Frost {
     pub sigma: f32,
     /// The pane's own colour: a grey from 0 to 1.
     pub tint: f32,
-    /// How much of it lies over the light, 0 to 1; more over light that is far from it, like white under a
-    /// dark pane, which would swallow the words on it.
+    /// How much of it lies over the light, 0 to 1.
     pub own: f32,
+    /// How much bright light is taken down before that, 0 to 1: it would swallow white words.
+    pub calm: f32,
     /// How strongly the rim shows what is under it, 0 to 1.
     pub keep: f32,
     /// The saturation of the light: 1 for as it is.

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -212,6 +213,7 @@ fun sectionIcon(id: String): ImageVector = when (id) {
     "auto" -> Icons.Filled.AutoMode
     "tiku" -> Icons.Filled.Quiz
     "answer" -> Icons.Filled.TaskAlt
+    "screen" -> Icons.Filled.DocumentScanner
     "notify" -> Icons.Filled.Notifications
     "ui" -> Icons.Filled.Palette
     "data" -> Icons.Filled.Security

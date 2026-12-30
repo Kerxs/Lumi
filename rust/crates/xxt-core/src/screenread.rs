@@ -60,6 +60,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// How much is on the page, to notice that it changed.
+    pub fn outline_size(&self) -> usize {
+        self.nodes.iter().map(|n| n.text.len() + 1).sum()
+    }
     pub fn from_json(text: &str) -> Result<Self, String> {
         serde_json::from_str(text).map_err(|e| format!("页面内容读不懂：{e}"))
     }
@@ -824,10 +828,75 @@ fn filled(it: &Item, now: &Page) -> bool {
 
 // ------------------------------------------------------------------ settings
 
+/// A way to read a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Its elements: the words the browser or app gives.
+    Elements,
+    /// The words of a picture, recognised on this computer.
+    Words,
+    /// The AI looks at the picture.
+    Picture,
+}
+
+/// The questions that were read since the program started, or that 自动读题 began with.
+static SEEN: Lazy<parking_lot::Mutex<HashSet<String>>> = Lazy::new(Default::default);
+
+/// What a page says that was handed in and marked: nothing to answer there.
+const MARKED: &[&str] = &["正确答案", "我的答案", "答案解析"];
+
+/// 自动读题: is this a page with questions to answer that was not read yet? Decided from its elements alone, on
+/// this device, and narrowly (a question type, answers to give, and 下一题 or 交卷): a form of another kind is
+/// left alone. A page is only reported once, so that a reading the user stopped does not begin again.
+pub fn new_exam(s: &Snapshot) -> bool {
+    if s.secure {
+        return false;
+    }
+    let texts: Vec<String> = s.nodes.iter().map(|n| clean(&n.text)).collect();
+    let typed = |t: &String| TYPE_ALONE.is_match(t) || SECTION.is_match(t) || HEADER.captures(t).is_some_and(|c| c.get(2).is_some());
+    if !texts.iter().any(typed) || texts.iter().any(|t| MARKED.iter().any(|m| t.contains(m))) {
+        return false;
+    }
+    let page = parse(s);
+    let answerable = |i: &Item| i.opts.len() >= 2 || !i.blanks.is_empty();
+    if page.done || (page.next.is_none() && page.submit.is_none()) || !page.items.iter().any(answerable) {
+        return false;
+    }
+    let mut seen = SEEN.lock();
+    let new = page.keys().iter().any(|k| !seen.contains(k));
+    seen.extend(page.keys());
+    new
+}
+
+pub type Order = [Way; 3];
+
+/// The fastest first.
+pub const ORDER: Order = [Way::Elements, Way::Words, Way::Picture];
+
+/// `[screen] order`, e.g. "picture,elements": the ways in it first, the others after them as usual.
+fn order(text: &str) -> Order {
+    let named = text.split(',').filter_map(|w| match w.trim() {
+        "elements" => Some(Way::Elements),
+        "words" => Some(Way::Words),
+        "picture" => Some(Way::Picture),
+        _ => None,
+    });
+    let mut out: Vec<Way> = Vec::new();
+    for w in named.chain(ORDER) {
+        if !out.contains(&w) {
+            out.push(w);
+        }
+    }
+    out.try_into().unwrap_or(ORDER)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub auto_fill: bool,
     pub auto_submit: bool,
+    pub order: Order,
+    /// 自动读题 began it, not the user: there is time to stop it before it is handed in.
+    pub by_itself: bool,
 }
 
 fn on(ini: &crate::config::Ini, key: &str, default: &str) -> bool {
@@ -837,6 +906,11 @@ fn on(ini: &crate::config::Ini, key: &str, default: &str) -> bool {
 /// `[screen] enabled`: the hotkey / floating button only exist when it is on.
 pub fn enabled(ini: &crate::config::Ini) -> bool {
     on(ini, "enabled", "false")
+}
+
+/// `[screen] auto`: 自动读题, on unless it was switched off (only with 屏幕读题 itself on).
+pub fn auto(ini: &crate::config::Ini) -> bool {
+    enabled(ini) && on(ini, "auto", "true")
 }
 
 /// `[screen] hotkey` (desktop).
@@ -850,6 +924,8 @@ impl Options {
         Options {
             auto_fill,
             auto_submit: auto_fill && on(ini, "auto_submit", "true"),
+            order: order(&ini.get_or("screen", "order", "")),
+            by_itself: false,
         }
     }
 }
@@ -865,7 +941,7 @@ pub struct Summary {
 }
 
 /// Shown before 屏幕读题 is turned on (desktop dialog, phone dialog).
-pub const ENABLE_WARNING: &str = "屏幕读题会读取你当前打开的题目页面，交给你设置的题库或 AI 作答，并按设置自动填写、自动交卷。只在你按快捷键或点读题按钮时读取，一题一页的会接着翻到下一题，可以随时停止；不会在后台读取。\n\n在考试中使用可能违反学校的考试纪律或学术诚信规定，可能导致成绩作废或受到处分，后果由你自行承担。设置了防截屏或在考试专用环境里的页面不会读取。";
+pub const ENABLE_WARNING: &str = "屏幕读题会读取你打开的题目页面，交给你设置的题库或 AI 作答，并按设置自动填写、自动交卷，一题一页的会接着翻到下一题，可以随时停止。\n\n“自动读题”默认打开：在某个 APP 或浏览器里手动读过一次题之后，那里再出现新题目会自己读，不用每次点。为此 Lumi 会在本机查看那个 APP 或浏览器的页面文字，不是题目的不处理、不发送；别的应用不看。自动读的，交卷前倒数 5 秒。不需要可以在这一页关掉。\n\n在考试中使用可能违反学校的考试纪律或学术诚信规定，可能导致成绩作废或受到处分，后果由你自行承担。设置了防截屏或在考试专用环境里的页面不会读取。";
 
 // ------------------------------------------------------------------ help from the AI
 
@@ -1081,47 +1157,82 @@ fn steady(screen: &mut dyn Screen, patient: bool) -> Result<(Snapshot, Page), St
     }
 }
 
-/// Read the page that is open, in the fastest way that shows its questions.
-fn look(screen: &mut dyn Screen, tiku: &Tiku, before: Option<How>, report: Report) -> Result<(Page, How), String> {
-    // what did not work for the last page is not waited for again
-    let (snap, page) = steady(screen, before.is_none_or(How::sure))?;
-    if !page.items.is_empty() {
-        return Ok((page, How::Elements));
-    }
-    info!("屏幕读题：没有直接分出题目，窗口里有 {}", snap.outline());
-    let plenty = !snap.building && readable(&snap) >= 40;
+/// The ways to try on this page. A way that comes earlier in the order and did not work for the page
+/// before is not tried again (the AI takes seconds); the elements cost nothing and always are.
+fn ways(order: Order, before: Option<How>) -> Vec<Way> {
+    let worked = before.map(|h| match h {
+        How::Elements | How::Sorted => Way::Elements,
+        How::Words => Way::Words,
+        How::Picture => Way::Picture,
+    });
+    let from = order.iter().position(|w| Some(*w) == worked).unwrap_or(0);
+    let keep = |(i, w): (usize, &Way)| (i >= from || *w == Way::Elements).then_some(*w);
+    order.iter().enumerate().filter_map(keep).collect()
+}
+
+/// Read the page that is open, in the user's order of ways ([`Options::order`]).
+fn look(screen: &mut dyn Screen, tiku: &Tiku, order: Order, before: Option<How>, report: Report) -> Result<(Page, How), String> {
+    // always first: a page that forbids reading is not looked at in any other way either
+    let mut snap = snapshot(screen)?;
     let mut say = |message: &str| report(json!({"phase": "reading", "message": message}));
-    if plenty {
-        say("正在让 AI 分出题目…");
-        if let Some(page) = sort(tiku, &snap) {
-            return Ok((page, How::Sorted));
-        }
-    }
-    if before.is_some_and(How::sure) {
-        // the pages before could be read: this one has no question (the last one led here)
-        return Ok((page, How::Elements));
-    }
-    if let Some(words) = screen.words() {
-        let page = parse(&words);
-        if !page.items.is_empty() {
-            return Ok((page, How::Words));
-        }
-        info!("屏幕读题：截图里认出 {}，没有分出题目", words.outline());
-        if !plenty && readable(&words) >= 40 {
-            say("正在让 AI 分出题目…");
-            if let Some(page) = sort(tiku, &words) {
-                return Ok((page, How::Words));
+    let (mut empty, mut plenty, mut why) = (Page::default(), false, None);
+    for way in ways(order, before) {
+        match way {
+            Way::Elements => {
+                // what did not work for the last page is not waited for again
+                let (now, page) = steady(screen, before.is_none_or(How::sure))?;
+                snap = now;
+                if !page.items.is_empty() {
+                    return Ok((page, How::Elements));
+                }
+                empty = page;
+                info!("屏幕读题：没有直接分出题目，窗口里有 {}", snap.outline());
+                plenty = !snap.building && readable(&snap) >= 40;
+                if plenty {
+                    say("正在让 AI 分出题目…");
+                    if let Some(page) = sort(tiku, &snap) {
+                        return Ok((page, How::Sorted));
+                    }
+                }
+                if before.is_some_and(How::sure) {
+                    // the pages before could be read: this one has no question (the last one led here)
+                    return Ok((empty, How::Elements));
+                }
+            }
+            Way::Words => {
+                let Some(words) = screen.words() else { continue };
+                let page = parse(&words);
+                if !page.items.is_empty() {
+                    return Ok((page, How::Words));
+                }
+                info!("屏幕读题：截图里认出 {}，没有分出题目", words.outline());
+                if !plenty && readable(&words) >= 40 {
+                    say("正在让 AI 分出题目…");
+                    if let Some(page) = sort(tiku, &words) {
+                        return Ok((page, How::Words));
+                    }
+                }
+            }
+            Way::Picture => {
+                let Some(img) = screen.screenshot() else { continue };
+                say("正在让 AI 看截图…");
+                why = match tiku.look(VISION_PROMPT, Some(&img)) {
+                    None => Some("页面里读不到题目文字。要让 AI 看截图识题，请在 设置 → 答题来源 里使用 AI".to_string()),
+                    Some(Err(e)) => Some(format!("AI 看截图失败：{e}")),
+                    Some(Ok(reply)) => {
+                        let page = parse_vision(&reply, snap.area);
+                        if !page.items.is_empty() {
+                            return Ok((page, How::Picture));
+                        }
+                        None
+                    }
+                };
             }
         }
     }
-    let Some(img) = screen.screenshot() else {
-        return Ok((page, How::Elements));
-    };
-    say("页面里读不到题目文字，正在让 AI 看截图…");
-    match tiku.look(VISION_PROMPT, Some(&img)) {
-        None => Err("页面里读不到题目文字。要让 AI 看截图识题，请在 设置 → 答题来源 里使用 AI".into()),
-        Some(Err(e)) => Err(format!("AI 看截图失败：{e}")),
-        Some(Ok(reply)) => Ok((parse_vision(&reply, snap.area), How::Picture)),
+    match why {
+        Some(e) => Err(e),
+        None => Ok((empty, before.unwrap_or(How::Elements))),
     }
 }
 
@@ -1387,6 +1498,13 @@ fn alike(a: &Page, b: &Page) -> bool {
     same * 10 >= a.len().max(b.len()) * 6
 }
 
+/// The page before, on its way out: the same question under the same number, but its options are partly gone.
+/// (Two questions may share their words, but not their number.)
+fn leaving(old: &Page, now: &Page) -> bool {
+    let stems = |p: &Page| -> Vec<String> { p.items.iter().map(|i| plain(&i.q.title)).collect() };
+    old.first == now.first && stems(old).iter().any(|s| !s.is_empty() && stems(now).contains(s))
+}
+
 /// Press 下一题 and wait for other questions. False: the page stayed as it was (the last question).
 fn turn(screen: &mut dyn Screen, page: &Page, how: How) -> Result<bool, String> {
     let Some(next) = &page.next else { return Ok(false) };
@@ -1422,7 +1540,8 @@ fn turn(screen: &mut dyn Screen, page: &Page, how: How) -> Result<bool, String> 
             } else {
                 there.keys() == keys
             };
-            if !there.items.is_empty() && !same {
+            // it may be another question after all when nothing else comes
+            if !there.items.is_empty() && !same && (waited > 2500 || !leaving(page, &there)) {
                 return Ok(true);
             }
             if there.items.is_empty() {
@@ -1434,7 +1553,7 @@ fn turn(screen: &mut dyn Screen, page: &Page, how: How) -> Result<bool, String> 
             }
             last = words;
         }
-        waited += 80 + t.elapsed().as_millis() as u64;
+        waited += t.elapsed().as_millis().max(80) as u64;
     }
     Ok(false)
 }
@@ -1475,10 +1594,12 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
     let mut stem: Seen = None;
     // on an exam of several pages: from its first question to its last?
     let (mut paged, mut first) = (false, None);
+    // the number the next page has to begin with; a page that begins with another one: something was not read
+    let (mut next_no, mut missed) = (None, None);
     for _page in 0..200 {
         report(json!({"phase": "reading", "message": "正在读取页面…", "items": view(&all)}));
         let t = std::time::Instant::now();
-        let (page, by) = match look(screen, tiku, how, report) {
+        let (page, by) = match look(screen, tiku, opts.order, how, report) {
             Err(e) if !all.is_empty() => {
                 // what is on the pages before stays filled and shown
                 warn!("屏幕读题：后面的页面没有读成：{e}");
@@ -1503,11 +1624,18 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
         }
         info!("屏幕读题：{} 毫秒读到 {} 道题（{by:?}）", t.elapsed().as_millis(), all.len() - from);
         seen.extend(page.keys());
+        SEEN.lock().extend(page.keys());
         if from == 0 && page.next.is_some() {
             (paged, first) = (true, page.first);
         }
-        let message = format!("找到 {} 道题，正在查答案…", all.len() - from);
-        report(json!({"phase": "answering", "message": message, "items": view(&all)}));
+        if let (Some(want), Some(is)) = (next_no, page.first) {
+            if want != is && missed.is_none() {
+                missed = Some(want);
+            }
+        }
+        next_no = page.first.map(|f| f + page.items.len() as u32);
+        let message = format!("找到 {} 道题", all.len() - from);
+        report(json!({"phase": "searching", "message": message, "items": view(&all)}));
         // each answer goes on the page as soon as it is there
         let qs: Vec<Question> = all[from..].iter().map(|i| i.q.clone()).collect();
         let mut before = None;
@@ -1522,6 +1650,9 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
             };
             let it = &mut all[from + i];
             settle(tiku, it, a);
+            // the answer shows as soon as it is known, then it is put on the page
+            report(json!({"phase": "answering", "message": message, "items": view(&all)}));
+            let it = &mut all[from + i];
             if opts.auto_fill && it.answer.is_some() && !stopped() {
                 put_again(screen, it, by, before.take(), &mut stem);
             }
@@ -1530,6 +1661,19 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
         last = page;
         if opts.auto_fill && by == How::Elements && !stopped() {
             last = read_back(screen, &mut all[from..])?;
+        }
+        if opts.auto_fill && by.sure() {
+            // a page has one or the other: without both its elements are not all there yet
+            for _ in 0..6 {
+                if last.next.is_some() || last.submit.is_some() || stopped() {
+                    break;
+                }
+                screen.pause(250);
+                let now = parse(&snapshot(screen)?);
+                if alike(&last, &now) {
+                    last = now;
+                }
+            }
         }
         for it in all[from..]
             .iter_mut()
@@ -1594,6 +1738,8 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
             None => "没法确认是从第 1 题开始读的".to_string(),
         };
         Some(format!("已填写 {filled} 题。{from}，请检查前面的题后自己交卷"))
+    } else if let Some(no) = missed.filter(|_| paged) {
+        Some(format!("第 {no} 题可能没有读到，没有交卷。请检查后自己交卷"))
     } else if paged && last.next.is_some() && !last.at_end {
         Some(format!("已填写 {filled} 题。没法确认这是最后一题，请检查后自己交卷"))
     } else {
@@ -1603,6 +1749,20 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
         sum.message = msg;
         report(json!({"phase": "not_submitted", "message": sum.message, "items": view(&all), "found": found, "total": total}));
         return Ok(sum);
+    }
+    if opts.by_itself {
+        for left in (1..=5).rev() {
+            let message = format!("{left} 秒后自动交卷，不想交就按“停止”");
+            report(json!({"phase": "submitting", "message": message, "items": view(&all)}));
+            for _ in 0..5 {
+                screen.pause(200);
+                if stopped() {
+                    sum.message = "已停止，没有交卷。填好的留在页面上".into();
+                    report(json!({"phase": "not_submitted", "message": sum.message, "items": view(&all), "found": found, "total": total}));
+                    return Ok(sum);
+                }
+            }
+        }
     }
     let submit = last.submit.unwrap_or_default();
     let already = gist(&snapshot(screen)?);
@@ -2020,6 +2180,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
+                order: ORDER,
+                by_itself: false,
             },
             &|| false,
             &mut |v| phases.push(v["phase"].as_str().unwrap_or("").to_string()),
@@ -2046,6 +2208,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
+                order: ORDER,
+                by_itself: false,
             },
             &|| false,
             &mut |_| {},
@@ -2064,6 +2228,8 @@ mod tests {
         let opts = Options {
             auto_fill: true,
             auto_submit: true,
+            order: ORDER,
+            by_itself: false,
         };
         let mut fake = Fake::new(vec![exam()]);
         fake.shown_late = 8;
@@ -2093,6 +2259,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
+                order: ORDER,
+                by_itself: false,
             },
             &|| false,
             &mut |_| {},
@@ -2134,6 +2302,8 @@ mod tests {
                 Options {
                     auto_fill: fill,
                     auto_submit: submit,
+                    order: ORDER,
+                    by_itself: false,
                 },
                 &|| false,
                 &mut |_| {},
@@ -2177,6 +2347,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
+                order: ORDER,
+                by_itself: false,
             },
             &|| false,
             &mut |_| {},
@@ -2341,6 +2513,8 @@ mod tests {
     const FILL: Options = Options {
         auto_fill: true,
         auto_submit: true,
+        order: ORDER,
+        by_itself: false,
     };
 
     fn plain_pages() -> Vec<Snapshot> {
@@ -2624,6 +2798,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
+                order: ORDER,
+                by_itself: false,
             },
             &|| false,
             &mut |_| {},
@@ -2631,5 +2807,182 @@ mod tests {
         .unwrap_err();
         assert!(e.contains("不允许读取"));
         assert!(fake.log.is_empty());
+    }
+
+    #[test]
+    fn the_order_of_the_ways_is_the_users() {
+        use Way::*;
+        assert_eq!(order(""), ORDER);
+        assert_eq!(order("elements,words,picture"), ORDER);
+        assert_eq!(order("picture"), [Picture, Elements, Words]);
+        assert_eq!(order(" words , nonsense,words,picture"), [Words, Picture, Elements]);
+        // what worked for the page before is not preceded by what did not; the elements cost nothing
+        assert_eq!(ways([Picture, Words, Elements], Some(How::Words)), [Words, Elements]);
+        assert_eq!(ways([Picture, Elements, Words], Some(How::Sorted)), [Elements, Words]);
+        assert_eq!(ways(ORDER, Some(How::Picture)), [Elements, Picture]);
+        assert_eq!(ways([Picture, Elements, Words], None), [Picture, Elements, Words]);
+    }
+
+    /// The first way that shows questions is used, and one that cannot be used is passed over.
+    #[test]
+    fn the_first_way_in_the_order_reads_the_page() {
+        let _d = data_dir();
+        let srv = adapter(ALL);
+        let t = tiku(&srv);
+        let by = |blind: bool, o: &str| {
+            let mut fake = Fake::new(vec![exam()]);
+            fake.blind = blind;
+            look(&mut fake, &t, order(o), None, &mut |_| {}).map(|(p, how)| (p.items.len(), how))
+        };
+        assert_eq!(by(false, ""), Ok((5, How::Elements)));
+        // no words can be recognised here, and there is no picture: the elements after all
+        assert_eq!(by(false, "words,picture"), Ok((5, How::Elements)));
+        assert_eq!(by(true, "").map(|r| r.1), Ok(How::Words));
+        assert_eq!(by(true, "words,elements").map(|r| r.1), Ok(How::Words));
+    }
+
+    /// Only a page with questions to answer begins 自动读题, and only once.
+    #[test]
+    fn only_new_questions_begin_a_reading() {
+        let _d = data_dir();
+        let page = |words: &[(&str, &str)]| Snapshot {
+            nodes: words
+                .iter()
+                .enumerate()
+                .map(|(i, (role, t))| n(&format!("w{i}"), role, t))
+                .collect(),
+            ..Default::default()
+        };
+        let exam = &[
+            ("text", "单选题"),
+            ("text", "1. 自动读题的虚构题目是（ ）。"),
+            ("radio", "A. 甲"),
+            ("radio", "B. 乙"),
+            ("button", "下一题"),
+        ];
+        assert!(new_exam(&page(exam)));
+        assert!(!new_exam(&page(exam)), "the same page is not read again");
+        // a form, an article, marked work, a page without a way on, a page that forbids reading
+        let form = &[("text", "1. 你的性别"), ("radio", "男"), ("radio", "女"), ("button", "提交")];
+        assert!(!new_exam(&page(form)));
+        assert!(!new_exam(&page(&[
+            ("text", "单选题怎么做"),
+            ("text", "这是一篇文章。"),
+            ("button", "下一页")
+        ])));
+        let other = |last: (&'static str, &'static str)| {
+            let mut w = exam.to_vec();
+            w[1].1 = "2. 另一道虚构题目是（ ）。";
+            w[4] = last;
+            page(&w)
+        };
+        assert!(!new_exam(&other(("text", "正确答案：A"))));
+        assert!(!new_exam(&other(("text", "上一题"))));
+        assert!(!new_exam(&Snapshot {
+            secure: true,
+            ..other(("button", "交卷"))
+        }));
+        assert!(new_exam(&other(("button", "交卷"))));
+    }
+
+    /// Begun by itself: the hand-in is announced and can still be stopped.
+    #[test]
+    fn a_reading_begun_by_itself_counts_down_before_handing_in() {
+        let _d = data_dir();
+        let srv = adapter(ALL);
+        let t = tiku(&srv);
+        let opts = Options { by_itself: true, ..FILL };
+        let opts = Options { auto_submit: true, ..opts };
+        let mut fake = Fake::new(vec![exam()]);
+        let mut said = vec![];
+        let sum = run(&mut fake, &t, opts, &|| false, &mut |v| {
+            said.push(v["phase"].as_str().unwrap_or("").to_string())
+        })
+        .unwrap();
+        assert!(
+            sum.submitted && said.iter().filter(|p| *p == "submitting").count() == 5,
+            "{sum:?} {said:?}"
+        );
+
+        let mut fake = Fake::new(vec![exam()]);
+        let stop = std::cell::Cell::new(false);
+        let sum = run(&mut fake, &t, opts, &|| stop.get(), &mut |v| {
+            if v["phase"] == "submitting" {
+                stop.set(true);
+            }
+        })
+        .unwrap();
+        assert!(!sum.submitted && sum.filled == 5 && fake.submitted == 0, "{sum:?}");
+        assert!(sum.message.contains("没有交卷"), "{sum:?}");
+    }
+
+    /// The first look after filling may not show the buttons at the end of the page yet: that is not the last page.
+    #[test]
+    fn buttons_that_show_late_are_waited_for() {
+        struct Late(Fake, usize);
+        impl Screen for Late {
+            fn snapshot(&mut self) -> Result<Snapshot, String> {
+                let mut s = self.0.snapshot()?;
+                if !self.0.log.is_empty() && self.1 > 0 {
+                    self.1 -= 1;
+                    s.nodes.retain(|x| x.id != "nx");
+                }
+                Ok(s)
+            }
+            fn act(&mut self, a: &Action) -> Result<(), String> {
+                self.0.act(a)
+            }
+            fn tint(&mut self, areas: &[[f64; 4]]) -> Option<Vec<Vec<u8>>> {
+                self.0.tint(areas)
+            }
+            fn pause(&mut self, _ms: u64) {}
+        }
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let pages = plain_pages();
+        let all = pages.len();
+        let mut fake = Fake::new(pages);
+        fake.picture = true;
+        let sum = run(&mut Late(fake, 3), &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!(sum.total, all, "{sum:?}");
+    }
+
+    /// A question that was passed over is noticed by the numbers: nothing is handed in.
+    #[test]
+    fn a_missing_question_is_not_handed_in() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let opts = Options { auto_submit: true, ..FILL };
+        let mut pages = plain_pages();
+        let last = pages.last_mut().unwrap();
+        last.nodes.retain(|x| x.id != "nx");
+        last.nodes.push(n("sub", "button", "交卷"));
+        let mut fake = Fake::new(pages.clone());
+        fake.picture = true;
+        let whole = run(&mut fake, &t, opts, &|| false, &mut |_| {}).unwrap();
+        assert!(whole.submitted, "{whole:?}");
+        pages.remove(1);
+        let mut fake = Fake::new(pages);
+        fake.picture = true;
+        let sum = run(&mut fake, &t, opts, &|| false, &mut |_| {}).unwrap();
+        assert!(!sum.submitted && sum.message.contains("第 2 题"), "{sum:?}");
+    }
+
+    /// While a page goes, its question is still there with fewer options: that is not the next one.
+    #[test]
+    fn a_page_on_its_way_out_is_not_the_next_one() {
+        let old = parse(&blocks(
+            1,
+            "单选题",
+            &["京剧形成的标志是（ ）。"],
+            &["徽班进京", "汉调入京", "昆曲改良"],
+        ));
+        let half = parse(&blocks(1, "单选题", &["京剧形成的标志是（ ）。"], &["徽班进京", "汉调入京"]));
+        let twin = parse(&blocks(2, "单选题", &["京剧形成的标志是（ ）。"], &["甲", "乙"]));
+        let next = parse(&blocks(2, "判断题", &["月球是恒星。"], &["对", "错"]));
+        assert!(leaving(&old, &half));
+        assert!(!leaving(&old, &twin) && !leaving(&old, &next));
     }
 }

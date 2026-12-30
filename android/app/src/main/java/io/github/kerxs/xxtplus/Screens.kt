@@ -81,7 +81,7 @@ fun PageHeader(title: String, subtitle: String = "") {
 
 /** Re-reads system state whenever the user comes back from a settings page. */
 @Composable
-private fun rememberResumeTick(): Int {
+internal fun rememberResumeTick(): Int {
     var tick by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -90,6 +90,11 @@ private fun rememberResumeTick(): Int {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return tick
+}
+
+fun openAccessibilitySettings(ctx: android.content.Context) {
+    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable
@@ -147,10 +152,7 @@ fun KeepAliveContent() {
             body = "在系统的无障碍设置里找到“Lumi 课光 屏幕读题”并打开（有的手机在“已下载的应用”或“更多服务”里）。打开后屏幕边上出现“读题”按钮，点一下读取当前屏幕上的题目。",
             consequence = "不打开这个无障碍服务：读不到屏幕上的题目，也没有读题按钮。",
             done = serviceOn, action = "打开无障碍设置", appearDelay = 180,
-            onAction = {
-                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            },
+            onAction = { openAccessibilitySettings(ctx) },
         )
         Text("即使都设置好，也不能保证所有机型都不会被系统停止。被停止后重新点“开始运行”即可，超星会保留已看的进度。",
             color = c.muted, fontSize = 12.sp)
@@ -413,7 +415,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
                             Options {
                                 NewRow(Icons.Filled.AutoAwesome, "全新外观", "新图标、新的卡片和设置页，“运行”页改名“课程任务”。默认深色，也可以选浅色；以前选过的不变。")
                                 NewRow(Icons.Filled.Palette, "主题颜色", "默认黑白，另有 7 种颜色，也可以自己调。")
-                                NewRow(Icons.Filled.BlurOn, "液态玻璃", "底栏、弹窗和按钮变成玻璃，内容从下面经过时在边缘弯折、散出彩色。默认关闭。")
+                                NewRow(Icons.Filled.BlurOn, "液态玻璃", "按钮等可以点的地方变成玻璃，底板也可以选。默认关闭。")
                                 NewRow(Icons.Filled.PlayArrow, "动画更连贯", "换页、卡片、弹窗和按钮用同一套节奏，不喜欢可以关掉。")
                                 NewRow(Icons.Filled.Quiz, "屏幕读题", "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。默认关闭。")
                             }
@@ -431,7 +433,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
                         // Same content as the desktop UpgradeScreenPage (the phone has a 读题 button instead of a hotkey).
                         Text("随堂练习、课堂活动和考试，也能帮你读题、作答、填写。", color = c.muted, fontSize = 13.sp)
                         RowsCard { ReviewSteps("打开题目页面", "点屏幕边上的“读题”按钮", "读题、查答案、填写；查到的题够多才自动交卷") }
-                        Text("· 答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。\n· 只在你点按钮时读一次，不会在后台读取屏幕；设置了防截屏的页面不会读取。",
+                        Text("· 答案来自你在“答题来源”里设置的题库或 AI，和自动答题一样不靠猜。\n· 点按钮读一次；在一个应用里读过一次后，遇到新题目会自己读（“自动读题”，可以关）。设置了防截屏的页面不会读取。",
                             color = c.text, fontSize = 13.sp, lineHeight = 20.sp)
                         Text("默认关闭，在“设置 → 屏幕读题”里打开，再按提示打开无障碍服务。考试中使用可能违反学校规定，后果由你自行承担。",
                             color = c.muted, fontSize = 13.sp)

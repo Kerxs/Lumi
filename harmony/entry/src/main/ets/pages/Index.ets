@@ -43,9 +43,9 @@ struct Index {
 
   // 液态玻璃: the pages go on under the bar. What is under the glass changes without a finger: another page,
   // another look, a dialog
-  @Monitor('place.tab', 'place.pages', 'place.wide', 'look.glass', 'paint.c')
+  @Monitor('place.tab', 'place.pages', 'place.wide', 'look.glass', 'look.glassPanes', 'paint.c')
   room(): void {
-    nav.under = glass.on && !nav.wide ? BAR : 0;
+    nav.under = glass.floats && !nav.wide ? BAR : 0;
     glass.moving();
   }
 
@@ -82,7 +82,7 @@ struct Index {
     Column({ space: 2 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
         // a system symbol: characters like ▶ and ⚙ come out as coloured emoji
-        SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : theme.c.faint]).margin({ left: 4, right: 4 })
+        SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : (glass.floats && !nav.wide ? theme.c.muted : theme.c.faint)]).margin({ left: 4, right: 4 })
         if (id === 'settings' && settings.alerts.length > 0) {
           Circle({ width: 7, height: 7 }).fill(theme.c.danger)
         }
@@ -112,10 +112,10 @@ struct Index {
       this.tab('settings', '设置', $r('sys.symbol.gearshape'))
     }
     .width('100%')
-    .height(glass.on ? 68 : 'auto')
-    .backgroundColor(glass.on ? '#00000000' : theme.c.surface)
-    .border({ width: { top: glass.on ? 0 : 1 }, color: theme.c.border })
-    .expandSafeArea(glass.on ? [] : [SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    .height(glass.floats ? 68 : 'auto')
+    .backgroundColor(glass.floats ? '#00000000' : theme.c.surface)
+    .border({ width: { top: glass.floats ? 0 : 1 }, color: theme.c.border })
+    .expandSafeArea(glass.floats ? [] : [SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -165,12 +165,12 @@ struct Index {
           Column() {
             BrandRow().padding({ left: PAD, right: PAD, top: 10, bottom: 2 })
             this.body()
-            if (!glass.on) {
+            if (!glass.floats) {
               this.tabs()
             }
           }.width('100%').height('100%').id(PAGE).backgroundColor(theme.c.bg)
 
-          if (glass.on) {
+          if (glass.floats) {
             // 液态玻璃: the bar floats, and the page goes on under it
             Column() {
               Pane({ kind: 'bar', radius: 34 }) {

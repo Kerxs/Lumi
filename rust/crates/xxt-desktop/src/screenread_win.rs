@@ -52,6 +52,11 @@ fn class_name(h: Hwnd) -> String {
     String::from_utf16_lossy(&b[..n.max(0) as usize])
 }
 
+/// The program a window belongs to, e.g. "msedge.exe".
+pub fn program_of(hwnd: isize) -> String {
+    program(hwnd as Hwnd).to_lowercase()
+}
+
 fn program(h: Hwnd) -> String {
     unsafe {
         let mut pid = 0;
@@ -474,6 +479,25 @@ impl WinScreen {
             }
         }
         self.type_text(text)
+    }
+
+    /// The window a third as large, for the glass of the panel over it: RGB rows, its size, where the window is
+    /// on the screen, and how bright it is (0 to 1). None for a window that forbids pictures.
+    pub fn small_picture(&self) -> Option<(u32, u32, Vec<u8>, [f64; 4], f32)> {
+        const STEP: i32 = 3;
+        let p = self.grab(1)?;
+        let (w, h) = (p.w / STEP, p.h / STEP);
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        let mut light = 0.0f64;
+        for y in 0..h {
+            for x in 0..w {
+                let c = p.at(x * STEP + 1, y * STEP + 1);
+                light += 0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2]);
+                rgb.extend_from_slice(&c);
+            }
+        }
+        let light = light / f64::from((w * h).max(1)) / 255.0;
+        (w > 0 && h > 0).then(|| (w as u32, h as u32, rgb, self.rect(), light as f32))
     }
 
     /// The window's own picture (what lies over it is not in it), `zoom` times as large: BGRA rows.
