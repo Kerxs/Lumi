@@ -141,7 +141,12 @@ provider =
             log = open(os.path.join(data, "gui.log"), encoding="utf-8").read()
         except OSError:
             log = ""
-        result = {"front": front, "asked": asked, "submitted": submitted, "state": state[0], "seconds": took, "gui_log": log[-2000:]}
+        # what the task core noted (which question, why it was not filled)
+        core = ""
+        for folder, _, files in os.walk(data):
+            for name_ in sorted(f for f in files if f.endswith(".log") and f != "gui.log"):
+                core += open(os.path.join(folder, name_), encoding="utf-8", errors="replace").read()[-6000:]
+        result = {"core_log": core, "front": front, "asked": asked, "submitted": submitted, "state": state[0], "seconds": took, "gui_log": log[-2000:]}
         with open(os.path.join(args.out, "screen-e2e%s%s%s-%d.json" % ("-paged" if args.paged else "", "-partial" if args.partial else "", "-picture" if args.picture else "-blocks" if blocks else "", time.time())),
                   "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=1)

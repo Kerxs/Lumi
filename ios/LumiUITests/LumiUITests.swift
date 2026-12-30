@@ -11,7 +11,9 @@ final class LumiUITests: XCTestCase {
         app.launchEnvironment["LUMI_PROMO"] = ProcessInfo.processInfo.environment["LUMI_PROMO"]
         // the launch arguments are read before the saved preferences
         app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide ? "0" : "1", "-autoUpdate", "NO",
-                               "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass]
+                               "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass,
+                               // the app's own bar only takes the place of the system's when the grounds are of glass too
+                               "-glassPanes", glass == "none" ? "NO" : "YES"]
         if ownGlass { app.launchEnvironment["LUMI_OWN_GLASS"] = "1" }
         app.launch()
         return app
@@ -135,6 +137,15 @@ final class LumiUITests: XCTestCase {
         let tabs = own ? app.descendants(matching: .any)["bar"].firstMatch : app.tabBars.firstMatch
         XCTAssertTrue(tabs.buttons["设置"].firstMatch.waitForExistence(timeout: 30))
         picture("glass run " + (own ? "own" : "system"))
+        if own {
+            // the mark is pulled from one tab to the other, and a tap brings it back
+            let middle = CGVector(dx: 0.5, dy: 0.5)
+            tabs.buttons["课程任务"].firstMatch.coordinate(withNormalizedOffset: middle)
+                .press(forDuration: 0.4, thenDragTo: tabs.buttons["设置"].firstMatch.coordinate(withNormalizedOffset: middle))
+            XCTAssertTrue(app.descendants(matching: .any)["menu-ui"].firstMatch.waitForExistence(timeout: 10), "the bar was pulled")
+            tabs.buttons["课程任务"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["开始运行"].waitForExistence(timeout: 10))
+        }
         tabs.buttons["设置"].firstMatch.tap()
         let line = app.descendants(matching: .any)["menu-ui"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 10))

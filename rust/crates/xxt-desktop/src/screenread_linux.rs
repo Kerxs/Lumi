@@ -464,9 +464,16 @@ mod x11 {
             return Err("题目被读题窗口挡住了，请把它拖到旁边再读".into());
         }
         c.xtest_fake_input(4, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
+        // a press that lasts, as a hand's does
+        let _ = c.flush();
+        std::thread::sleep(Duration::from_millis(20));
         c.xtest_fake_input(5, 1, 0, root, 0, 0, 0).map_err(|_| "模拟点击失败".to_string())?;
-        c.flush().map_err(|_| "模拟点击失败".to_string())?;
-        Ok(())
+        // the answer says that the server has done all of it: what is on its way when the connection closes can be lost
+        c.get_input_focus()
+            .ok()
+            .and_then(|r| r.reply().ok())
+            .map(|_| ())
+            .ok_or_else(|| "模拟点击失败".to_string())
     }
 
     /// The part of the screen for windows, in pixels: what the desktop says, else the whole screen.

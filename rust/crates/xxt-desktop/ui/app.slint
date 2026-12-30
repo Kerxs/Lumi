@@ -303,6 +303,12 @@ export component AppWindow inherits Window {
         }
         if Ctl.guide-open: Onboarding { y: 48px; height: parent.height - 48px; }
     }
+    // before the title bar: on macOS 26 the frame is parted at the last pane (rust/patches), and what is drawn after
+    // that one is only kept where it lies
+    if !Ctl.guide-open: NavBar {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 10px;
+    }
     // title bar
     Rectangle {
         y: 0;
@@ -385,10 +391,6 @@ export component AppWindow inherits Window {
             height: 1px;
             background: Theme.border;
         }
-    }
-    if !Ctl.guide-open: NavBar {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - 10px;
     }
     }
 
