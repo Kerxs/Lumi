@@ -337,11 +337,18 @@ trait Source: Send + Sync {
     }
     fn init(&mut self, conf: &Conf);
     fn query(&self, q: &Question, feedback: &[String]) -> Option<String>;
-    /// Several questions at once (default: one by one).
-    /// 屏幕读题's screenshot fallback; only the AI source can look at pictures.
-    fn look(&self, _prompt: &str, _image: &str) -> Option<Result<String, String>> {
+    /// 屏幕读题's fallbacks: a prompt, with a picture when there is one. Only the AI source has these.
+    fn look(&self, _prompt: &str, _image: Option<&str>) -> Option<Result<String, String>> {
         None
     }
+    /// 屏幕读题, where the user waits in front of the page: no pauses between requests, and several
+    /// at the same time.
+    fn hurry(&mut self) {}
+    /// Questions this source likes to get in one request.
+    fn batch(&self) -> usize {
+        1
+    }
+    /// Several questions at once (default: one by one).
     fn query_many(&self, qs: &[Question], delay: f64, feedback: &[String]) -> Vec<Option<String>> {
         qs.iter()
             .map(|q| {
@@ -967,13 +974,22 @@ pub struct Ai {
     /// 多 AI 审题 (`ai_review`): two services answer, a third decides when they differ.
     review: bool,
     mode: AiMode,
-    lock: Mutex<AiState>,
+    /// One request at a time on each lane: one lane for a task, [`HURRY_LANES`] for 屏幕读题.
+    lanes: Vec<Mutex<AiState>>,
 }
 
+/// Lanes of an AI source for 屏幕读题: [`SIDE_BY_SIDE`] groups, two services each with 多 AI 审题.
+const HURRY_LANES: usize = 2 * SIDE_BY_SIDE;
+
+thread_local! {
+    /// Requests this thread made.
+    static REQUESTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[derive(Default)]
 struct AiState {
     current: usize,
     last_request: Option<Instant>,
-    requests_made: u64,
     announced: Option<(String, String)>,
     proxy_note: bool,
 }
@@ -997,14 +1013,13 @@ impl Ai {
             batch: 5,
             review: false,
             mode: AiMode::Balanced,
-            lock: Mutex::new(AiState {
-                current: 0,
-                last_request: None,
-                requests_made: 0,
-                announced: None,
-                proxy_note: false,
-            }),
+            lanes: vec![Mutex::default()],
         }
+    }
+
+    /// A lane without a request on it (with one lane: wait for it).
+    fn lane(&self) -> parking_lot::MutexGuard<'_, AiState> {
+        self.lanes.iter().find_map(|l| l.try_lock()).unwrap_or_else(|| self.lanes[0].lock())
     }
 
     fn profile(&self, st: &AiState) -> Profile {
@@ -1093,7 +1108,7 @@ impl Ai {
 
     /// One question, on the given service or with failover.
     fn query_on(&self, q: &Question, fb: &[String], pin: Option<usize>) -> Option<String> {
-        let mut st = self.lock.lock();
+        let mut st = self.lane();
         match self.call(&mut st, pin, |s, st, p| s.query_locked(st, p, q, fb)) {
             Ok(a) => Some(a),
             Err(AiFail::Api(e)) => {
@@ -1108,7 +1123,7 @@ impl Ai {
     /// Every question (batched where it can be), on the given service or with failover.
     fn answer_all(&self, qs: &[Question], delay: f64, fb: &[String], pin: Option<usize>) -> Vec<Option<String>> {
         let mut results: Vec<Option<String>> = vec![None; qs.len()];
-        let before = self.lock.lock().requests_made;
+        let before = REQUESTS.get();
         let size = self.batch_size();
         let plain: Vec<usize> = if size > 1 {
             (0..qs.len())
@@ -1125,7 +1140,7 @@ impl Ai {
             }
             let batch: Vec<&Question> = group.iter().map(|&i| &qs[i]).collect();
             let answers = {
-                let mut st = self.lock.lock();
+                let mut st = self.lane();
                 match self.call(&mut st, pin, |s, st, p| s.query_batch(st, p, &batch, fb)) {
                     Ok(a) => a,
                     Err(e) => {
@@ -1154,7 +1169,7 @@ impl Ai {
         }
         let answered = results.iter().filter(|r| r.as_deref().is_some_and(|s| !s.is_empty())).count();
         if !qs.is_empty() {
-            let made = self.lock.lock().requests_made - before;
+            let made = REQUESTS.get() - before;
             telemetry::count_n("ai.requests", made as i64);
             telemetry::count_n("ai.questions", qs.len() as i64);
             let who = pin.map(|i| format!("（{}）", label(&self.profiles[i]))).unwrap_or_default();
@@ -1188,13 +1203,20 @@ impl Ai {
                 |j| format!("答案不同时由 {} 裁决", name(j))
             )
         );
-        let first = self.answer_all(qs, delay, fb, Some(a));
         let comparable: Vec<usize> = (0..qs.len()).filter(|&i| reviewable(&qs[i])).collect();
         let sub: Vec<Question> = comparable.iter().map(|&i| qs[i].clone()).collect();
-        let second = if sub.is_empty() {
-            vec![]
+        let ask_second = || match sub.is_empty() {
+            true => vec![],
+            false => self.answer_all(&sub, delay, fb, Some(b)),
+        };
+        let (first, second) = if self.lanes.len() > 1 {
+            std::thread::scope(|s| {
+                let other = s.spawn(ask_second);
+                let first = self.answer_all(qs, delay, fb, Some(a));
+                (first, other.join().unwrap_or_default())
+            })
         } else {
-            self.answer_all(&sub, delay, fb, Some(b))
+            (self.answer_all(qs, delay, fb, Some(a)), ask_second())
         };
 
         let mut out = first.clone();
@@ -1339,16 +1361,22 @@ impl Ai {
         (endpoint, key, model)
     }
 
-    /// 屏幕读题: one screenshot (a data: URL) and a prompt to the 识图模型.
-    pub fn look(&self, prompt: &str, image: &str) -> Result<String, String> {
-        let mut st = self.lock.lock();
-        let p = self.profile(&st);
-        let (endpoint, key, model) = self.vision_target(&p);
-        let client = self.client(&mut st, &endpoint, &key).map_err(|e| e.to_string())?;
+    /// 屏幕读题: a prompt to the current service, or with one screenshot (a data: URL) to the
+    /// 识图模型. Without deep thinking, like every other question here.
+    pub fn look(&self, prompt: &str, image: Option<&str>) -> Result<String, String> {
+        let mut st = self.lane();
+        let mut p = self.profile(&st);
+        let content = match image {
+            None => json!(prompt),
+            Some(image) => {
+                (p.endpoint, p.key, p.model) = self.vision_target(&p);
+                json!([{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": image}}])
+            }
+        };
+        let client = self.client(&mut st, &p.endpoint, &p.key).map_err(|e| e.to_string())?;
         self.wait_interval(&mut st);
-        let content = json!([{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": image}}]);
         client
-            .chat(&model, json!([{"role": "user", "content": content}]), None)
+            .chat(&p.model, json!([{"role": "user", "content": content}]), self.extra(&p))
             .map(|c| c.answer_text().to_string())
             .map_err(|e| e.to_string())
     }
@@ -1410,7 +1438,7 @@ impl Ai {
             content = json!(self.transcribed(st, p, &text));
         }
         self.wait_interval(st);
-        st.requests_made += 1;
+        REQUESTS.set(REQUESTS.get() + 1);
         let msgs = |c: Value| json!([{"role": "system", "content": self.mode.system_prompt()}, {"role": "user", "content": c}]);
         let completion = match client.chat(&p.model, msgs(content), self.extra(p)) {
             Ok(c) => c,
@@ -1476,7 +1504,7 @@ impl Ai {
         }
         let client = self.client(st, &p.endpoint, &p.key).map_err(AiFail::Api)?;
         self.wait_interval(st);
-        st.requests_made += 1;
+        REQUESTS.set(REQUESTS.get() + 1);
         let c = client
             .chat(
                 &p.model,
@@ -1594,8 +1622,15 @@ impl Source for Ai {
     fn query(&self, q: &Question, fb: &[String]) -> Option<String> {
         self.query_on(q, fb, None)
     }
-    fn look(&self, prompt: &str, image: &str) -> Option<Result<String, String>> {
+    fn look(&self, prompt: &str, image: Option<&str>) -> Option<Result<String, String>> {
         Some(Ai::look(self, prompt, image))
+    }
+    fn hurry(&mut self) {
+        self.min_interval = 0.0;
+        self.lanes = (0..HURRY_LANES).map(|_| Mutex::default()).collect();
+    }
+    fn batch(&self) -> usize {
+        self.batch_size()
     }
     fn query_many(&self, qs: &[Question], delay: f64, fb: &[String]) -> Vec<Option<String>> {
         if self.review && self.profiles.len() > 1 {
@@ -1604,7 +1639,7 @@ impl Source for Ai {
         self.answer_all(qs, delay, fb, None)
     }
     fn check_connection(&self) -> bool {
-        let mut st = self.lock.lock();
+        let mut st = self.lane();
         if self.profiles.len() <= 1 {
             let p = self.profile(&st);
             return self.check_one(&mut st, &p, "");
@@ -1677,6 +1712,9 @@ impl Source for SiliconFlow {
         self.key = conf.get("siliconflow_key");
         self.model = conf.get_or("siliconflow_model", "deepseek-ai/DeepSeek-V3");
         self.min_interval = conf.get_or("min_interval_seconds", "3").trim().parse().unwrap_or(3.0);
+    }
+    fn hurry(&mut self) {
+        self.min_interval = 0.0;
     }
     fn query(&self, q: &Question, _fb: &[String]) -> Option<String> {
         let payload = json!({
@@ -1812,6 +1850,9 @@ fn make_source(name: &str) -> Option<Box<dyn Source>> {
         _ => return None,
     })
 }
+
+/// Requests at the same time for 屏幕读题.
+const SIDE_BY_SIDE: usize = 4;
 
 /// The answer source configured in `[tiku] provider` (one, or several tried in order).
 pub struct Tiku {
@@ -1957,8 +1998,16 @@ impl Tiku {
         }
     }
 
-    /// 屏幕读题: ask the configured AI to read a screenshot. None: no AI among the answer sources.
-    pub fn look(&self, prompt: &str, image: &str) -> Option<Result<String, String>> {
+    /// The answer source for 屏幕读题: the same services, asked without pauses and side by side.
+    pub fn for_screen(ini: &Ini) -> Self {
+        let mut t = Self::from_config(ini);
+        t.sources.iter_mut().for_each(|s| s.hurry());
+        t
+    }
+
+    /// 屏幕读题: a prompt to the configured AI, with a screenshot when there is one. None: no AI
+    /// among the answer sources.
+    pub fn look(&self, prompt: &str, image: Option<&str>) -> Option<Result<String, String>> {
         self.sources.iter().find_map(|s| s.look(prompt, image))
     }
 
@@ -1979,6 +2028,84 @@ impl Tiku {
             || matching::is_an_option(answer, &q.qtype, &q.options)
     }
 
+    /// The answer kept from before, when there is one ("None": what older versions kept when
+    /// 言溪题库 had no answer). The title is cleaned in place.
+    fn kept(&self, cache: &CacheDao, q: &mut Question, feedback: &[String]) -> Option<Answer> {
+        static LEAD_NUM: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d+").unwrap());
+        static SCORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"（\d+\.\d+分）$").unwrap());
+        debug!("原始标题：{}", q.title);
+        q.title = LEAD_NUM.replace(&q.title, "").to_string();
+        q.title = SCORE.replace(&q.title, "").to_string();
+        debug!("处理后标题：{}", q.title);
+        if !feedback.is_empty() && marked_wrong(feedback, &q.title) != Some(false) {
+            return None;
+        }
+        let a = cache.get(&q.title).filter(|a| a.trim() != "None")?;
+        // another question with the same words (“下列说法正确的是”) but other options
+        let choice = matches!(q.qtype.as_str(), "single" | "multiple") && !q.options.is_empty();
+        if choice
+            && matching::choice_letters(&q.options, &a, q.qtype == "multiple", crate::rules::f64_or("match.similarity", 0.8)).is_empty()
+        {
+            debug!("缓存里的答案不在这道题的选项里，重新查");
+            return None;
+        }
+        info!("从缓存中获取答案：{} -> {}", q.title, a);
+        let origin = cache.get_origin(&q.title).unwrap_or_else(|| "tiku".into());
+        Some((Some(a.trim().to_string()), Some(origin)))
+    }
+
+    /// 屏幕读题: like [`Self::query_all`], but each answer is handed over as soon as it is there: the kept
+    /// ones at once, then the others from up to [`SIDE_BY_SIDE`] requests at the same time. `got` is
+    /// called on this thread, once for every question; and once with None, while the services are asked.
+    pub fn each_answer(&self, qs: &[Question], mut got: impl FnMut(Option<(usize, Answer)>)) {
+        let cache = CacheDao::default();
+        let mut pending = Vec::new();
+        for (i, q) in qs.iter().enumerate() {
+            let mut q = q.clone();
+            match self.disabled {
+                true => got(Some((i, (None, None)))),
+                false => match self.kept(&cache, &mut q, &[]) {
+                    Some(a) => got(Some((i, a))),
+                    None => pending.push((i, q)),
+                },
+            }
+        }
+        let Some(first) = self.sources.first().filter(|_| !pending.is_empty()) else {
+            return;
+        };
+        // a 题库 counts its requests by the second: not many at once
+        let side = if matches!(first.class_name(), "AI" | "TikuAdapter") {
+            SIDE_BY_SIDE
+        } else {
+            2
+        };
+        // few questions: smaller requests, answered sooner
+        let size = self.sources.iter().map(|s| s.batch()).max().unwrap_or(1);
+        let size = size.min(pending.len().div_ceil(side)).max(1);
+        let groups: Vec<&[(usize, Question)]> = pending.chunks(size).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            for _ in 0..side.min(groups.len()) {
+                let (tx, groups, next) = (tx.clone(), &groups, &next);
+                s.spawn(move || {
+                    while let Some(group) = groups.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) {
+                        let mut qs: Vec<Question> = group.iter().map(|(_, q)| q.clone()).collect();
+                        let answers = self.query_all(&mut qs, 0.0, &[]);
+                        for ((i, _), a) in group.iter().zip(answers) {
+                            let _ = tx.send((*i, a));
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            got(None);
+            for answer in rx {
+                got(Some(answer));
+            }
+        });
+    }
+
     /// Answers for every question (titles are cleaned in place). The
     /// cache comes first; in a redo round (`feedback`) the questions marked wrong skip it.
     pub fn query_all(&self, qs: &mut [Question], delay: f64, feedback: &[String]) -> Vec<Answer> {
@@ -1986,26 +2113,11 @@ impl Tiku {
         if self.disabled {
             return results;
         }
-        static LEAD_NUM: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d+").unwrap());
-        static SCORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"（\d+\.\d+分）$").unwrap());
         let cache = CacheDao::default();
         let mut pending = Vec::new();
         for (i, q) in qs.iter_mut().enumerate() {
-            debug!("原始标题：{}", q.title);
-            q.title = LEAD_NUM.replace(&q.title, "").to_string();
-            q.title = SCORE.replace(&q.title, "").to_string();
-            debug!("处理后标题：{}", q.title);
-            if !feedback.is_empty() && marked_wrong(feedback, &q.title) != Some(false) {
-                pending.push(i);
-                continue;
-            }
-            // "None": what older versions kept when 言溪题库 had no answer
-            match cache.get(&q.title).filter(|a| a.trim() != "None") {
-                Some(a) => {
-                    info!("从缓存中获取答案：{} -> {}", q.title, a);
-                    let origin = cache.get_origin(&q.title).unwrap_or_else(|| "tiku".into());
-                    results[i] = (Some(a.trim().to_string()), Some(origin));
-                }
+            match self.kept(&cache, q, feedback) {
+                Some(a) => results[i] = a,
                 None => pending.push(i),
             }
         }
@@ -2217,7 +2329,7 @@ mod tests {
 
     /// outcomes[i]: what service i does. Returns (result, the services asked in order).
     fn run(ai: &Ai, outcomes: &[Result<&str, AiError>]) -> (Result<String, AiFail>, Vec<usize>) {
-        let mut st = ai.lock.lock();
+        let mut st = ai.lanes[0].lock();
         let mut used = vec![];
         let r = ai.failover(&mut st, |_, _, p| {
             let i = ai.profiles.iter().position(|x| x == p).unwrap();
@@ -2418,7 +2530,7 @@ mod tests {
         let good = ai.profiles[0].clone();
         ai.profiles = vec![dead.clone(), good];
         assert!(ai.check_connection(), "the backup works");
-        assert_eq!(ai.lock.lock().current, 0);
+        assert_eq!(ai.lanes[0].lock().current, 0);
         ai.profiles = vec![dead.clone(), dead.clone()];
         assert!(!ai.check_connection());
         ai.profiles = vec![Profile {
@@ -2576,7 +2688,7 @@ mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0][0]["content"], LLM_SYSTEM_PROMPT);
         assert!(user_text(&sent[0]).contains("【第 5 题】"));
-        assert_eq!(ai.lock.lock().requests_made, 2);
+        assert_eq!(REQUESTS.get(), 2);
     }
 
     #[test]

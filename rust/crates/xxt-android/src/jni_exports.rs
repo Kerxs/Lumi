@@ -192,9 +192,11 @@ pub extern "system" fn Java_io_github_kerxs_xxtplus_NativeBridge_run<'l>(
     guard(1, || bridge::run(&config, &data_dir, &pause_file, sink))
 }
 
-/// ScreenReadService.Screen: `snapshot(): String` (JSON, or "!" + why it cannot read),
-/// `act(json: String): String`, `screenshot(): String`, `report(json: String)`. Called on the
-/// thread that called screenRun (a background thread of the service).
+/// ScreenReadService.Reader, called on the thread that called screenRun (a background thread of the
+/// service): `snapshot(): String` (JSON, or "!" + why it cannot read), `act(json: String): String`,
+/// `screenshot(): String`, `place(node: String): String`, `tint(areas: String): String`,
+/// `stopped(): String` ("1" when 停止 was pressed), `report(json: String)`. A new one also goes into
+/// proguard-rules.pro.
 struct KotlinScreen {
     vm: JavaVM,
     screen: GlobalRef,
@@ -246,6 +248,15 @@ impl bridge::PhoneScreen for KotlinScreen {
     }
     fn screenshot(&self) -> String {
         self.call_str("screenshot", None).unwrap_or_default()
+    }
+    fn place(&self, node: &str) -> String {
+        self.call_str("place", Some(node)).unwrap_or_default()
+    }
+    fn tint(&self, areas_json: &str) -> String {
+        self.call_str("tint", Some(areas_json)).unwrap_or_default()
+    }
+    fn stopped(&self) -> bool {
+        self.call_str("stopped", None).as_deref() == Some("1")
     }
     fn report(&self, json: &str) {
         let Ok(mut env) = self.vm.attach_current_thread_permanently() else {

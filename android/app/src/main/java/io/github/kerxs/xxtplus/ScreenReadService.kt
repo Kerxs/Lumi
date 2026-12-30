@@ -2,18 +2,21 @@ package io.github.kerxs.xxtplus
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
@@ -23,17 +26,14 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,24 +41,22 @@ import org.json.JSONObject
  * 屏幕读题 on the phone. Only active after the user turns the service on in the system's
  * accessibility settings and 屏幕读题 on in Lumi; then a small floating button sits at the edge
  * of the screen. One tap reads the app in front once (its accessibility tree: 超星 and web pages
- * in a browser both expose one), and the task core (screenread.rs) answers, fills and — when
- * the settings allow and every answer is confirmed — submits. Nothing is read in the background.
+ * in a browser both expose one), and the task core (screenread.rs) answers, fills, turns the page and —
+ * when the settings allow and every answer is confirmed — submits. Nothing is read in the background.
+ * What it shows is in ScreenPanel.kt.
  *
  * Screens that forbid capture (FLAG_SECURE) are left alone: "这个页面不允许读取".
  * The service does not listen to events (the config has no event types); it only acts on taps.
  */
 class ScreenReadService : AccessibilityService() {
+    /** A window of ours over the page. */
+    private class Shown(val overlay: Overlay, val lp: WindowManager.LayoutParams)
+
     private val main = Handler(Looper.getMainLooper())
-    private var bubble: TextView? = null
-    private var panel: FrameLayout? = null
-    private var panelBody: LinearLayout? = null
-    private var panelTitle: TextView? = null
-    private var panelMessage: TextView? = null
-    private var rereadButton: Button? = null
-    // what the panel says, to say it again in another look
-    private var said = JSONObject()
-    private var items = JSONArray()
-    @Volatile private var busy = false
+    private var button: Shown? = null
+    private var panel: Shown? = null
+    private val state = ReadState()
+    @Volatile private var stop = false
 
     override fun onServiceConnected() {
         instance = this
@@ -71,217 +69,200 @@ class ScreenReadService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        dress()
+        // turned: the button back to its edge, the panel to its height
+        button?.let { toEdge(it, false) }
+        panel?.let { it.lp.height = panelHeight(); place(it) }
     }
 
     override fun onDestroy() {
         instance = null
-        removeViews()
+        stop = true
+        showButton(false)
         super.onDestroy()
     }
 
     private fun wm() = getSystemService(WINDOW_SERVICE) as WindowManager
-
-    /** The app's own look (设置 → 外观与动画), which may follow the system. */
-    private fun colors() = UiPrefs.look(UiPrefs.isDark(
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES))
-
-    /** The button and the panel in the look of now. */
-    private fun dress() {
-        bubble?.let { paint(it) }
-        panel?.let { it.removeAllViews(); it.addView(panelContent()); draw() }
-    }
-
-    private fun paint(v: TextView) {
-        val c = colors()
-        v.setTextColor(c.accentText.toArgb())
-        v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c.accent.toArgb()) }
-    }
-
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private val screenW get() = resources.displayMetrics.widthPixels
+    private val screenH get() = resources.displayMetrics.heightPixels
 
-    private fun removeViews() {
-        for (v in listOf(bubble, panel)) v?.let { runCatching { wm().removeView(it) } }
-        bubble = null
-        panel = null
+    private fun place(s: Shown) { runCatching { wm().updateViewLayout(s.overlay.view, s.lp) } }
+
+    private fun params(w: Int, h: Int) = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT)
+
+    private fun close(s: Shown?) {
+        s ?: return
+        runCatching { wm().removeView(s.overlay.view) }
+        s.overlay.close()
     }
+
+    // ---------------------------------------------------------------- the button
 
     /** Show the button when 屏幕读题 is on in Lumi's settings, remove it when off. */
-    private fun showBubble(on: Boolean) {
+    private fun showButton(on: Boolean) {
         if (!on) {
-            removeViews()
+            close(button); button = null
+            close(panel); panel = null
             return
         }
-        if (bubble != null) return
-        val size = dp(48)
-        val v = TextView(this).apply {
-            text = "读题"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            paint(this)
-            elevation = dp(6).toFloat()
-            contentDescription = "Lumi 课光 屏幕读题"
+        if (button != null) return
+        // with room for its shadow
+        val size = dp(76)
+        val lp = params(size, size).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = screenW - size
+            y = screenH / 3
         }
-        val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(8)
-            y = resources.displayMetrics.heightPixels / 3
-        }
-        dragOrTap(v, lp) { read() }
-        wm().addView(v, lp)
-        bubble = v
+        val s = Shown(Overlay(this) { ReadButton(state) }, lp)
+        dragOrTap(s) { if (state.busy) showPanel() else read() }
+        wm().addView(s.overlay.view, lp)
+        button = s
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun dragOrTap(v: View, lp: WindowManager.LayoutParams, tap: () -> Unit) {
+    private fun dragOrTap(s: Shown, tap: () -> Unit) {
         var downX = 0f
         var downY = 0f
+        var startX = 0
         var startY = 0
         var moved = false
-        v.setOnTouchListener { _, e ->
+        s.overlay.view.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startY = lp.y; moved = false }
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = s.lp.x; startY = s.lp.y; moved = false }
                 MotionEvent.ACTION_MOVE -> {
                     if (abs(e.rawY - downY) > dp(6) || abs(e.rawX - downX) > dp(6)) moved = true
-                    if (moved) { lp.y = (startY + (e.rawY - downY)).toInt().coerceAtLeast(0); wm().updateViewLayout(v, lp) }
+                    if (moved) {
+                        s.lp.x = (startX + (e.rawX - downX)).toInt()
+                        s.lp.y = (startY + (e.rawY - downY)).toInt()
+                        place(s)
+                    }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) tap()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (moved) toEdge(s, UiPrefs.motion) else if (e.action == MotionEvent.ACTION_UP) tap()
             }
             true
         }
     }
 
+    /** The button rests at the nearer side of the screen. */
+    private fun toEdge(s: Shown, glide: Boolean) {
+        val from = s.lp.x
+        val to = if (from + s.lp.width / 2 < screenW / 2) 0 else screenW - s.lp.width
+        s.lp.y = s.lp.y.coerceIn(dp(24), max(dp(24), screenH - s.lp.height - dp(24)))
+        if (!glide || from == to) { s.lp.x = to; place(s); return }
+        ValueAnimator.ofInt(from, to).apply {
+            duration = 240
+            interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            addUpdateListener { s.lp.x = it.animatedValue as Int; place(s) }
+            start()
+        }
+    }
+
+    // ---------------------------------------------------------------- the panel
+
+    private fun panelHeight() = if (state.small) dp(82) else min(max((screenH * 0.48).toInt(), dp(380)), screenH - dp(80))
+
     private fun showPanel() {
-        if (panel != null) { panel?.visibility = View.VISIBLE; return }
-        val frame = FrameLayout(this).apply { addView(panelContent()); setPadding(dp(10), 0, dp(10), dp(10)) }
-        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.42).toInt(),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM }
-        wm().addView(frame, lp)
-        panel = frame
+        if (panel != null) return
+        val lp = params(min(screenW, dp(480)), panelHeight()).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL }
+        val s = Shown(Overlay(this) {
+            ReadPanel(state, onRead = ::read, onStop = { stop = true; state.stopping = true },
+                onClose = { close(panel); panel = null },
+                onFold = { small -> state.small = small; panel?.let { it.lp.height = panelHeight(); place(it) } })
+        }, lp)
+        wm().addView(s.overlay.view, lp)
+        panel = s
     }
 
-    /** The panel as the app's dialogs look: 22 radius, pill buttons, and rows without a border on it. */
-    private fun panelContent(): View {
-        val c = colors()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat(); setColor(c.bg.toArgb()); setStroke(dp(1), c.border.toArgb())
-            }
-            elevation = dp(8).toFloat()
-        }
-        panelTitle = TextView(this).apply { textSize = 16f; setTextColor(c.text.toArgb()); paint.isFakeBoldText = true; text = "屏幕读题" }
-        panelMessage = TextView(this).apply { textSize = 13f; setTextColor(c.muted.toArgb()); setPadding(0, dp(4), 0, dp(8)) }
-        panelBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(panelBody) }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(8), 0, 0) }
-        fun button(label: String, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
-            text = label
-            isAllCaps = false
-            stateListAnimator = null
-            setPadding(dp(18), 0, dp(18), 0)
-            setTextColor((if (primary) c.accentText else c.text).toArgb())
-            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor((if (primary) c.accent else c.fill).toArgb()) }
-            setOnClickListener { onClick() }
-        }
-        rereadButton = button("重新读取", false) { read() }.apply { isEnabled = !busy }
-        buttons.addView(rereadButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) })
-        buttons.addView(button("关闭", true) { panel?.visibility = View.GONE }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
-        root.addView(panelTitle)
-        root.addView(panelMessage)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(buttons)
-        return root
-    }
-
-    /** One panel update from the core: {"phase", "message", "items": [{no, title, answer, source, state}]}. */
-    private fun render(json: String) = main.post {
-        said = runCatching { JSONObject(json) }.getOrNull() ?: return@post
-        said.optJSONArray("items")?.let { items = it }
-        draw()
-    }
-
-    private fun draw() {
-        val c = colors()
-        val phase = said.optString("phase")
-        if (phase.isEmpty()) return
-        panelTitle?.text = "屏幕读题 · " + when (phase) {
-            "submitted" -> "已交卷"; "not_submitted" -> "未交卷"; "error" -> "出错"
-            "filled" -> if (busy) "正在填写" else "已填写"; "answering" -> "正在作答"; else -> "正在读取"
-        }
-        panelMessage?.text = said.optString("message")
-        panelMessage?.setTextColor(when (phase) { "error" -> c.danger; "not_submitted" -> c.warning; else -> c.muted }.toArgb())
-        val body = panelBody ?: return
-        body.removeAllViews()
-        for (i in 0 until items.length()) {
-            val it = items.getJSONObject(i)
-            val state = it.optString("state")
-            val answer = it.optString("answer")
-            val source = when (it.optString("source")) { "ai" -> "AI"; "tiku" -> "题库"; "review" -> "多 AI"; else -> "" }
-            val mark = when (state) { "filled" -> " · 已填"; "failed" -> " · 没填上"; "unconfirmed" -> " · 已点（未确认）"; "unsure" -> " · 请自己作答"; else -> "" }
-            body.addView(TextView(this).apply {
-                textSize = 13f
-                setTextColor(c.text.toArgb())
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                text = "${it.optInt("no")}. ${it.optString("title")}\n" +
-                    (if (answer.isEmpty()) "没查到答案" else "答案：$answer") + "   $source$mark"
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(when (state) { "failed" -> c.dangerSoft; "unsure" -> c.warningSoft; else -> c.surface }.toArgb())
+    /** Our windows let a tap through to the page (and are not in its picture) while [what] runs. Off the main thread. */
+    private fun <T> aside(hidden: Boolean, what: () -> T): T {
+        fun set(on: Boolean) {
+            val done = CountDownLatch(1)
+            main.post {
+                for (s in listOfNotNull(button, panel)) {
+                    val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    s.lp.flags = if (on) s.lp.flags or flag else s.lp.flags and flag.inv()
+                    s.lp.alpha = if (on && hidden) 0f else 1f
+                    place(s)
                 }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                done.countDown()
+            }
+            done.await(1, TimeUnit.SECONDS)
         }
+        set(true)
+        Thread.sleep(50)
+        return try { what() } finally { set(false) }
     }
 
     private fun read() {
-        if (busy) return
-        busy = true
+        if (state.busy) return
+        state.busy = true
+        state.stopping = false
+        stop = false
+        state.items = listOf()
+        state.phase = "reading"
+        state.message = "正在读取页面…"
         showPanel()
-        rereadButton?.isEnabled = false
-        items = JSONArray()
-        render(JSONObject().put("phase", "reading").put("message", "正在读取页面…").toString())
         thread(name = "screen-read") {
             val result = runCatching { TaskBridge.screenRun(this, Reader()) }.getOrElse { JSONObject().put("error", it.message ?: "出错了").toString() }
-            busy = false
             val err = runCatching { JSONObject(result).optString("error") }.getOrDefault("")
-            main.post { rereadButton?.isEnabled = true }
-            if (err.isNotEmpty()) render(JSONObject().put("phase", "error").put("message", err).toString())
+            main.post {
+                state.busy = false
+                state.stopping = false
+                if (err.isNotEmpty()) { state.phase = "error"; state.message = err }
+            }
         }
     }
 
     /** What the core calls back (jni_exports.rs KotlinScreen), on the reading thread. */
     inner class Reader {
         private val nodes = ArrayList<AccessibilityNodeInfo>()
-        private var lastShot: String = ""
+        /** The window that was found to allow capture. */
+        private var allowed = -1
+        /** The last picture of the page and where it is on the screen. */
+        private var shot: Bitmap? = null
+        private var shotAt = Rect()
+        private var shotTime = 0L
+        /** [shot] was taken with the reading of the page, and nothing was done to it since: good for one look. */
+        private var fresh = false
+        /** There is a web page that has not given its elements yet (it makes them when first asked). */
+        private var building = false
 
         /** The app window in front (not this service's own button and panel). */
-        private fun target(): AccessibilityNodeInfo? {
+        private fun target(): AccessibilityWindowInfo? {
             val app = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            val w = app.firstOrNull { it.isActive } ?: app.firstOrNull { it.isFocused } ?: app.firstOrNull()
-            return w?.root ?: rootInActiveWindow?.takeIf { it.packageName != packageName }
+            return app.firstOrNull { it.isActive } ?: app.firstOrNull { it.isFocused } ?: app.firstOrNull()
+        }
+
+        private fun root(w: AccessibilityWindowInfo?): AccessibilityNodeInfo? {
+            // with its descendants in the same answer: every node asked for by itself takes a round trip
+            val all = if (Build.VERSION.SDK_INT >= 33) AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID else 0
+            val r = if (Build.VERSION.SDK_INT >= 33) w?.getRoot(all) else w?.root
+            return r ?: rootInActiveWindow?.takeIf { it.packageName != packageName }
         }
 
         fun snapshot(): String {
+            val w = target()
             // A window that forbids capture is not read either (the screenshot tells us).
-            if (Build.VERSION.SDK_INT >= 30) {
-                val shot = takeShot()
-                if (shot == SECURE) return "!这个页面不允许读取（页面设置了防截屏）"
-                lastShot = shot
+            if (Build.VERSION.SDK_INT >= 30 && (w == null || w.id != allowed)) {
+                if (!picture(w)) return "!这个页面不允许读取（页面设置了防截屏）"
+                allowed = w?.id ?: -1
+                fresh = true
             }
-            val root = target() ?: return "!读不到屏幕。请先打开题目页面，再点读题按钮"
+            val root = root(w) ?: return "!读不到屏幕。请先打开题目页面，再点读题按钮"
             nodes.clear()
+            building = false
             val out = JSONArray()
-            walk(root, out, 0)
+            walk(root, out, 0, false)
             val r = Rect().also { root.getBoundsInScreen(it) }
-            return JSONObject().put("nodes", out).put("area", JSONArray(listOf(r.left, r.top, r.width(), r.height()))).put("secure", false).toString()
+            return JSONObject().put("nodes", out).put("area", JSONArray(listOf(r.left, r.top, r.width(), r.height()))).put("secure", false)
+                .put("building", building).toString()
         }
 
-        private fun walk(n: AccessibilityNodeInfo, out: JSONArray, depth: Int) {
-            if (depth > 80 || out.length() > 6000 || !n.isVisibleToUser) return
+        /** [web]: inside a web page, where also what has to be scrolled to can be read and clicked. */
+        private fun walk(n: AccessibilityNodeInfo, out: JSONArray, depth: Int, web: Boolean) {
+            if (depth > 80 || out.length() > 6000 || (!n.isVisibleToUser && !web)) return
             val cls = n.className?.toString() ?: ""
             val role = when {
                 cls.endsWith("RadioButton") -> "radio"
@@ -301,28 +282,32 @@ class ScreenReadService : AccessibilityService() {
                     .put("rect", JSONArray(listOf(r.left, r.top, r.width(), r.height())))
                     .put("enabled", n.isEnabled)
                 if (role == "radio" || role == "checkbox") o.put("checked", n.isChecked)
-                if (role == "edit") o.put("value", n.text?.toString() ?: "")
+                if (role == "edit") o.put("value", if (n.isShowingHintText) "" else n.text?.toString() ?: "")
                 nodes.add(n)
                 out.put(o)
-                // a radio's or a button's label is in its own text; its children repeat it
-                if (role != "text" && text.isNotEmpty()) return
+                // a radio's or a button's label is in its own text, a field's words are its value; the
+                // children repeat it
+                if (role == "edit" || (role != "text" && text.isNotEmpty())) return
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, out, depth + 1) }
+            val inWeb = web || cls.endsWith("WebView")
+            if (cls.endsWith("WebView") && n.childCount == 0) building = true
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, out, depth + 1, inWeb) }
         }
 
         fun act(json: String): String {
             val a = runCatching { JSONObject(json) }.getOrNull() ?: return "操作格式不对"
+            fresh = false
             return when (a.optString("do")) {
-                "click" -> {
-                    val n = node(a.optString("node")) ?: return "页面已经变了，请重新读取"
-                    click(n)
-                }
-                "set_text" -> {
-                    val n = node(a.optString("node")) ?: return "页面已经变了，请重新读取"
-                    val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, a.optString("text")) }
-                    if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) "" else "这个输入框写不进去"
-                }
+                "click" -> click(node(a.optString("node")) ?: return "页面已经变了，请重新读取")
+                "set_text" -> write(node(a.optString("node")) ?: return "页面已经变了，请重新读取", a.optString("text"))
                 "click_at" -> tap(a.optDouble("x").toFloat(), a.optDouble("y").toFloat())
+                "type_at" -> {
+                    val e = tap(a.optDouble("x").toFloat(), a.optDouble("y").toFloat())
+                    if (e.isNotEmpty()) return e
+                    Thread.sleep(350)
+                    val field = root(target())?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "光标放不进这个输入框"
+                    write(field, a.optString("text"))
+                }
                 else -> "不认识的操作"
             }
         }
@@ -330,22 +315,87 @@ class ScreenReadService : AccessibilityService() {
         /**
          * The node's own click first. A web page's radio button or check box may take the action
          * and not change (and its clickable parent is the whole page): when the state did not
-         * flip, tap it like a finger would.
+         * flip, tap it like a finger would. Words stand in a block that takes the click.
          */
         private fun click(n: AccessibilityNodeInfo): String {
-            val checkable = n.isCheckable
-            val before = n.isChecked
-            if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                if (!checkable) return ""
-                repeat(6) {
-                    Thread.sleep(150)
+            if (n.isCheckable) {
+                val before = n.isChecked
+                if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) repeat(18) {
+                    Thread.sleep(50)
                     n.refresh()
                     if (n.isChecked != before) return ""
                 }
+            } else {
+                var at: AccessibilityNodeInfo? = n
+                for (up in 0..4) {
+                    val b = at ?: break
+                    val r = Rect().also { b.getBoundsInScreen(it) }
+                    if (up > 0 && r.width().toLong() * r.height() > screenW.toLong() * screenH / 3) break
+                    if (b.isClickable && b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return ""
+                    at = b.parent
+                }
             }
-            val r = Rect().also { n.getBoundsInScreen(it) }
+            val r = shown(n)
             if (r.isEmpty) return "这个选项点不到"
             return tap(r.exactCenterX(), r.exactCenterY())
+        }
+
+        private fun write(n: AccessibilityNodeInfo, text: String): String {
+            if (inEditor(n) && paste(n, text)) return ""
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+            return if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) "" else "这个输入框写不进去"
+        }
+
+        /** A web page's editable block (an editor), not one of its fields: the browser names the role. */
+        private fun inEditor(n: AccessibilityNodeInfo): Boolean {
+            val role = n.extras.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString() ?: return false
+            return role.isNotEmpty() && !role.contains("textField", true)
+        }
+
+        /**
+         * Words set into an editable block are seen, but the page is told of an empty one, and a page that
+         * keeps the answer then keeps nothing. Pasted ones arrive like the user's own. The keyboard stays
+         * down meanwhile.
+         */
+        private fun paste(n: AccessibilityNodeInfo, text: String): Boolean {
+            val keyboard = softKeyboardController
+            keyboard.showMode = SHOW_MODE_HIDDEN
+            try {
+                if (!n.performAction(AccessibilityNodeInfo.ACTION_FOCUS) && !n.isFocused) return false
+                Thread.sleep(80)
+                n.refresh()
+                val old = if (n.isShowingHintText) 0 else n.text?.length ?: 0
+                if (old > 0) n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, old)
+                })
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Lumi", text))
+                if (!n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return false
+                repeat(16) {
+                    Thread.sleep(50)
+                    n.refresh()
+                    if (n.text?.toString()?.trim() == text.trim()) return true
+                }
+                return false
+            } finally {
+                n.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
+                keyboard.showMode = SHOW_MODE_AUTO
+            }
+        }
+
+        /** Where a node is, scrolled to when it is outside the screen. */
+        private fun shown(n: AccessibilityNodeInfo): Rect {
+            if (!n.isVisibleToUser && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)) {
+                Thread.sleep(250)
+                n.refresh()
+                fresh = false
+            }
+            return Rect().also { n.getBoundsInScreen(it) }
+        }
+
+        fun place(id: String): String {
+            val r = shown(node(id) ?: return "")
+            return if (r.isEmpty) "" else JSONArray(listOf(r.left, r.top, r.width(), r.height())).toString()
         }
 
         private fun node(id: String) = id.toIntOrNull()?.let { nodes.getOrNull(it) }?.also { it.refresh() }
@@ -353,53 +403,100 @@ class ScreenReadService : AccessibilityService() {
         private fun tap(x: Float, y: Float): String {
             val path = Path().apply { moveTo(x, y) }
             val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
-            val done = CountDownLatch(1)
-            var ok = false
-            main.post {
-                // the panel would take the tap: out of the way while tapping
-                panel?.visibility = View.GONE
+            // the panel would take the tap
+            return aside(false) {
+                val done = CountDownLatch(1)
+                var ok = false
                 val sent = dispatchGesture(g, object : GestureResultCallback() {
-                    override fun onCompleted(d: GestureDescription?) { ok = true; main.post { panel?.visibility = View.VISIBLE }; done.countDown() }
-                    override fun onCancelled(d: GestureDescription?) { main.post { panel?.visibility = View.VISIBLE }; done.countDown() }
-                }, null)
-                if (!sent) { panel?.visibility = View.VISIBLE; done.countDown() }
+                    override fun onCompleted(d: GestureDescription?) { ok = true; done.countDown() }
+                    override fun onCancelled(d: GestureDescription?) { done.countDown() }
+                }, main)
+                if (sent) done.await(3, TimeUnit.SECONDS)
+                if (ok) "" else "点击被系统拦截"
             }
-            done.await(3, TimeUnit.SECONDS)
-            return if (ok) "" else "点击被系统拦截"
         }
 
-        fun screenshot(): String = lastShot.takeIf { it.startsWith("data:") } ?: ""
+        fun stopped(): String = if (stop) "1" else ""
 
-        fun report(json: String) { render(json) }
-
-        /** The screen as a PNG data URL; SECURE for a window that forbids capture; "" otherwise. */
-        private fun takeShot(): String {
+        /** The colours of areas of the page: "[[x, y, w, h], …]" to "[[r, g, b, …], …]", "" when it cannot be seen. */
+        fun tint(areas: String): String {
             if (Build.VERSION.SDK_INT < 30) return ""
+            if (!(fresh && shot != null) && !picture(target())) return ""
+            fresh = false
+            val b = shot ?: return ""
+            val list = runCatching { JSONArray(areas) }.getOrNull() ?: return ""
+            val out = JSONArray()
+            for (i in 0 until list.length()) {
+                val a = list.getJSONArray(i)
+                val x0 = max(0, a.getDouble(0).toInt() - shotAt.left)
+                val y0 = max(0, a.getDouble(1).toInt() - shotAt.top)
+                val w = min(b.width, (a.getDouble(0) + a.getDouble(2)).toInt() - shotAt.left) - x0
+                val h = min(b.height, (a.getDouble(1) + a.getDouble(3)).toInt() - shotAt.top) - y0
+                if (w < CELL || h < CELL) return ""
+                val small = Bitmap.createBitmap(b, x0, y0, w, h).scale(w / CELL, h / CELL)
+                val px = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+                val cells = JSONArray()
+                for (p in px) { cells.put(p shr 16 and 255); cells.put(p shr 8 and 255); cells.put(p and 255) }
+                out.put(cells)
+            }
+            return out.toString()
+        }
+
+        /** The page as a data URL for the AI, no larger than it needs. */
+        fun screenshot(): String {
+            if (Build.VERSION.SDK_INT < 30 || !picture(target(), bare = true)) return ""
+            val b = shot ?: return ""
+            val k = min(1f, 1600f / max(b.width, b.height))
+            val small = if (k < 1f) b.scale((b.width * k).toInt(), (b.height * k).toInt()) else b
+            val bytes = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+            return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }
+
+        fun report(json: String) {
+            val v = runCatching { JSONObject(json) }.getOrNull() ?: return
+            main.post { state.take(v) }
+        }
+
+        /**
+         * A new picture into [shot] (null when the system gives none now). False: the window forbids
+         * capture. [bare]: without our button and panel, where the system can only take the whole screen.
+         */
+        private fun picture(w: AccessibilityWindowInfo?, bare: Boolean = false): Boolean {
+            if (Build.VERSION.SDK_INT < 30) return true
+            // the system refuses a second one too soon
+            val alone = Build.VERSION.SDK_INT >= 34 && w != null
+            val gap = if (alone) 340 else 1010
+            val wait = shotTime + gap - SystemClock.uptimeMillis()
+            if (wait > 0) Thread.sleep(wait)
             val done = CountDownLatch(1)
-            var result = ""
-            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            var secure = false
+            var got: Bitmap? = null
+            val back = object : TakeScreenshotCallback {
                 override fun onSuccess(s: ScreenshotResult) {
-                    result = runCatching {
-                        val hw = Bitmap.wrapHardwareBuffer(s.hardwareBuffer, s.colorSpace)
-                        val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                        s.hardwareBuffer.close()
-                        val bytes = ByteArrayOutputStream().also { bmp?.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-                        if (bytes.isEmpty()) "" else "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                    }.getOrDefault("")
+                    got = runCatching { Bitmap.wrapHardwareBuffer(s.hardwareBuffer, s.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                    s.hardwareBuffer.close()
                     done.countDown()
                 }
                 override fun onFailure(code: Int) {
-                    result = if (code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) SECURE else ""
+                    secure = code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
                     done.countDown()
                 }
-            })
-            done.await(5, TimeUnit.SECONDS)
-            return result
+            }
+            val take = {
+                if (alone) takeScreenshotOfWindow(w.id, { it.run() }, back)
+                else takeScreenshot(android.view.Display.DEFAULT_DISPLAY, { it.run() }, back)
+                done.await(3, TimeUnit.SECONDS)
+            }
+            shotTime = SystemClock.uptimeMillis()
+            if (alone || !bare) take() else aside(true, take)
+            shot = got
+            shotAt = Rect().also { if (alone) w.getBoundsInScreen(it) }
+            return !secure
         }
     }
 
     companion object {
-        private const val SECURE = "secure"
+        private const val CELL = 8
         /** The running service (tests reach its [Reader] through it). */
         @Volatile var instance: ScreenReadService? = null
             private set
@@ -410,16 +507,13 @@ class ScreenReadService : AccessibilityService() {
             return list.split(':').any { it.endsWith("/" + ScreenReadService::class.java.name) || it.endsWith("/.ScreenReadService") }
         }
 
-        /** After the app's look changed: the button and the panel follow. */
-        fun restyle() { instance?.let { s -> s.main.post { s.dress() } } }
-
         /** After settings change: show or hide the floating button. */
         fun refresh(ctx: Context) {
             val s = instance ?: return
             thread(name = "screen-read-settings") {
                 val on = runCatching { JSONObject(TaskBridge.loadSettings(ctx)).opt("screen.enabled")?.toString() == "true" }
                     .getOrDefault(false)
-                s.main.post { s.showBubble(on) }
+                s.main.post { s.showButton(on) }
             }
         }
     }

@@ -102,9 +102,9 @@ android {
         // versionCode = 100000 + major*10000 + minor*100 + patch; the 100000 keeps it above the codes
         // of old installs (below 100000), or the update would not install over them
         // a test build "1.1.0-Beta<n>" (shown "1.1.0 Beta<n>"): the release's code - 10 + n, so the
-        // release of the same number installs over it
-        versionCode = 110199
-        versionName = "1.2.0-Beta9"
+        // release of the same number installs over it (Beta10 has its code, which a phone also accepts; no Beta11)
+        versionCode = 110200
+        versionName = "1.2.0-Beta10"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

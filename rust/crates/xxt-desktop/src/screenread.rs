@@ -3,16 +3,29 @@
 //! the main window shows the same reading as the panel.
 
 use crate::app::{self, App};
-use crate::{Ctl, ScreenItem, ScreenPanel, Theme};
-use slint::{ComponentHandle, ModelRc, VecModel};
-use std::cell::RefCell;
+use crate::{Ctl, ScreenCount, ScreenItem, ScreenPanel, Theme};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use xxt_core::screenread::{self as core, Options};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// 停止 was pressed.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+fn stopped() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
 
 thread_local! {
     static PANEL: RefCell<Option<ScreenPanel>> = const { RefCell::new(None) };
+    /// The questions of the reading, the same list in the panel and on the page. Kept, so that only
+    /// what is new or changed is drawn anew.
+    static ITEMS: Rc<VecModel<ScreenItem>> = Rc::new(VecModel::default());
+    /// The panel is small (收起), and where the user left it.
+    static SMALL: Cell<bool> = const { Cell::new(false) };
+    static LEFT_AT: Cell<Option<slint::PhysicalPosition>> = const { Cell::new(None) };
 }
 
 /// A PNG data URL from RGBA pixels (the screenshot fallback).
@@ -33,16 +46,75 @@ pub fn png_data_url(w: u32, h: u32, rgba: &[u8]) -> Option<String> {
     ))
 }
 
+/// The colours of a picture in cells of 8 by 8 pixels, RGB (`Screen::tint`). `rgba`: its rows.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn cells(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    const CELL: usize = 8;
+    let mut out = Vec::new();
+    for y in (0..(h + 1).saturating_sub(CELL)).step_by(CELL) {
+        for x in (0..(w + 1).saturating_sub(CELL)).step_by(CELL) {
+            for c in 0..3 {
+                let sum: u32 = (0..CELL * CELL)
+                    .map(|i| rgba[((y + i / CELL) * w + x + i % CELL) * 4 + c] as u32)
+                    .sum();
+                out.push((sum / (CELL * CELL) as u32) as u8);
+            }
+        }
+    }
+    out
+}
+
+fn with_panel(f: impl FnOnce(&ScreenPanel)) {
+    // cloned: what f does may come back here
+    let w = PANEL.with(|p| p.borrow().as_ref().map(|w| w.clone_strong()));
+    if let Some(w) = w {
+        f(&w);
+    }
+}
+
+/// The panel's size, in logical pixels.
+fn size(small: bool) -> (f32, f32) {
+    let room = crate::winsys::work_area().map_or(800.0, |a| a.3);
+    if small {
+        (248.0, 64.0)
+    } else {
+        (372.0, 580f32.min(room - 60.0))
+    }
+}
+
+/// 收起 / 展开: the upper right corner stays where it is.
+fn fold(small: bool) {
+    SMALL.set(small);
+    with_panel(|w| {
+        let (from, to) = (size(!small), size(small));
+        let win = w.window();
+        let (at, scale) = (win.position(), win.scale_factor());
+        w.set_small(small);
+        win.set_size(slint::LogicalSize::new(to.0, to.1));
+        win.set_position(slint::PhysicalPosition::new(at.x + ((from.0 - to.0) * scale) as i32, at.y));
+    });
+}
+
 fn panel(a: &App) -> Option<ScreenPanel> {
     PANEL.with(|p| {
         if p.borrow().is_none() {
             let w = ScreenPanel::new().ok()?;
+            w.set_items(ModelRc::from(ITEMS.with(|i| i.clone())));
             w.on_reread(|| app::ui(start));
+            w.on_stop(stop);
+            w.on_fold(fold);
+            w.on_drag(|| {
+                with_panel(|w| {
+                    use slint::winit_030::WinitWindowAccessor;
+                    w.window().with_winit_window(|w| {
+                        let _ = w.drag_window();
+                    });
+                })
+            });
             w.on_close_panel(|| {
-                PANEL.with(|p| {
-                    if let Some(w) = p.borrow().as_ref() {
-                        let _ = w.hide();
-                    }
+                with_panel(|w| {
+                    LEFT_AT.set(Some(w.window().position()));
+                    let _ = w.hide();
                 })
             });
             *p.borrow_mut() = Some(w);
@@ -51,8 +123,62 @@ fn panel(a: &App) -> Option<ScreenPanel> {
         let t = a.w.global::<Theme>();
         crate::look::apply(&w.global::<Theme>());
         w.global::<Theme>().set_motion(t.get_motion());
+        w.set_hotkey(a.w.global::<Ctl>().get_screen_hotkey());
         Some(w)
     })
+}
+
+/// Show the panel at the right edge of the screen, where it covers the least of a page; where the
+/// user left it, when they moved it.
+fn open(w: &ScreenPanel) {
+    if w.window().is_visible() {
+        return;
+    }
+    let small = SMALL.get();
+    let (pw, ph) = size(small);
+    w.set_small(small);
+    w.window().set_size(slint::LogicalSize::new(pw, ph));
+    // tests: off the screen like the main window
+    let test = std::env::var("XXTPLUS_WINDOW_POS")
+        .is_ok()
+        .then_some(slint::PhysicalPosition::new(20000, 20000));
+    let at = test.or(LEFT_AT.get()).or_else(|| {
+        let (x, y, sw, sh, scale) = crate::winsys::work_area()?;
+        let (left, top) = (x + sw - pw - 24.0, y + (sh - ph) / 2.0);
+        Some(slint::PhysicalPosition::new((left * scale) as i32, (top * scale) as i32))
+    });
+    if let Some(at) = at {
+        w.window().set_position(at);
+    }
+    let _ = w.show();
+    // its window exists only now
+    slint::Timer::single_shot(std::time::Duration::from_millis(0), || {
+        with_panel(|w| {
+            #[cfg(windows)]
+            crate::winsys::round_corners(panel_hwnd(w), true);
+            let _ = w;
+        })
+    });
+}
+
+/// 停止: the step in hand is finished, nothing more is clicked, typed or handed in.
+pub fn stop() {
+    STOP.store(true, Ordering::SeqCst);
+    with_panel(|w| w.set_stopping(true));
+}
+
+fn count(items: &[ScreenItem]) -> ScreenCount {
+    let of = |states: &[&str]| items.iter().filter(|i| states.contains(&i.state.as_str())).count() as i32;
+    let filled = of(&["filled", "unconfirmed"]);
+    let shown = items.iter().filter(|i| i.state == "read" && !i.answer.is_empty()).count() as i32;
+    let (unsure, failed) = (of(&["unsure"]), of(&["failed"]));
+    ScreenCount {
+        total: items.len() as i32,
+        done: filled + unsure + failed + shown,
+        filled,
+        unsure,
+        failed,
+    }
 }
 
 /// One report of the reading, on the panel and on the 屏幕读题 page.
@@ -60,7 +186,7 @@ fn show(a: &App, v: &serde_json::Value) {
     let c = a.w.global::<Ctl>();
     let phase = v["phase"].as_str();
     let message = slint::SharedString::from(v["message"].as_str().unwrap_or(""));
-    let items = v["items"].as_array().map(|items| {
+    if let Some(items) = v["items"].as_array() {
         let rows: Vec<ScreenItem> = items
             .iter()
             .map(|i| ScreenItem {
@@ -71,43 +197,99 @@ fn show(a: &App, v: &serde_json::Value) {
                 state: i["state"].as_str().unwrap_or("").into(),
             })
             .collect();
-        ModelRc::new(VecModel::from(rows))
-    });
+        let n = count(&rows);
+        c.set_screen_count(n.clone());
+        with_panel(|w| w.set_count(n));
+        ITEMS.with(|have| {
+            while have.row_count() > rows.len() {
+                have.remove(have.row_count() - 1);
+            }
+            for (i, row) in rows.into_iter().enumerate() {
+                match have.row_data(i) {
+                    Some(old) if old == row => {}
+                    Some(_) => have.set_row_data(i, row),
+                    None => have.push(row),
+                }
+            }
+            c.set_screen_items(ModelRc::from(have.clone()));
+        });
+    }
     if let Some(phase) = phase {
         c.set_screen_phase(phase.into());
     }
     c.set_screen_message(message.clone());
-    if let Some(items) = &items {
-        c.set_screen_items(items.clone());
-    }
-    PANEL.with(|p| {
-        let Some(w) = p.borrow().as_ref().map(|w| w.clone_strong()) else {
-            return;
-        };
+    with_panel(|w| {
         if let Some(phase) = phase {
             w.set_phase(phase.into());
         }
         w.set_message(message);
-        if let Some(items) = items {
-            w.set_items(items);
-        }
-    })
+    });
 }
 
 fn set_busy(a: &App, busy: bool) {
     a.w.global::<Ctl>().set_screen_busy(busy);
-    PANEL.with(|p| {
-        if let Some(w) = p.borrow().as_ref() {
-            w.set_busy(busy);
-        }
+    with_panel(|w| {
+        w.set_busy(busy);
+        w.set_stopping(false);
     });
+}
+
+/// The interface script's `screen-demo[=small]` (uiscript.rs): the panel with a made-up reading.
+pub fn demo(a: &App, how: &str) {
+    let Some(w) = panel(a) else { return };
+    let q = |no: i64, title: &str, answer: &str, source: &str, state: &str| serde_json::json!({"no": no, "title": title, "answer": answer, "source": source, "state": state});
+    let mut items = vec![
+        q(1, "京剧形成的标志性开端事件是（　）。", "A 徽班进京", "tiku", "filled"),
+        q(2, "下列属于哺乳动物的是（　）。", "A 鲸；C 蝙蝠", "ai", "filled"),
+        q(3, "长江流入____海，黄河流入____海。", "东；渤", "ai", "filled"),
+        q(4, "某地区 2023 年的常住人口是多少？", "", "", "unsure"),
+    ];
+    if how != "done" {
+        items.push(q(5, "请写出一年的四个季节。", "", "", "read"));
+    }
+    set_busy(a, how != "done" && how != "error");
+    let v = match how {
+        "done" => serde_json::json!({"phase": "not_submitted", "message": "已填写完，没找到交卷按钮，请自己交卷", "items": items}),
+        "error" => serde_json::json!({"phase": "error", "message": "没有在页面上找到题目。请先打开题目页面，再读题", "items": []}),
+        "start" => serde_json::json!({"phase": "reading", "message": "正在读取页面…", "items": []}),
+        _ => serde_json::json!({"phase": "answering", "message": "找到 1 道题，正在查答案…", "items": items}),
+    };
+    show(a, &v);
+    open(&w);
+    if w.get_small() != (how == "small") {
+        fold(how == "small");
+    }
+}
+
+/// The interface script's `snap-panel=<name>`.
+pub fn snapshot() -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+    let mut out = None;
+    with_panel(|w| out = w.window().take_snapshot().ok());
+    out
 }
 
 /// 读题 on the 屏幕读题 page: the page being read is behind Lumi, so Lumi goes to the taskbar first
 /// and reads the window that comes to the front.
 pub fn read_behind(a: &mut App) {
     crate::window_minimize(a);
-    slint::Timer::single_shot(std::time::Duration::from_millis(900), || app::ui(start));
+    when_away(0);
+}
+
+/// Start once another window is in front, a second and a half at most.
+fn when_away(tries: u32) {
+    slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+        app::ui(move |a| {
+            #[cfg(windows)]
+            let away = ![0, crate::hwnd(a)].contains(&crate::screenread_win::foreground());
+            #[cfg(not(windows))]
+            let away = tries >= 5;
+            if (away && tries >= 2) || tries >= 10 {
+                start(a);
+            } else {
+                when_away(tries + 1);
+            }
+        })
+    });
 }
 
 /// Not made for macOS yet: its page, hotkey and 新功能 step are left out there.
@@ -146,7 +328,11 @@ pub fn start(a: &mut App) {
         crate::gui_log("屏幕读题：上一次还没读完");
         return;
     }
+    STOP.store(false, Ordering::SeqCst);
     crate::gui_log("屏幕读题：开始读取");
+    // which kind of window it was, for a page that cannot be read
+    #[cfg(windows)]
+    crate::gui_log(&format!("屏幕读题：窗口 {}", crate::screenread_win::describe(target)));
     #[cfg(windows)]
     LAST.with(|l| l.set(target));
     let Some(w) = panel(a) else {
@@ -155,10 +341,10 @@ pub fn start(a: &mut App) {
     };
     set_busy(a, true);
     show(a, &serde_json::json!({"phase": "reading", "message": "正在读取页面…", "items": []}));
-    let _ = w.show();
+    open(&w);
     let ini = a.config();
     std::thread::spawn(move || {
-        let tiku = xxt_core::answer::Tiku::from_config(&ini);
+        let tiku = xxt_core::answer::Tiku::for_screen(&ini);
         let opts = Options::from_ini(&ini);
         let result = read(target, &tiku, opts);
         BUSY.store(false, Ordering::SeqCst);
@@ -173,36 +359,41 @@ pub fn start(a: &mut App) {
 }
 
 fn read(target: isize, tiku: &xxt_core::answer::Tiku, opts: Options) -> Result<(), String> {
+    let mut said = String::new();
     let mut report = |v: serde_json::Value| {
         // the stages, not the questions
-        crate::gui_log(&format!(
+        let stage = format!(
             "屏幕读题：{} {}",
             v["phase"].as_str().unwrap_or(""),
             v["message"].as_str().unwrap_or("")
-        ));
+        );
+        if stage != said {
+            crate::gui_log(&stage);
+            said = stage;
+        }
         app::ui(move |a| show(a, &v))
     };
     #[cfg(windows)]
     {
         let mut screen = crate::screenread_win::WinScreen::new(target)?;
-        core::run(&mut screen, tiku, opts, &mut report).map(|_| ())
+        core::run(&mut screen, tiku, opts, &stopped, &mut report).map(|_| ())
     }
     #[cfg(target_os = "linux")]
     {
         let _ = target;
         let mut screen = crate::screenread_linux::AtspiScreen::new()?;
-        core::run(&mut screen, tiku, opts, &mut report).map(|_| ())
+        core::run(&mut screen, tiku, opts, &stopped, &mut report).map(|_| ())
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (target, tiku, opts, &mut report);
+        let _ = (target, tiku, opts, &mut report, stopped());
         Err("这个系统上还没有屏幕读题".into())
     }
 }
 
 #[cfg(windows)]
 thread_local! {
-    static LAST: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static LAST: Cell<isize> = const { Cell::new(0) };
 }
 
 #[cfg(windows)]
@@ -329,7 +520,27 @@ pub fn refresh_hotkey(a: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_hotkey;
+    use super::{cells, parse_hotkey};
+
+    #[test]
+    fn a_picture_in_cells() {
+        // 20 by 10: two whole cells, the first red, the second half white and half black
+        let mut px = vec![0u8; 20 * 10 * 4];
+        for y in 0..10 {
+            for x in 0..20 {
+                let c = if x < 8 {
+                    [200, 0, 0, 255]
+                } else if x < 12 {
+                    [255; 4]
+                } else {
+                    [0, 0, 0, 255]
+                };
+                px[(y * 20 + x) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+        assert_eq!(cells(20, 10, &px), vec![200, 0, 0, 127, 127, 127]);
+        assert!(cells(5, 5, &px).is_empty());
+    }
 
     #[test]
     fn hotkeys() {

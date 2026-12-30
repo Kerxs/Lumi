@@ -28,7 +28,8 @@ import kotlin.concurrent.thread
 class ScreenReadTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext
-    private val page = instrumentation.context.assets.open("exam.html").use { it.readBytes() }
+    private var file = "exam.html"
+    private val page by lazy { instrumentation.context.assets.open(file).use { it.readBytes() } }
     private val submitted = Collections.synchronizedList(mutableListOf<JSONObject>())
     private val asked = Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var pageServed = false
@@ -87,6 +88,23 @@ class ScreenReadTest {
         assertTrue(submitted.isEmpty())
     }
 
+    /**
+     * One question a page, every page loaded anew, no roles, nothing that says what is ticked: found by
+     * their words, ticked options seen by their colour, blanks in an editable block, in editors in
+     * frames and in a text box.
+     */
+    @Test
+    fun plainBlocksAreFilledPageByPage() {
+        file = "blocks.html"
+        answers = BLOCKS
+        val result = readPage()
+        assertEquals("$result", 8, asked.size)
+        val want = mapOf("1" to "A", "2" to "AC", "3" to "B", "4" to "B", "5" to "A", "6" to "北京", "7" to "东#渤", "8" to "春、夏、秋、冬")
+        assertTrue(result.toString(), result.optBoolean("submitted"))
+        assertEquals(1, submitted.size)
+        assertEquals("$result", want, want.keys.associateWith { submitted[0].optString(it) })
+    }
+
     private fun readPage(): JSONObject {
         val port = server.localPort
         ActivityScenario.launch<android.app.Activity>(examIntent(port)).use {
@@ -105,7 +123,9 @@ class ScreenReadTest {
             for (d in listOf(TaskBridge.dataDir(app), File(app.cacheDir, "run-test")))
                 for (f in listOf("cache.json", "cache_origin.json")) File(d, f).delete()
             val reader = ScreenReadService.instance!!.Reader()
-            return JSONObject(NativeBridge.screenRun(config.absolutePath, reader))
+            val started = System.currentTimeMillis()
+            return JSONObject(NativeBridge.screenRun(config.absolutePath, reader)).put("ms", System.currentTimeMillis() - started)
+                .also { android.util.Log.i("ScreenReadTest", "$file $it") }
         }
     }
 
@@ -129,10 +149,13 @@ class ScreenReadTest {
         val (type, out) = when {
             first.startsWith("GET") -> { pageServed = true; "text/html; charset=utf-8" to page }
             first.contains("/submit") -> { submitted += JSONObject(body); "application/json" to "{}".toByteArray() }
+            first.contains("/state") -> "application/json" to "{}".toByteArray()
             else -> {
                 val q = runCatching { JSONObject(body).optString("question") }.getOrDefault("")
                 asked += q
-                val best = answers.entries.firstOrNull { (k, _) -> q.contains(k) }?.value ?: emptyList()
+                // two questions of blocks.html share their words
+                val best = if (q.contains("说法正确")) listOf(if (body.contains("个月")) "地球绕着太阳转" else "水往低处流")
+                    else answers.entries.firstOrNull { (k, _) -> q.contains(k) }?.value ?: emptyList()
                 "application/json" to JSONObject().put("answer", JSONObject().put("bestAnswer", org.json.JSONArray(best))).toString().toByteArray()
             }
         }
@@ -144,7 +167,7 @@ class ScreenReadTest {
 
     // A UiAutomation with the default flags turns other accessibility services off while connected.
     private fun examIntent(port: Int) = Intent().setClassName(app, "io.github.kerxs.xxtplus.ExamPageActivity")
-        .putExtra("url", "http://127.0.0.1:$port/exam.html").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        .putExtra("url", "http://127.0.0.1:$port/$file").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun shell(cmd: String): String =
         instrumentation.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand(cmd).let { fd ->
@@ -158,6 +181,14 @@ class ScreenReadTest {
             "哺乳动物" to listOf("鲸", "蝙蝠"),
             "月球是恒星" to listOf("错"),
             "中国的首都" to listOf("北京", "上海"),
+        )
+        private val BLOCKS = mapOf(
+            "京剧形成" to listOf("徽班进京"),
+            "哺乳动物" to listOf("鲸", "蝙蝠"),
+            "月球是恒星" to listOf("错"),
+            "中国的首都" to listOf("北京"),
+            "长江流入" to listOf("东", "渤"),
+            "四个季节" to listOf("春、夏、秋、冬"),
         )
     }
 }

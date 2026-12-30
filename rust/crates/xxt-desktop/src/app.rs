@@ -2814,6 +2814,7 @@ fn connect() {
 
         on!(on_minimize, || |a: &mut App| crate::window_minimize(a));
         on!(on_screen_read, || |a: &mut App| crate::screenread::read_behind(a));
+        c.on_screen_stop(crate::screenread::stop);
         on!(on_toggle_maximize, || |a: &mut App| crate::window_toggle_maximize(a));
         on!(on_close_window, || |a: &mut App| crate::request_close(a));
         on!(on_drag_window, || |a: &mut App| crate::window_drag(a));

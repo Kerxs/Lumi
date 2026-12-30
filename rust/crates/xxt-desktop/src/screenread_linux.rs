@@ -17,19 +17,24 @@ const MAX_NODES: usize = 6000;
 // AT-SPI StateType bits
 const STATE_ACTIVE: u32 = 1;
 const STATE_CHECKED: u32 = 4;
+const STATE_DEFUNCT: u32 = 6;
+const STATE_EDITABLE: u32 = 7;
 const STATE_FOCUSED: u32 = 12;
 const STATE_SENSITIVE: u32 = 24;
 const STATE_SHOWING: u32 = 25;
 
-/// The page read last time: 重新读取 from the panel (then the panel is the active window).
-static LAST: Mutex<Option<(String, OwnedObjectPath)>> = Mutex::new(None);
+/// The window read last time: 重新读题 from the panel (then the panel is the active window).
+static LAST: Mutex<Option<Obj>> = Mutex::new(None);
 
 type Obj = (String, OwnedObjectPath);
 
 pub struct AtspiScreen {
     bus: Connection,
+    window: Obj,
+    /// The page in it; another one after 下一题 loaded a new page.
     doc: Obj,
-    elements: Vec<Obj>,
+    /// What a node's id stands for, and whether it is a control (words are clicked with the mouse).
+    elements: Vec<(Obj, bool)>,
     area: [f64; 4],
 }
 
@@ -49,12 +54,13 @@ impl AtspiScreen {
             .map_err(|_| not_on())?;
         let mut s = AtspiScreen {
             bus,
+            window: (String::new(), OwnedObjectPath::default()),
             doc: (String::new(), OwnedObjectPath::default()),
             elements: Vec::new(),
             area: [0.0; 4],
         };
-        s.doc = s.find_document()?;
-        *LAST.lock() = Some(s.doc.clone());
+        (s.window, s.doc) = s.find_document()?;
+        *LAST.lock() = Some(s.window.clone());
         Ok(s)
     }
 
@@ -120,8 +126,8 @@ impl AtspiScreen {
             .ok()
     }
 
-    /// The web page in the active window; the page read last time when that window is ours.
-    fn find_document(&self) -> Result<Obj, String> {
+    /// The active window and the web page in it; the window read last time when the active one is ours.
+    fn find_document(&self) -> Result<(Obj, Obj), String> {
         let root: Obj = (
             "org.a11y.atspi.Registry".into(),
             OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root").map_err(|e| e.to_string())?,
@@ -146,15 +152,20 @@ impl AtspiScreen {
             }
         }
         match active {
-            // 重新读取 from the panel: the page read last time
-            Some((true, _)) => LAST.lock().clone().ok_or_else(|| "先切到题目页面，再读题".to_string()),
+            // 重新读题 from the panel: the window read last time
+            Some((true, _)) => {
+                let last = LAST.lock().clone();
+                last.and_then(|w| Some((w.clone(), self.document_in(w)?)))
+                    .ok_or_else(|| "先切到题目页面，再读题".to_string())
+            }
             Some((false, win)) => self
-                .document_in(win)
+                .document_in(win.clone())
+                .map(|doc| (win, doc))
                 .ok_or_else(|| "当前窗口里没有网页。请在浏览器里打开题目页面再读题".to_string()),
             // no window manager marks a window active (rare): the one page that is open
             None => others
                 .into_iter()
-                .find_map(|w| self.document_in(w))
+                .find_map(|w| Some((w.clone(), self.document_in(w)?)))
                 .ok_or_else(|| "先切到题目页面，再读题".to_string()),
         }
     }
@@ -191,6 +202,8 @@ impl AtspiScreen {
             "radio button" | "radio menu item" => "radio",
             "check box" | "check menu item" => "checkbox",
             "entry" | "spin button" => "edit",
+            // an editor: a part of the page that can be written into
+            _ if depth > 0 && states & (1 << STATE_EDITABLE) != 0 => "edit",
             "push button" | "toggle button" => "button",
             "link" => "link",
             "image" => "image",
@@ -208,13 +221,13 @@ impl AtspiScreen {
             };
             match role {
                 "radio" | "checkbox" => node.checked = Some(states & (1 << STATE_CHECKED) != 0),
-                "edit" => node.value = self.text(o),
+                "edit" => node.value = Some(self.all_text(o, 0)),
                 _ => {}
             }
             if node.text.is_empty() && role != "edit" {
                 node.text = self.text(o).unwrap_or_default().replace('\u{FFFC}', " ").trim().to_string();
             }
-            self.elements.push(o.clone());
+            self.elements.push((o.clone(), true));
             nodes.push(node);
             // a button's or a radio's label is in its name; its children repeat it
             if role != "link" {
@@ -226,6 +239,8 @@ impl AtspiScreen {
         match text {
             Some(t) if !t.is_empty() => {
                 let rect = self.extents(o);
+                let id = self.elements.len().to_string();
+                self.elements.push((o.clone(), false));
                 let mut kids = children.iter();
                 for (i, piece) in t.split('\u{FFFC}').enumerate() {
                     if i > 0 {
@@ -236,7 +251,7 @@ impl AtspiScreen {
                     let piece = piece.trim();
                     if !piece.is_empty() && nodes.len() < MAX_NODES {
                         nodes.push(Node {
-                            id: String::new(),
+                            id: id.clone(),
                             role: "text".into(),
                             text: piece.into(),
                             rect,
@@ -252,8 +267,9 @@ impl AtspiScreen {
                 if role.is_empty() && children.is_empty() {
                     let name = self.name(o);
                     if !name.trim().is_empty() {
+                        self.elements.push((o.clone(), false));
                         nodes.push(Node {
-                            id: String::new(),
+                            id: (self.elements.len() - 1).to_string(),
                             role: "text".into(),
                             text: name.trim().into(),
                             rect: self.extents(o),
@@ -268,25 +284,66 @@ impl AtspiScreen {
         }
     }
 
-    fn element(&self, id: &str) -> Result<Obj, String> {
+    /// Everything written in a field; an editor keeps its lines in blocks of their own.
+    fn all_text(&self, o: &Obj, depth: usize) -> String {
+        let own = self.text(o).unwrap_or_default();
+        if !own.contains('\u{FFFC}') || depth > 6 {
+            return own.replace('\u{FFFC}', "");
+        }
+        let kids = self.children(o);
+        let mut kids = kids.iter();
+        let mut out = String::new();
+        for (i, piece) in own.split('\u{FFFC}').enumerate() {
+            if i > 0 {
+                if let Some(k) = kids.next() {
+                    out.push_str(&self.all_text(k, depth + 1));
+                    out.push('\n');
+                }
+            }
+            out.push_str(piece);
+        }
+        out.trim().to_string()
+    }
+
+    fn element(&self, id: &str) -> Result<(Obj, bool), String> {
         id.parse::<usize>()
             .ok()
             .and_then(|i| self.elements.get(i).cloned())
             .ok_or_else(|| "页面已经变了，请重新读取".to_string())
     }
 
-    fn click_element(&self, o: &Obj) -> Result<(), String> {
-        if self
-            .call::<_, bool>(o, "org.a11y.atspi.Action", "DoAction", &(0i32,))
-            .unwrap_or(false)
-        {
+    /// A control does it itself. Words only stand in a block that takes a click: that is a click
+    /// with the mouse; without X11 (native Wayland) the browser may pass theirs on.
+    fn click_element(&self, (o, control): &(Obj, bool)) -> Result<(), String> {
+        let action = || {
+            self.call::<_, bool>(o, "org.a11y.atspi.Action", "DoAction", &(0i32,))
+                .unwrap_or(false)
+        };
+        if *control && action() {
             return Ok(());
         }
-        let [x, y, w, h] = self.extents(o);
+        let [x, y, w, h] = self.shown(o);
         if w <= 0.0 || h <= 0.0 {
             return Err("这个选项点不到".into());
         }
-        x11::click(x + w / 2.0, y + h / 2.0)
+        match x11::click(x + w / 2.0, y + h / 2.0) {
+            Err(_) if !control && action() => Ok(()),
+            r => r,
+        }
+    }
+
+    /// Where an element is, scrolled into view when it is outside the page's part that shows.
+    fn shown(&self, o: &Obj) -> [f64; 4] {
+        let r = self.extents(o);
+        let [ax, ay, aw, ah] = self.area;
+        let inside = r[0] + r[2] > ax && r[0] < ax + aw && r[1] >= ay && r[1] + r[3] <= ay + ah;
+        if inside || aw <= 0.0 {
+            return r;
+        }
+        // 6: anywhere in the window
+        let _ = self.call::<_, bool>(o, "org.a11y.atspi.Component", "ScrollTo", &(6u32,));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        self.extents(o)
     }
 
     fn focused(&self, o: &Obj) -> bool {
@@ -319,19 +376,20 @@ impl AtspiScreen {
 
 impl Screen for AtspiScreen {
     fn snapshot(&mut self) -> Result<Snapshot, String> {
+        // 下一题 may have loaded a new page: the old one is gone from the window
+        if self.role(&self.doc).is_empty() || self.states(&self.doc) & (1 << STATE_DEFUNCT | 1 << STATE_SHOWING) != 1 << STATE_SHOWING {
+            if let Some(doc) = self.document_in(self.window.clone()) {
+                self.doc = doc;
+            }
+        }
         self.elements.clear();
         let mut nodes = Vec::new();
         let doc = self.doc.clone();
         self.area = self.extents(&doc);
         self.walk(&doc, &mut nodes, 0);
-        if nodes.len() < 5 {
-            // the page may still be building its tree right after the browser saw an AT
-            std::thread::sleep(std::time::Duration::from_millis(800));
-            nodes.clear();
-            self.elements.clear();
-            self.walk(&doc, &mut nodes, 0);
-        }
         Ok(Snapshot {
+            // the browser may still be building the page's tree right after it saw an AT
+            building: nodes.len() < 5,
             nodes,
             area: self.area,
             secure: false,
@@ -340,12 +398,9 @@ impl Screen for AtspiScreen {
 
     fn act(&mut self, action: &Action) -> Result<(), String> {
         match action {
-            Action::Click { node } => {
-                let o = self.element(node)?;
-                self.click_element(&o)
-            }
+            Action::Click { node } => self.click_element(&self.element(node)?),
             Action::SetText { node, text } => {
-                let o = self.element(node)?;
+                let (o, _) = self.element(node)?;
                 let ok = self
                     .call::<_, bool>(&o, "org.a11y.atspi.EditableText", "SetTextContents", &(text.as_str(),))
                     .unwrap_or(false);
@@ -356,12 +411,36 @@ impl Screen for AtspiScreen {
                 }
             }
             Action::ClickAt { x, y } => x11::click(*x, *y),
+            Action::TypeAt { x, y, text } => {
+                x11::click(*x, *y)?;
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                if x11::own_window_has_keyboard() {
+                    return Err("光标放不进这个输入框，没有输入".into());
+                }
+                x11::replace_text(text)
+            }
         }
+    }
+
+    fn place(&mut self, node: &str) -> Option<[f64; 4]> {
+        let (o, _) = self.element(node).ok()?;
+        Some(self.shown(&o)).filter(|r| r[2] > 0.0 && r[3] > 0.0)
     }
 
     fn screenshot(&mut self) -> Option<String> {
         let [x, y, w, h] = self.area;
         x11::grab(x as i16, y as i16, w as u16, h as u16).and_then(|(w, h, rgba)| crate::screenread::png_data_url(w, h, &rgba))
+    }
+
+    fn tint(&mut self, areas: &[[f64; 4]]) -> Option<Vec<Vec<u8>>> {
+        areas
+            .iter()
+            .map(|[x, y, w, h]| {
+                let (x, y) = (x.max(0.0), y.max(0.0));
+                let (w, h, rgba) = x11::grab(x as i16, y as i16, *w as u16, *h as u16)?;
+                Some(crate::screenread::cells(w as usize, h as usize, &rgba))
+            })
+            .collect()
     }
 }
 

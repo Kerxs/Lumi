@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>模拟考试（屏幕读题测试页）</title>
+<!-- A made-up exam of plain blocks for 屏幕读题 tests: one question a page, every page loaded anew,
+     no roles, nothing that says what is ticked; blanks are an editable block, an editor in a frame
+     and a text box. ?mute=1 hides the page from accessibility (it can only be read from its picture).
+     Every change POSTs the answers to /state, 交卷 to /submit. -->
+<style>
+  body { font: 16px "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  .head { background: #fff; padding: 14px 20px; display: flex; justify-content: space-between; }
+  .card { background: #fff; margin: 12px; padding: 20px; border-radius: 8px; }
+  .kind { color: #888; font-size: 13px; }
+  .stem { margin: 10px 0 18px; line-height: 1.7; }
+  .stem p { display: inline; margin: 0; }
+  .opt { display: flex; align-items: center; padding: 12px 0; cursor: pointer; }
+  .opt i { font-style: normal; width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ccc; display: inline-flex; align-items: center; justify-content: center; margin-right: 14px; }
+  .opt.on i { background: #3a8bff; color: #fff; border-color: #3a8bff; }
+  .foot { display: flex; gap: 16px; margin: 20px 12px; }
+  .btn { flex: 1; text-align: center; padding: 12px; background: #3a8bff; color: #fff; border-radius: 22px; cursor: pointer; }
+  .blank { border: 1px solid #ddd; border-radius: 6px; min-height: 24px; margin: 10px 0; padding: 8px; }
+  iframe, textarea { display: block; box-sizing: border-box; border: 1px solid #ccc; width: 100%; height: 70px; margin: 10px 0; resize: none; font: inherit; }
+  #dlg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.3); }
+  #dlg > div { background: #fff; width: 280px; margin: 120px auto; padding: 20px; }
+</style>
+</head>
+<body>
+<div class="head"><span>文化常识 期末考试</span><span id="clock">剩余时间 58:21</span></div>
+<div id="box"></div>
+<div class="foot"><div class="btn" id="back">上一题</div><div class="btn" id="next">下一题</div><div class="btn" id="submit">交卷</div></div>
+<div id="dlg"><div><p>确定交卷吗？</p><div class="btn" id="ok">确定</div></div></div>
+<script>
+  const Q = [
+    { t: '单选题', q: '京剧形成的标志性开端事件是（  ）。', o: ['徽班进京', '汉调入京', '昆曲改良', '梨园行会成立'] },
+    { t: '多选题', q: '下列属于哺乳动物的是（  ）。', o: ['鲸', '鲨鱼', '蝙蝠'] },
+    { t: '判断题', q: '月球是恒星。', o: ['对', '错'] },
+    { t: '单选题', q: '下列说法正确的是（  ）。', o: ['一年有 13 个月', '地球绕着太阳转'] },
+    { t: '单选题', q: '下列说法正确的是（  ）。', o: ['水往低处流', '太阳绕着地球转'] },
+    { t: '填空题', q: '中国的首都是____。', b: ['block'] },
+    { t: '填空题', q: '长江流入____海，黄河流入____海。', b: ['frame', 'frame'] },
+    { t: '简答题', q: '请写出一年的四个季节。', b: ['area'] },
+  ];
+  const args = new URLSearchParams(location.search), at = +(args.get('n') || 0), q = Q[at];
+  const A = JSON.parse(sessionStorage.a || '{}');
+  if (args.get('mute')) document.querySelectorAll('body > div').forEach(e => e.setAttribute('aria-hidden', 'true'));
+  const save = v => { A[at + 1] = v; sessionStorage.a = JSON.stringify(A); fetch('/state', { method: 'POST', body: sessionStorage.a, keepalive: true }); };
+  const box = document.getElementById('box'), show = id => document.getElementById(id);
+  box.innerHTML = `<div class="card"><div class="kind">${q.t}</div><div class="stem"><span>${at + 1}.</span><span>(1.0分)</span><p>${q.q}</p></div>`
+    + (q.o || []).map((o, k) => `<div class="opt"><i>${'ABCD'[k]}</i><div><p style="margin:0">${o}</p></div></div>`).join('')
+    + (q.b || []).map(b => b === 'block' ? '<div class="blank" contenteditable="true"></div>' : b === 'frame' ? '<iframe></iframe>' : '<textarea></textarea>').join('') + '</div>';
+  const opts = [...document.querySelectorAll('.opt')];
+  const marks = () => opts.map((e, k) => e.classList.contains('on') ? 'ABCD'[k] : '').join('');
+  opts.forEach((e, k) => { if ((A[at + 1] || '').includes('ABCD'[k])) e.classList.add('on'); });
+  opts.forEach(e => e.onclick = () => {
+    if (q.t === '多选题') e.classList.toggle('on'); else opts.forEach(x => x.classList.toggle('on', x === e));
+    save(marks());
+  });
+  const fields = [...document.querySelectorAll('.blank, textarea')];
+  document.querySelectorAll('iframe').forEach(f => {
+    const d = f.contentDocument;
+    d.open(); d.write('<!DOCTYPE html><html><body class="view" spellcheck="false" style="margin:8px"><p><br></p></body></html>'); d.close();
+    d.body.contentEditable = true;
+    fields.push(d.body);
+  });
+  const text = e => (e.value === undefined ? e.innerText : e.value).trim();
+  fields.forEach((e, k) => { const old = (A[at + 1] || '').split('#')[k]; if (old) { if (e.value === undefined) e.innerText = old; else e.value = old; } });
+  fields.forEach(e => e.addEventListener('input', () => save(fields.map(text).join('#'))));
+  const go = n => { if (n >= 0 && n < Q.length) { args.set('n', n); location.search = args; } };
+  show('back').onclick = () => go(at - 1);
+  show('next').onclick = () => go(at + 1);
+  show('next').style.display = at < Q.length - 1 ? '' : 'none';
+  show('submit').style.display = at === Q.length - 1 ? '' : 'none';
+  show('submit').onclick = () => { show('dlg').style.display = 'block'; };
+  show('ok').onclick = async () => { await fetch('/submit', { method: 'POST', body: sessionStorage.a || '{}' }); document.body.innerHTML = '<h1>交卷成功</h1>'; };
+  setInterval(() => { show('clock') && (show('clock').textContent = '剩余时间 58:' + String(59 - new Date().getSeconds()).padStart(2, '0')); }, 1000);
+</script>
+</body>
+</html>

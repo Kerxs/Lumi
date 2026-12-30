@@ -1,7 +1,7 @@
 """屏幕读题 end to end: a made-up exam page in a real browser, a debug Lumi with its own data
 folder, the real hotkey. Checks what the page received when it was submitted.
 
-    python packaging/screen_e2e.py <lumi> <out dir> [--paged] [--partial]
+    python packaging/screen_e2e.py <lumi> <out dir> [--paged] [--partial] [--blocks] [--picture]
 
 Windows: Edge with a throwaway profile. Linux (CI): Chrome or Chromium with renderer
 accessibility, in an X server with an AT-SPI bus (see ci_screen.sh); the hotkey through xdotool.
@@ -19,9 +19,13 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(HERE, "..", "rust", "crates", "xxt-core", "tests", "fixtures", "screen", "exam.html")
+PAGES = os.path.join(HERE, "..", "rust", "crates", "xxt-core", "tests", "fixtures", "screen")
 ANSWERS = {"水的化学式": "H2O", "地球绕太阳": "一年", "哺乳动物": "鲸#蝙蝠", "月球是恒星": "错", "中国的首都": "北京#上海"}
 EXPECTED = {"q1": "A", "q2": "B", "q3": "AC", "q4": "false", "q5a": "北京", "q5b": "上海"}
+# blocks.html; two questions share their words, and the options tell them apart
+BLOCK_ANSWERS = {"京剧形成": "徽班进京", "哺乳动物": "鲸#蝙蝠", "月球是恒星": "错", "说法正确": "", "中国的首都": "北京",
+                 "长江流入": "东#渤", "四个季节": "春、夏、秋、冬"}
+BLOCK_EXPECTED = {"1": "A", "2": "AC", "3": "B", "4": "B", "5": "A", "6": "北京", "7": "东#渤", "8": "春、夏、秋、冬"}
 
 
 def main():
@@ -30,11 +34,15 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--paged", action="store_true", help="one question per page with 下一题")
     ap.add_argument("--partial", action="store_true", help="answers for 2 of 5: fills, must not submit")
+    ap.add_argument("--blocks", action="store_true", help="plain blocks without roles, every question a page of its own that is loaded")
+    ap.add_argument("--picture", action="store_true", help="--blocks, hidden from accessibility: read from its picture (Windows), not handed in")
     args = ap.parse_args()
+    blocks = args.blocks or args.picture
     os.makedirs(args.out, exist_ok=True)
-    page = open(PAGE, "rb").read()
-    answers = dict(list(ANSWERS.items())[:2]) if args.partial else ANSWERS
-    submitted, asked = [], []
+    name = "blocks.html" if blocks else "exam.html"
+    page = open(os.path.join(PAGES, name), "rb").read()
+    answers = BLOCK_ANSWERS if blocks else dict(list(ANSWERS.items())[:2]) if args.partial else ANSWERS
+    submitted, asked, state = [], [], [{}]
     opened = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -50,7 +58,7 @@ def main():
 
         def do_GET(self):
             self.send(page, "text/html; charset=utf-8")
-            if self.path.startswith("/exam.html"):
+            if self.path.startswith("/" + name):
                 opened.set()
 
         def do_POST(self):
@@ -58,9 +66,14 @@ def main():
             if self.path.startswith("/submit"):
                 submitted.append(json.loads(body))
                 return self.send(b"{}", "application/json")
+            if self.path.startswith("/state"):
+                state[0] = json.loads(body)
+                return self.send(b"{}", "application/json")
             q = json.loads(body).get("question", "")
             asked.append(q)
             best = next((a.split("#") for k, a in answers.items() if k in q), [])
+            if "说法正确" in q:
+                best = ["地球绕着太阳转" if "个月" in body or "\\u4e2a\\u6708" in body else "水往低处流"]
             self.send(json.dumps({"answer": {"bestAnswer": best}}).encode(), "application/json")
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -105,7 +118,7 @@ provider =
         if procs[0].poll() is not None:
             # a second Lumi hands over to the one already running and exits (a test Lumi left behind)
             return fail("Lumi exited at once: is another test Lumi still running?")
-        url = f"http://127.0.0.1:{port}/exam.html" + ("?page=1" if args.paged else "")
+        url = f"http://127.0.0.1:{port}/{name}" + ("?page=1" if args.paged else "?mute=1" if args.picture else "")
         flags = [f"--user-data-dir={os.path.join(tmp, 'browser')}", "--no-first-run", "--no-default-browser-check",
                  "--disable-sync", "--window-size=900,900", "--window-position=40,40", f"--app={url}"]
         if os.name == "nt":
@@ -119,26 +132,32 @@ provider =
             return fail("the browser did not open the page")
         time.sleep(10)
         front = hotkey(title)
-        deadline = time.time() + 90
-        while time.time() < deadline and not submitted:
-            time.sleep(1)
+        started = time.time()
+        while time.time() < started + 90 and not submitted and not (args.picture and len(state[0]) == len(BLOCK_EXPECTED)):
+            time.sleep(0.2)
+        took = round(time.time() - started, 1)
         time.sleep(4)  # a second submit would show up here
         try:
             log = open(os.path.join(data, "gui.log"), encoding="utf-8").read()
         except OSError:
             log = ""
-        result = {"front": front, "asked": asked, "submitted": submitted, "gui_log": log[-2000:]}
-        with open(os.path.join(args.out, "screen-e2e%s%s-%d.json" % ("-paged" if args.paged else "", "-partial" if args.partial else "", time.time())),
+        result = {"front": front, "asked": asked, "submitted": submitted, "state": state[0], "seconds": took, "gui_log": log[-2000:]}
+        with open(os.path.join(args.out, "screen-e2e%s%s%s-%d.json" % ("-paged" if args.paged else "", "-partial" if args.partial else "", "-picture" if args.picture else "-blocks" if blocks else "", time.time())),
                   "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=1)
         print(json.dumps(result, ensure_ascii=False, indent=1))
-        if len(asked) != 5:
-            return fail(f"asked {len(asked)} questions, expected 5")
+        expected = BLOCK_EXPECTED if blocks else EXPECTED
+        if args.picture:
+            if submitted:
+                return fail("handed in what was only clicked on a picture")
+            return ok() if state[0] == expected else fail(f"wrong answers: {state[0]}")
+        if len(asked) != (len(expected) if blocks else 5):
+            return fail(f"asked {len(asked)} questions, expected {len(expected) if blocks else 5}")
         if args.partial:
             return fail("submitted with 2 of 5 answers") if submitted else ok()
         if len(submitted) != 1:
             return fail(f"submitted {len(submitted)} times, expected once")
-        if submitted[0] != EXPECTED:
+        if submitted[0] != expected:
             return fail(f"wrong answers: {submitted[0]}")
         return ok()
     finally:

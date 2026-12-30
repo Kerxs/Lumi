@@ -160,6 +160,13 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
             });
         }
         "snap" => snap(a, v),
+        // the 屏幕读题 panel with a made-up reading: screen-demo=start|small|done|error, then snap-panel=x.png
+        "screen-demo" => crate::screenread::demo(a, v),
+        "snap-panel" => {
+            if let Some(buf) = crate::screenread::snapshot() {
+                save(&buf, v);
+            }
+        }
         "winsnap" => winsnap(a, v),
         // the start-up splash once more (screenshots of it, the promo videos' opening)
         "splash" => c.set_splash_replays(c.get_splash_replays() + 1),
@@ -262,23 +269,25 @@ fn fake_run(a: &mut App) {
 }
 
 fn snap(a: &App, file: &str) {
+    match a.w.window().take_snapshot() {
+        Ok(buf) => save(&buf, file),
+        Err(e) => crate::gui_log(&format!("snapshot failed: {e}")),
+    }
+}
+
+fn save(buf: &slint::SharedPixelBuffer<slint::Rgba8Pixel>, file: &str) {
     let dir = std::env::var_os("XXTPLUS_SNAPSHOT_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let _ = std::fs::create_dir_all(&dir);
-    match a.w.window().take_snapshot() {
-        Ok(buf) => {
-            let path = dir.join(file);
-            let f = std::fs::File::create(&path).unwrap();
-            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), buf.width(), buf.height());
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut w = enc.write_header().unwrap();
-            let _ = w.write_image_data(buf.as_bytes());
-            crate::gui_log(&format!("snapshot {}", path.display()));
-        }
-        Err(e) => crate::gui_log(&format!("snapshot failed: {e}")),
-    }
+    let path = dir.join(file);
+    let f = std::fs::File::create(&path).unwrap();
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), buf.width(), buf.height());
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut w = enc.write_header().unwrap();
+    let _ = w.write_image_data(buf.as_bytes());
+    crate::gui_log(&format!("snapshot {}", path.display()));
 }
 
 /// Elsewhere: Slint's own picture (on Linux the preview is a separate X11 window).

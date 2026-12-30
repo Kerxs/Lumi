@@ -15,6 +15,7 @@ class ExamPageActivity : Activity() {
         super.onCreate(savedInstanceState)
         val web = WebView(this)
         web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) { loaded = true }
         }

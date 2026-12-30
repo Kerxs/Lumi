@@ -575,6 +575,13 @@ pub trait PhoneScreen {
     fn act(&self, action_json: &str) -> String;
     /// A `data:image/png;base64,` picture of the window, "" when there is none.
     fn screenshot(&self) -> String;
+    /// Where a node is now, scrolled to when it was outside: `[x, y, w, h]`, "" when not known.
+    fn place(&self, node: &str) -> String;
+    /// The colours of areas of the screen: `[[x, y, w, h], …]` to `[[r, g, b, …], …]`, "" when no
+    /// picture can be taken.
+    fn tint(&self, areas_json: &str) -> String;
+    /// The user pressed 停止.
+    fn stopped(&self) -> bool;
     /// A panel update (`{"phase", "message", "items", …}`).
     fn report(&self, json: &str);
 }
@@ -592,8 +599,18 @@ impl xxt_core::screenread::Screen for Phone<'_> {
             e => Err(e),
         }
     }
+    /// A web page's view gives its first elements a second or two after it was first asked.
+    fn patience(&self) -> u64 {
+        4000
+    }
     fn screenshot(&mut self) -> Option<String> {
         Some(self.0.screenshot()).filter(|s| s.starts_with("data:image/"))
+    }
+    fn place(&mut self, node: &str) -> Option<[f64; 4]> {
+        serde_json::from_str(&self.0.place(node)).ok()
+    }
+    fn tint(&mut self, areas: &[[f64; 4]]) -> Option<Vec<Vec<u8>>> {
+        serde_json::from_str(&self.0.tint(&json!(areas).to_string())).ok()
     }
 }
 
@@ -604,10 +621,10 @@ pub fn screen_run(config: &str, screen: &dyn PhoneScreen) -> String {
     if !xxt_core::screenread::enabled(&ini) {
         return json!({"error": "请先在 设置 → 屏幕读题 里打开屏幕读题"}).to_string();
     }
-    let tiku = xxt_core::answer::Tiku::from_config(&ini);
+    let tiku = xxt_core::answer::Tiku::for_screen(&ini);
     let opts = xxt_core::screenread::Options::from_ini(&ini);
     let mut report = |v: Value| screen.report(&v.to_string());
-    match xxt_core::screenread::run(&mut Phone(screen), &tiku, opts, &mut report) {
+    match xxt_core::screenread::run(&mut Phone(screen), &tiku, opts, &|| screen.stopped(), &mut report) {
         Ok(sum) => serde_json::to_string(&sum).unwrap_or_default(),
         Err(e) => {
             screen.report(&json!({"phase": "error", "message": e}).to_string());
@@ -945,6 +962,15 @@ mod tests {
         }
         fn screenshot(&self) -> String {
             String::new()
+        }
+        fn place(&self, _node: &str) -> String {
+            String::new()
+        }
+        fn tint(&self, _areas_json: &str) -> String {
+            String::new()
+        }
+        fn stopped(&self) -> bool {
+            false
         }
         fn report(&self, json: &str) {
             self.reports.lock().push(json.to_string());

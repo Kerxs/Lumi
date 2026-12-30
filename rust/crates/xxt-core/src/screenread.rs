@@ -1,10 +1,17 @@
 //! 屏幕读题 (1.2.0): read the questions on the page the user has open (an ongoing 随堂练习, a
 //! 课堂活动, an exam), answer them with the configured answer sources (`answer::Tiku`, so the
-//! 题库 / AI / 答题模式 / 多 AI 审题 settings all apply), fill them in, and submit.
+//! 题库 / AI / 答题模式 / 多 AI 审题 settings all apply), fill them in, turn to the next page, and submit.
 //!
 //! The platforms only provide a [`Screen`]: the page as an accessibility snapshot (Windows UI
-//! Automation, Linux AT-SPI, Android AccessibilityService) and a way to act on its elements.
-//! Everything else is here so the three behave the same.
+//! Automation, Linux AT-SPI, Android AccessibilityService), its words from a picture where the
+//! system can recognise text, and a way to act on both. Everything else is here so all behave the same.
+//!
+//! How a page is read ([`look`]), the fast and sure ways first:
+//! 1. the elements of the page, split by [`parse`]: tens of milliseconds, and what was filled can be
+//!    read back;
+//! 2. elements that [`parse`] cannot split: the AI only says which one is what ([`SORT_PROMPT`]);
+//! 3. no elements: the words of a picture of the window, clicked at their place;
+//! 4. nothing legible: the AI looks at the picture (many seconds).
 //!
 //! Limits (CLAUDE.md, 屏幕读题):
 //! - Reads once when the user asks (hotkey, tray, floating button); never watches in the background.
@@ -14,7 +21,7 @@
 //!   questions have an answer (`Tiku::cover_rate`, the same gate as chapter tests); otherwise it
 //!   fills what it has and asks the user to finish and submit.
 
-use crate::answer::Tiku;
+use crate::answer::{Answer, Tiku};
 use crate::decode::Question;
 use crate::matching;
 use crate::telemetry;
@@ -28,6 +35,7 @@ use std::collections::HashSet;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Node {
+    /// Empty for words read from a picture: they are clicked at their place.
     pub id: String,
     /// radio, checkbox, edit, button, text, image, link or other.
     pub role: String,
@@ -46,11 +54,29 @@ pub struct Snapshot {
     pub area: [f64; 4],
     /// The page does not allow reading (FLAG_SECURE, a lockdown browser, …).
     pub secure: bool,
+    /// The program is still putting its page together for the reader (a browser does so only when
+    /// first asked): worth waiting for.
+    pub building: bool,
 }
 
 impl Snapshot {
     pub fn from_json(text: &str) -> Result<Self, String> {
         serde_json::from_str(text).map_err(|e| format!("页面内容读不懂：{e}"))
+    }
+
+    /// What it holds, without a word of the page (gui.log).
+    pub fn outline(&self) -> String {
+        let count = |r: &str| self.nodes.iter().filter(|n| n.role == r).count();
+        format!(
+            "{} 个元素（文字 {}，单选 {}，多选 {}，输入框 {}，按钮 {}，链接 {}）",
+            self.nodes.len(),
+            count("text"),
+            count("radio"),
+            count("checkbox"),
+            count("edit"),
+            count("button"),
+            count("link")
+        )
     }
 }
 
@@ -64,10 +90,16 @@ pub enum Action {
         node: String,
         text: String,
     },
-    /// Screenshot fallback: a point on the screen.
+    /// Words of a picture: a point on the screen.
     ClickAt {
         x: f64,
         y: f64,
+    },
+    /// A field seen in a picture: put the cursor there and replace what it holds.
+    TypeAt {
+        x: f64,
+        y: f64,
+        text: String,
     },
 }
 
@@ -75,8 +107,26 @@ pub enum Action {
 pub trait Screen {
     fn snapshot(&mut self) -> Result<Snapshot, String>;
     fn act(&mut self, action: &Action) -> Result<(), String>;
+    /// How long a page that is still being put together is waited for, in ms.
+    fn patience(&self) -> u64 {
+        1500
+    }
+    /// The words of a picture of the same window, recognised on this device, and the empty fields
+    /// seen in it (nodes without an id). None: the platform cannot.
+    fn words(&mut self) -> Option<Snapshot> {
+        None
+    }
     /// The same area as a picture (`data:image/png;base64,…`), when the platform can take one.
     fn screenshot(&mut self) -> Option<String> {
+        None
+    }
+    /// Where an element is now, scrolled into view when it was outside. None: not known.
+    fn place(&mut self, _node: &str) -> Option<[f64; 4]> {
+        None
+    }
+    /// The colours of these areas now, a small grid of RGB cells for each: whether a click changed
+    /// something, where the page does not say what is ticked. None: the platform cannot.
+    fn tint(&mut self, _areas: &[[f64; 4]]) -> Option<Vec<Vec<u8>>> {
         None
     }
     fn pause(&mut self, ms: u64) {
@@ -84,14 +134,64 @@ pub trait Screen {
     }
 }
 
-#[derive(Debug, Clone)]
+/// What is clicked or written into: an element, or a point for the words of a picture.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Spot {
+    pub node: String,
+    pub at: Option<(f64, f64)>,
+}
+
+impl Spot {
+    fn of(n: &Node) -> Self {
+        let [x, y, w, h] = n.rect;
+        Spot {
+            node: n.id.clone(),
+            at: (w > 0.0 && h > 0.0).then_some((x + w / 2.0, y + h / 2.0)),
+        }
+    }
+    fn click(&self) -> Action {
+        match self.at {
+            Some((x, y)) if self.node.is_empty() => Action::ClickAt { x, y },
+            _ => Action::Click { node: self.node.clone() },
+        }
+    }
+    fn write(&self, text: String) -> Action {
+        match self.at {
+            Some((x, y)) if self.node.is_empty() => Action::TypeAt { x, y, text },
+            _ => Action::SetText {
+                node: self.node.clone(),
+                text,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct Opt {
     pub letter: char,
     pub text: String,
-    /// The element to click; empty with a screen point instead (screenshot fallback).
-    pub node: String,
-    pub at: Option<(f64, f64)>,
+    pub spot: Spot,
+    /// None: the page does not say.
     pub checked: Option<bool>,
+    /// Around its letter and words.
+    pub rect: [f64; 4],
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Blank {
+    pub spot: Spot,
+    pub value: Option<String>,
+    pub rect: [f64; 4],
+}
+
+impl Blank {
+    fn of(n: &Node) -> Self {
+        Blank {
+            spot: Spot::of(n),
+            value: n.value.clone(),
+            rect: n.rect,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -99,10 +199,28 @@ pub struct Item {
     pub q: Question,
     pub opts: Vec<Opt>,
     /// Text inputs, in order (填空 blanks, or the one 简答 box).
-    pub blanks: Vec<(String, Option<String>)>,
+    pub blanks: Vec<Blank>,
+    /// Where its words are.
+    pub rect: [f64; 4],
     pub answer: Option<String>,
     pub source: String,
     pub state: State,
+}
+
+impl Item {
+    /// Tells it from the others: many questions share their words (“下列说法正确的是”).
+    fn key(&self) -> String {
+        format!("{}\n{}", self.q.title, self.q.options)
+    }
+    /// There are more blanks than answers for them.
+    fn partial(&self) -> bool {
+        let answer = self.answer.as_deref().filter(|_| self.opts.is_empty() && self.blanks.len() > 1);
+        answer.is_some_and(|a| matching::split_blanks(a, self.blanks.len()).iter().any(|p| p.trim().is_empty()))
+    }
+    /// A choice whose ticks the page does not report.
+    fn silent(&self) -> bool {
+        !self.opts.is_empty() && self.opts.iter().all(|o| o.checked.is_none())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -113,39 +231,74 @@ pub enum State {
     /// No answer, or no confident one: left for the user.
     Unsure,
     Filled,
-    /// Clicked on a screen point; could not be read back.
+    /// Clicked or typed, but it could not be read back.
     Unconfirmed,
     Failed,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Page {
     pub items: Vec<Item>,
-    pub submit: Option<String>,
-    pub next: Option<String>,
+    pub submit: Option<Spot>,
+    pub next: Option<Spot>,
     pub done: bool,
+    /// The number of its first question.
+    pub first: Option<u32>,
+    /// “8/8”: it says itself that it is the last page.
+    pub at_end: bool,
 }
 
+impl Page {
+    fn keys(&self) -> Vec<String> {
+        self.items.iter().map(Item::key).collect()
+    }
+    /// The same questions with as many options and blanks: the page has stopped growing.
+    fn shape(&self) -> Vec<(String, usize, usize)> {
+        self.items.iter().map(|i| (i.key(), i.opts.len(), i.blanks.len())).collect()
+    }
+}
+
+// ------------------------------------------------------------------ splitting a page into questions
+
+const TYPES: &str = "单选题|多选题|判断题|填空题|简答题|名词解释|论述题|计算题|问答题|单项选择题|多项选择题|不定项选择题|选择题";
+
 static HEADER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?:(\d{1,3})\s*[\.、．]\s*)?(?:[\(（【\[]\s*(单选题|多选题|判断题|填空题|简答题|名词解释|论述题|计算题|问答题)[^\)）】\]]*[\)）】\]]\s*)?(.*)$").unwrap()
+    Regex::new(&format!(
+        r"^(?:(?:第\s*)?(\d{{1,3}})\s*(?:题\s*[\.、．:：]?|[\.、．])\s*)?(?:[\(（【\[]\s*({TYPES})[^\)）】\]]*[\)）】\]]\s*)?(.*)$"
+    ))
+    .unwrap()
 });
-static SECTION: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[一二三四五六七八九十]+\s*[\.、．]\s*(单选题|多选题|判断题|填空题|简答题)").unwrap());
+static SECTION: Lazy<Regex> = Lazy::new(|| Regex::new(&format!(r"^[一二三四五六七八九十]+\s*[\.、．]\s*({TYPES})")).unwrap());
+/// A type on its own line: “单选题”, “多选题（2分）”, “单选题 1/10”.
+static TYPE_ALONE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(&format!(
+        r"^[\(（【\[]?\s*({TYPES})\s*[\)）】\]]?\s*(?:[\(（【\[][^\)）】\]]*[\)）】\]]|\d+\s*/\s*\d+)?$"
+    ))
+    .unwrap()
+});
+/// A question's number on its own: “1.”, “1、”, “第1题”, “1”.
+static NUMBER_ALONE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[\.、．]?)$").unwrap());
+/// “3/20”, on its own or behind the type.
+static PROGRESS: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?:^|题\s*|第\s*)[\(]?(\d{1,3})\s*/\s*(\d{1,3})\s*题?[\)]?$").unwrap());
+static SCORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[\(（【\[]\s*(?:本题)?\s*\d+(?:\.\d+)?\s*分\s*[\)）】\]]\s*").unwrap());
+static BLANK_LABEL: Lazy<Regex> = Lazy::new(|| Regex::new(r"^第\s*[一二三四五六七八九十\d]+\s*空\s*[:：]?$").unwrap());
 static OPTION: Lazy<Regex> = Lazy::new(|| Regex::new(r"^([A-H])(?:\s*[\.、．:：]\s*|\s+)(.+)$").unwrap());
-static LETTER_ONLY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^([A-H])\s*[\.、．:：]?$").unwrap());
+/// “A徽班进京”: only an option when the next letters follow the same way.
+static OPTION_GLUED: Lazy<Regex> = Lazy::new(|| Regex::new(r"^([A-H])([^\sA-Za-z\.、．:：].*)$").unwrap());
+static LETTER_ONLY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[\(（]?([A-H])\s*[\.、．:：\)）]?$").unwrap());
 static BLANKS_SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*(?:#|\n|；|;|\|)\s*").unwrap());
 
 const TRUE_WORDS: &[&str] = &["对", "正确", "√", "✓", "✔", "是", "T", "true", "True", "TRUE"];
 const FALSE_WORDS: &[&str] = &["错", "错误", "×", "✗", "✘", "否", "F", "false", "False", "FALSE"];
 const SUBMIT_WORDS: &[&str] = &["交卷", "提交", "提交作业", "提交答案", "提交试卷", "我要交卷"];
-const NEXT_WORDS: &[&str] = &["下一题", "下一页"];
+const NEXT_WORDS: &[&str] = &["下一题", "下一页", "下一道", "下一道题", "保存并下一题", "提交并下一题"];
 const CONFIRM_WORDS: &[&str] = &["确认提交", "确认交卷", "确定提交", "确定", "确认"];
 const DONE_WORDS: &[&str] = &["提交成功", "交卷成功", "已提交", "已交卷", "作答完成"];
 
 fn qtype(tag: &str) -> &'static str {
     match tag {
-        "单选题" => "single",
-        "多选题" => "multiple",
+        "单选题" | "单项选择题" | "选择题" => "single",
+        "多选题" | "多项选择题" | "不定项选择题" => "multiple",
         "判断题" => "judgement",
         "填空题" => "completion",
         _ => "shortanswer",
@@ -164,14 +317,41 @@ fn type_code(t: &str) -> &'static str {
 
 fn clean(text: &str) -> String {
     let t = matching::normalize_chars(text);
-    let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    let t = t.trim();
-    // 超星's option elements are labelled "A xxx选择".
-    t.strip_suffix("选择").map(str::trim_end).unwrap_or(t).to_string()
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A control's label. 超星's option elements are labelled "A xxx选择".
+fn label(text: &str) -> String {
+    let t = clean(text);
+    match t.strip_suffix("选择").map(str::trim_end) {
+        Some(short) if LETTER_ONLY.is_match(short) || OPTION.is_match(short) || OPTION_GLUED.is_match(short) || truthy(short).is_some() => {
+            short.to_string()
+        }
+        _ => t,
+    }
+}
+
+/// “12. 下列…”: a question's number with its words (“1.5 倍” is not).
+fn numbered(t: &str) -> bool {
+    HEADER
+        .captures(t)
+        .is_some_and(|c| c.get(1).is_some() && c[3].chars().next().is_some_and(|x| !x.is_ascii_digit()))
+}
+
+/// Words that begin something else than the option or stem before them.
+fn begins(t: &str) -> bool {
+    numbered(t)
+        || SECTION.is_match(t)
+        || TYPE_ALONE.is_match(t)
+        || HEADER.captures(t).is_some_and(|c| c.get(2).is_some())
+        || is_word(t, NEXT_WORDS)
+        || is_word(t, SUBMIT_WORDS)
+}
+
+/// A button's words without spaces and arrows: “下一题 >”.
 fn is_word(t: &str, words: &[&str]) -> bool {
-    words.contains(&t)
+    let t: String = t.chars().filter(|c| c.is_alphanumeric()).collect();
+    words.contains(&t.as_str())
 }
 
 fn truthy(text: &str) -> Option<bool> {
@@ -186,282 +366,468 @@ fn truthy(text: &str) -> Option<bool> {
     }
 }
 
-/// Split a snapshot into questions, and find the submit / next buttons.
-pub fn parse(s: &Snapshot) -> Page {
-    let mut page = Page::default();
-    let mut section = "";
-    let mut pending_no: Option<String> = None;
-    let mut pending_letter: Option<(char, String)> = None;
-    let mut cur: Option<Item> = None;
-    let finish = |cur: &mut Option<Item>, page: &mut Page| {
-        if let Some(mut it) = cur.take() {
-            let qt = if !it.q.qtype.is_empty() {
-                it.q.qtype.clone()
-            } else if it.opts.len() == 2 && it.opts.iter().all(|o| truthy(&o.text).is_some()) {
-                "judgement".into()
-            } else if !it.opts.is_empty() {
-                "single".into()
-            } else if it.blanks.len() > 1 {
-                "completion".into()
-            } else {
-                "shortanswer".into()
-            };
-            if qt == "single" && it.opts.len() == 2 && it.opts.iter().all(|o| truthy(&o.text).is_some()) {
-                it.q.qtype = "judgement".into();
-            } else {
-                it.q.qtype = qt;
-            }
-            it.q.type_code = type_code(&it.q.qtype).into();
-            it.q.options = it
-                .opts
-                .iter()
-                .map(|o| format!("{}. {}", o.letter, o.text))
-                .collect::<Vec<_>>()
-                .join("\n");
-            it.q.id = (page.items.len() + 1).to_string();
-            if !it.q.title.is_empty() && (!it.opts.is_empty() || !it.blanks.is_empty()) {
-                page.items.push(it);
-            }
+fn around(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    if a[2] <= 0.0 || a[3] <= 0.0 {
+        return b;
+    }
+    if b[2] <= 0.0 || b[3] <= 0.0 {
+        return a;
+    }
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    [x, y, (a[0] + a[2]).max(b[0] + b[2]) - x, (a[1] + a[3]).max(b[1] + b[3]) - y]
+}
+
+/// `b` goes on where `a` stopped: to its right on the same line, or the next line of the same column.
+fn goes_on(a: [f64; 4], b: [f64; 4]) -> bool {
+    if a[2] <= 0.0 || b[2] <= 0.0 {
+        return false;
+    }
+    let line = b[3].min(40.0);
+    let bottom = a[1] + a[3];
+    let same_line = b[1] < bottom - line * 0.5 && b[1] + b[3] > a[1] + line * 0.5 && b[0] >= a[0];
+    let next_line = b[1] >= bottom - line * 0.5 && b[1] - bottom < line * 0.7 && (b[0] - a[0]).abs() < line;
+    same_line || next_line
+}
+
+/// Is there an option with this letter further down, before the next numbered question?
+fn letter_ahead(nodes: &[Node], from: usize, letter: char) -> bool {
+    for n in nodes.iter().skip(from).take(40) {
+        let t = label(&n.text);
+        if lettered(&t, letter) {
+            return true;
         }
-    };
-    for n in &s.nodes {
-        let t = clean(&n.text);
-        let enabled = n.enabled != Some(false);
-        match n.role.as_str() {
-            "radio" | "checkbox" => {
-                let Some(it) = cur.as_mut() else { continue };
-                if n.role == "checkbox" && it.q.qtype.is_empty() {
-                    it.q.qtype = "multiple".into();
-                }
-                let next = (b'A' + it.opts.len() as u8) as char;
-                let (letter, text) = match OPTION.captures(&t) {
-                    Some(c) => (c[1].chars().next().unwrap_or(next), c[2].trim().to_string()),
-                    None => match pending_letter.take() {
-                        Some((l, _)) if t.is_empty() => (l, String::new()),
-                        _ => (next, t.clone()),
-                    },
-                };
-                it.opts.push(Opt {
-                    letter,
-                    text,
-                    node: n.id.clone(),
-                    at: None,
-                    checked: n.checked,
-                });
-            }
-            "edit" => {
-                if let Some(it) = cur.as_mut() {
-                    it.blanks.push((n.id.clone(), n.value.clone()));
-                }
-            }
-            "button" | "link" if is_word(&t, SUBMIT_WORDS) => {
-                if enabled {
-                    page.submit = Some(n.id.clone());
-                }
-            }
-            "button" | "link" if is_word(&t, NEXT_WORDS) => {
-                if enabled {
-                    page.next = Some(n.id.clone());
-                }
-            }
-            _ => {
-                if t.is_empty() {
-                    continue;
-                }
-                if DONE_WORDS.iter().any(|w| t.contains(w)) && t.chars().count() <= 20 {
-                    page.done = true;
-                }
-                if let Some(c) = SECTION.captures(&t) {
-                    finish(&mut cur, &mut page);
-                    section = qtype(&c[1]);
-                    continue;
-                }
-                if t.chars().all(|c| c.is_ascii_digit()) && t.len() <= 3 {
-                    pending_no = Some(t);
-                    continue;
-                }
-                if let Some(c) = HEADER.captures(&t) {
-                    let numbered = c.get(1).is_some() || pending_no.is_some();
-                    let tag = c.get(2).map(|m| m.as_str());
-                    let rest = c[3].trim().to_string();
-                    let starts = (numbered && (tag.is_some() || !rest.is_empty()) && c.get(1).is_some())
-                        || tag.is_some()
-                        || (pending_no.is_some()
-                            && !rest.is_empty()
-                            && cur.as_ref().is_none_or(|i| !i.opts.is_empty() || !i.blanks.is_empty()));
-                    if starts {
-                        finish(&mut cur, &mut page);
-                        pending_no = None;
-                        let qt = tag.map(qtype).unwrap_or(section);
-                        cur = Some(Item {
-                            q: Question {
-                                title: rest,
-                                qtype: qt.to_string(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        });
-                        continue;
-                    }
-                }
-                let Some(it) = cur.as_mut() else { continue };
-                // A text option ("A. xxx", or "A" then "xxx") that is itself the click target.
-                let expected = (b'A' + it.opts.len() as u8) as char;
-                if let Some(c) = LETTER_ONLY.captures(&t) {
-                    if c[1].starts_with(expected) {
-                        pending_letter = Some((expected, n.id.clone()));
-                        continue;
-                    }
-                }
-                if let Some((l, id)) = pending_letter.take() {
-                    it.opts.push(Opt {
-                        letter: l,
-                        text: t,
-                        node: id,
-                        at: None,
-                        checked: n.checked,
-                    });
-                    continue;
-                }
-                if let Some(c) = OPTION.captures(&t) {
-                    if c[1].starts_with(expected) && !it.q.title.is_empty() {
-                        it.opts.push(Opt {
-                            letter: expected,
-                            text: c[2].trim().to_string(),
-                            node: n.id.clone(),
-                            at: None,
-                            checked: n.checked,
-                        });
-                        continue;
-                    }
-                }
-                // Text repeated inside a control (the radio's own label) is not new content.
-                if it
-                    .opts
-                    .iter()
-                    .any(|o| o.text.contains(&t) || t.contains(&o.text) && !o.text.is_empty())
-                {
-                    continue;
-                }
-                if it.opts.is_empty() && it.blanks.is_empty() && !it.q.title.contains(&t) {
-                    if !it.q.title.is_empty() {
-                        it.q.title.push(' ');
-                    }
-                    it.q.title.push_str(&t);
-                }
-            }
+        if begins(&t) {
+            return false;
         }
     }
-    finish(&mut cur, &mut page);
+    false
+}
+
+/// “A”, “A. …” or “A…”, with this letter.
+fn lettered(t: &str, letter: char) -> bool {
+    [&*LETTER_ONLY, &*OPTION, &*OPTION_GLUED]
+        .iter()
+        .any(|re| re.captures(t).is_some_and(|c| c[1].starts_with(letter)))
+}
+
+/// Settle an item's type and number and keep it when it is a question that can be answered.
+fn finish(it: Option<Item>, items: &mut Vec<Item>) {
+    let Some(mut it) = it else { return };
+    let two_words = it.opts.len() == 2 && it.opts.iter().all(|o| truthy(&o.text).is_some());
+    match it.q.qtype.as_str() {
+        "" | "single" if two_words => it.q.qtype = "judgement".into(),
+        "" if !it.opts.is_empty() => it.q.qtype = "single".into(),
+        "" if it.blanks.len() > 1 => it.q.qtype = "completion".into(),
+        "" => it.q.qtype = "shortanswer".into(),
+        _ => {}
+    }
+    it.q.type_code = type_code(&it.q.qtype).into();
+    it.q.title = SCORE.replace(&it.q.title, "").trim().to_string();
+    it.q.options = it
+        .opts
+        .iter()
+        .map(|o| format!("{}. {}", o.letter, o.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    it.q.id = (items.len() + 1).to_string();
+    if !it.q.title.is_empty() && (!it.opts.is_empty() || !it.blanks.is_empty()) {
+        items.push(it);
+    }
+}
+
+/// Split a snapshot into questions, and find the submit / next buttons.
+pub fn parse(s: &Snapshot) -> Page {
+    let mut page = split(s);
+    if page.items.is_empty() {
+        page.items = by_options(&s.nodes);
+    }
     page
 }
 
-/// Ask the answer sources. No random answers: an item without one is left for the user.
-pub fn answer(tiku: &Tiku, items: &mut [Item], delay: f64) -> usize {
-    let mut qs: Vec<Question> = items.iter().map(|i| i.q.clone()).collect();
-    let mut answers = tiku.query_all(&mut qs, delay, &[]);
-    answers.resize(items.len(), (None, None));
-    let mut found = 0;
-    for (it, (res, origin)) in items.iter_mut().zip(answers) {
-        it.source = origin.unwrap_or_default();
-        let Some(res) = res.filter(|r| !r.trim().is_empty()) else {
-            it.state = State::Unsure;
+/// [`parse`] by the numbers and types that begin the questions.
+fn split(s: &Snapshot) -> Page {
+    let mut page = Page::default();
+    let mut section = "";
+    let mut pending_no = false;
+    // a letter whose words come next, with its element
+    let mut pending: Option<Opt> = None;
+    let mut cur: Option<Item> = None;
+    // the same words without a button around them: only when there is no button
+    let (mut submit_text, mut next_text) = (None, None);
+    for (i, n) in s.nodes.iter().enumerate() {
+        let control = matches!(n.role.as_str(), "radio" | "checkbox");
+        let t = if control { label(&n.text) } else { clean(&n.text) };
+        let enabled = n.enabled != Some(false);
+        let pressable = matches!(n.role.as_str(), "button" | "link");
+        if control {
+            let Some(it) = cur.as_mut() else { continue };
+            if n.role == "checkbox" && it.q.qtype.is_empty() {
+                it.q.qtype = "multiple".into();
+            }
+            let next = (b'A' + it.opts.len() as u8) as char;
+            let before = pending.take();
+            let (letter, text) = match OPTION.captures(&t).or_else(|| OPTION_GLUED.captures(&t)) {
+                Some(c) => (c[1].chars().next().unwrap_or(next), c[2].trim().to_string()),
+                None => match LETTER_ONLY.captures(&t) {
+                    Some(c) => (c[1].chars().next().unwrap_or(next), String::new()),
+                    None => (before.as_ref().filter(|_| t.is_empty()).map_or(next, |o| o.letter), t.clone()),
+                },
+            };
+            it.opts.push(Opt {
+                letter,
+                text,
+                spot: Spot::of(n),
+                checked: n.checked,
+                rect: before.map_or(n.rect, |o| around(o.rect, n.rect)),
+            });
             continue;
+        }
+        if n.role == "edit" {
+            if let Some(it) = cur.as_mut() {
+                it.blanks.push(Blank::of(n));
+            }
+            continue;
+        }
+        if t.is_empty() {
+            continue;
+        }
+        // the words of the option before: a letter on its own, or a control without a label
+        if let Some(mut o) = pending.take() {
+            if let Some(it) = cur.as_mut() {
+                // no words after a letter: the options are pictures
+                let next = (o.letter as u8 + 1) as char;
+                if !begins(&t) && LETTER_ONLY.captures(&t).is_none_or(|c| !c[1].starts_with(next)) {
+                    o.text = t;
+                    o.rect = around(o.rect, n.rect);
+                    it.opts.push(o);
+                    continue;
+                }
+                it.opts.push(o);
+            }
+        } else if let Some(o) = cur
+            .as_mut()
+            .and_then(|it| it.opts.last_mut())
+            .filter(|o| o.text.is_empty() && o.checked.is_some() && !begins(&t))
+        {
+            let mine = OPTION
+                .captures(&t)
+                .filter(|c| c[1].starts_with(o.letter))
+                .map(|c| c[2].trim().to_string());
+            if LETTER_ONLY.captures(&t).is_some_and(|c| c[1].starts_with(o.letter)) {
+                continue;
+            }
+            o.text = mine.unwrap_or(t);
+            o.rect = around(o.rect, n.rect);
+            continue;
+        }
+        if is_word(&t, SUBMIT_WORDS) || is_word(&t, NEXT_WORDS) {
+            let (sure, maybe) = match is_word(&t, NEXT_WORDS) {
+                true => (&mut page.next, &mut next_text),
+                false => (&mut page.submit, &mut submit_text),
+            };
+            if enabled {
+                *(if pressable { sure } else { maybe }) = Some(Spot::of(n));
+            }
+            continue;
+        }
+        if DONE_WORDS.iter().any(|w| t.contains(w)) && t.chars().count() <= 20 {
+            page.done = true;
+        }
+        if let Some(c) = PROGRESS.captures(&t).filter(|_| t.chars().count() <= 12) {
+            page.at_end = c[1] == c[2];
+            if page.items.is_empty() && cur.is_none() {
+                page.first = c[1].parse().ok();
+            }
+        }
+        if let Some(c) = SECTION.captures(&t) {
+            finish(cur.take(), &mut page.items);
+            section = qtype(&c[1]);
+            continue;
+        }
+        let open = cur.as_ref().is_some_and(|it| it.opts.is_empty() && it.blanks.is_empty());
+        if let Some(c) = TYPE_ALONE.captures(&t) {
+            // under its stem it only names the type
+            if let Some(it) = cur.as_mut().filter(|it| open && !it.q.title.is_empty()) {
+                it.q.qtype = qtype(&c[1]).into();
+                continue;
+            }
+            finish(cur.take(), &mut page.items);
+            section = qtype(&c[1]);
+            cur = Some(Item::default());
+            if let Some(it) = cur.as_mut() {
+                it.q.qtype = section.into();
+            }
+            continue;
+        }
+        if BLANK_LABEL.is_match(&t) || SCORE.replace(&t, "").is_empty() {
+            continue;
+        }
+        if t.starts_with(|c: char| c.is_ascii_digit() || c == '第') && PROGRESS.is_match(&t) {
+            continue;
+        }
+        // a number in the middle of a stem (“小于”, “10”, “的质数”) is part of it
+        let in_stem = open && cur.as_ref().is_some_and(|it| !it.q.title.is_empty());
+        let first = |page: &mut Page, no: &str| {
+            if page.items.is_empty() {
+                page.first = no.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok();
+            }
         };
-        let a = match it.q.qtype.as_str() {
-            "single" | "multiple" => matching::choice_letters(
-                &it.q.options,
-                &res,
-                it.q.qtype == "multiple",
-                crate::rules::f64_or("match.similarity", 0.8),
-            ),
-            "judgement" => match tiku.judgement_select(&res) {
-                Some(true) => "true".into(),
-                Some(false) => "false".into(),
-                None => String::new(),
-            },
-            _ => res.trim().to_string(),
+        if NUMBER_ALONE.is_match(&t) && !(in_stem && t.chars().all(|c| c.is_ascii_digit())) {
+            pending_no = true;
+            first(&mut page, &t);
+            continue;
+        }
+        if let Some(c) = HEADER.captures(&t) {
+            let tag = c.get(2).map(|m| m.as_str());
+            let rest = c[3].trim().to_string();
+            let number = if in_stem {
+                numbered(&t)
+            } else {
+                c.get(1).is_some() && !rest.is_empty()
+            };
+            let starts = tag.is_some() || number || (pending_no && !rest.is_empty() && !open);
+            if starts {
+                finish(cur.take(), &mut page.items);
+                pending_no = false;
+                if let Some(no) = c.get(1) {
+                    first(&mut page, no.as_str());
+                }
+                let mut it = Item::default();
+                it.q.title = rest;
+                it.rect = n.rect;
+                it.q.qtype = tag.map(qtype).unwrap_or(section).to_string();
+                cur = Some(it);
+                continue;
+            }
+        }
+        pending_no = false;
+        let Some(it) = cur.as_mut() else { continue };
+        // A text option ("A. xxx", or "A" then "xxx") that is itself what is clicked.
+        let expected = (b'A' + it.opts.len() as u8) as char;
+        let follows = || expected != 'A' || letter_ahead(&s.nodes, i + 1, 'B');
+        let opt = |text: &str| Opt {
+            letter: expected,
+            text: text.trim().to_string(),
+            spot: Spot::of(n),
+            checked: n.checked,
+            rect: n.rect,
         };
-        if a.is_empty() {
-            it.state = State::Unsure;
-        } else {
-            it.answer = Some(a);
-            found += 1;
+        if !it.q.title.is_empty() && expected <= 'H' && it.blanks.is_empty() {
+            if LETTER_ONLY.captures(&t).is_some_and(|c| c[1].starts_with(expected)) && follows() {
+                pending = Some(opt(""));
+                continue;
+            }
+            let lettered = OPTION.captures(&t).or_else(|| OPTION_GLUED.captures(&t));
+            if let Some(c) = lettered.filter(|c| c[1].starts_with(expected) && follows()) {
+                it.opts.push(opt(&c[2]));
+                continue;
+            }
+            // 对 / 错 without letters
+            let judging = matches!(it.q.qtype.as_str(), "" | "judgement");
+            let pair = |a: bool| s.nodes.iter().skip(i + 1).take(4).any(|m| truthy(&clean(&m.text)) == Some(!a));
+            if judging && truthy(&t).is_some_and(|a| it.opts.len() == 1 || (it.opts.is_empty() && pair(a))) {
+                it.opts.push(opt(&t));
+                continue;
+            }
+        }
+        // Text repeated inside a control (the radio's own label) is not new content.
+        if it
+            .opts
+            .iter()
+            .any(|o| o.text.contains(&t) || t.contains(&o.text) && !o.text.is_empty())
+        {
+            continue;
+        }
+        if let Some(o) = it.opts.last_mut() {
+            // the rest of an option that is in several pieces, or over several lines
+            if o.checked.is_none() && !pressable && goes_on(o.rect, n.rect) {
+                o.text.push_str(&t);
+                o.rect = around(o.rect, n.rect);
+            }
+            continue;
+        }
+        if it.blanks.is_empty() && !pressable && !it.q.title.contains(&t) {
+            if !it.q.title.is_empty() {
+                it.q.title.push(' ');
+            }
+            it.q.title.push_str(&t);
+            it.rect = around(it.rect, n.rect);
         }
     }
-    found
+    if let (Some(it), Some(o)) = (cur.as_mut(), pending) {
+        it.opts.push(o);
+    }
+    finish(cur, &mut page.items);
+    page.submit = page.submit.or(submit_text);
+    page.next = page.next.or(next_text);
+    page
 }
 
-fn click(o: &Opt) -> Action {
-    match o.at {
-        Some((x, y)) if o.node.is_empty() => Action::ClickAt { x, y },
-        _ => Action::Click { node: o.node.clone() },
+/// A page without question numbers or types: what stands right above a group of options is the stem.
+fn by_options(nodes: &[Node]) -> Vec<Item> {
+    let mut items = Vec::new();
+    let mut from = 0;
+    while from < nodes.len() {
+        let first = (from..nodes.len()).find(|&i| {
+            let n = &nodes[i];
+            matches!(n.role.as_str(), "radio" | "checkbox") || (lettered(&label(&n.text), 'A') && letter_ahead(nodes, i + 1, 'B'))
+        });
+        let Some(first) = first else { break };
+        // up from the options: the piece above them, and the pieces that lead to it
+        let mut stem: Vec<&Node> = Vec::new();
+        for n in nodes[from..first].iter().rev() {
+            let t = clean(&n.text);
+            if t.is_empty() || matches!(n.role.as_str(), "button" | "link" | "edit") {
+                continue;
+            }
+            if stem.last().is_some_and(|below| !goes_on(n.rect, below.rect)) {
+                break;
+            }
+            stem.push(n);
+        }
+        let title = stem.iter().rev().map(|n| clean(&n.text)).collect::<Vec<_>>().join(" ");
+        // the next group starts with its own A, or with words that are no option's
+        let (mut rect, mut said) = (nodes[first].rect, label(&nodes[first].text));
+        let end = (first + 1..nodes.len())
+            .find(|&i| {
+                let (n, t) = (&nodes[i], label(&nodes[i].text));
+                let control = matches!(n.role.as_str(), "radio" | "checkbox");
+                if lettered(&t, 'A') && !control && letter_ahead(nodes, i + 1, 'B') {
+                    return true;
+                }
+                if control || ('B'..='H').any(|l| lettered(&t, l)) {
+                    (rect, said) = (n.rect, t);
+                    return false;
+                }
+                if t.is_empty() || said.contains(&t) || n.rect[2] <= 0.0 {
+                    return false;
+                }
+                let mine = goes_on(rect, n.rect);
+                rect = around(rect, n.rect);
+                !mine
+            })
+            .unwrap_or(nodes.len());
+        if title.chars().filter(|c| c.is_alphanumeric()).count() >= 4 {
+            let mut one = vec![Node {
+                role: "text".into(),
+                text: format!("1. {title}"),
+                rect: stem.iter().fold([0.0; 4], |r, n| around(r, n.rect)),
+                ..Default::default()
+            }];
+            one.extend(nodes[first..end].iter().cloned());
+            let page = split(&Snapshot {
+                nodes: one,
+                ..Default::default()
+            });
+            if let Some(mut it) = page.items.into_iter().next() {
+                it.q.id = (items.len() + 1).to_string();
+                items.push(it);
+            }
+        }
+        from = end;
+    }
+    items
+}
+
+// ------------------------------------------------------------------ answers
+
+/// Put what a source answered into the form the page needs. No random answers: an item without one
+/// is left for the user.
+fn settle(tiku: &Tiku, it: &mut Item, (res, origin): Answer) {
+    it.source = origin.unwrap_or_default();
+    let res = res.unwrap_or_default();
+    let a = match it.q.qtype.as_str() {
+        _ if res.trim().is_empty() => String::new(),
+        "single" | "multiple" => matching::choice_letters(
+            &it.q.options,
+            &res,
+            it.q.qtype == "multiple",
+            crate::rules::f64_or("match.similarity", 0.8),
+        ),
+        "judgement" => match tiku.judgement_select(&res) {
+            Some(true) => "true".into(),
+            Some(false) => "false".into(),
+            None => String::new(),
+        },
+        _ => res.trim().to_string(),
+    };
+    if a.is_empty() {
+        it.state = State::Unsure;
+    } else {
+        it.answer = Some(a);
     }
 }
 
 /// The steps that put an item's answer on the page. Multiple choice only changes what differs.
 pub fn fill_actions(it: &Item) -> Vec<Action> {
     let Some(a) = it.answer.as_deref() else { return vec![] };
-    match it.q.qtype.as_str() {
-        "judgement" => {
-            let want = a == "true";
-            let pick = it.opts.iter().find(|o| truthy(&o.text) == Some(want)).or_else(|| {
-                // Unlabelled 对 / 错: the first is 对.
-                it.opts.get(if want { 0 } else { 1 })
-            });
-            match pick {
-                Some(o) if o.checked != Some(true) => vec![click(o)],
-                _ => vec![],
-            }
-        }
-        "single" | "multiple" => {
-            let want: HashSet<char> = a.chars().collect();
-            let mut acts = Vec::new();
-            for o in &it.opts {
-                let on = want.contains(&o.letter);
-                let now = o.checked.unwrap_or(false);
-                if on != now && (on || it.q.qtype == "multiple") {
-                    acts.push(click(o));
-                }
-            }
-            acts
-        }
-        _ => {
-            let parts = crate::matching::split_blanks(a, it.blanks.len());
-            it.blanks
-                .iter()
-                .zip(parts)
-                .filter(|((_, now), want)| !want.is_empty() && now.as_deref() != Some(want.as_str()))
-                .map(|((node, _), text)| Action::SetText { node: node.clone(), text })
-                .collect()
-        }
+    if !it.opts.is_empty() {
+        return to_click(it).into_iter().map(|i| it.opts[i].spot.click()).collect();
     }
+    let parts = matching::split_blanks(a, it.blanks.len());
+    it.blanks
+        .iter()
+        .zip(parts)
+        .filter(|(b, want)| !want.is_empty() && b.value.as_deref().map(plain) != Some(plain(want)))
+        .map(|(b, text)| b.spot.write(text))
+        .collect()
 }
 
-/// How many times the page is read for the answers just filled, 400 ms apart, before one counts as not filled.
-const FILLED_READS: usize = 12;
+/// A field's text to compare: an editor adds spaces and line ends of its own.
+fn plain(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
-/// After filling: does the page now show the answer? (Unknown states count as filled.)
-fn filled(it: &Item, again: &Page) -> bool {
-    let Some(now) = again.items.iter().find(|i| i.q.title == it.q.title) else {
+/// Which options have to be clicked for the answer.
+fn to_click(it: &Item) -> Vec<usize> {
+    let a = it.answer.as_deref().unwrap_or("");
+    if it.q.qtype == "judgement" {
+        let want = a == "true";
+        // Unlabelled 对 / 错: the first is 对.
+        let pick = it
+            .opts
+            .iter()
+            .position(|o| truthy(&o.text) == Some(want))
+            .unwrap_or(if want { 0 } else { 1 });
+        return it
+            .opts
+            .get(pick)
+            .filter(|o| o.checked != Some(true))
+            .map(|_| pick)
+            .into_iter()
+            .collect();
+    }
+    let multiple = it.q.qtype == "multiple";
+    (0..it.opts.len())
+        .filter(|&i| {
+            let on = a.contains(it.opts[i].letter);
+            on != it.opts[i].checked.unwrap_or(false) && (on || multiple)
+        })
+        .collect()
+}
+
+/// Does the page now show the answer? (Unknown states count as filled.)
+fn filled(it: &Item, now: &Page) -> bool {
+    let key = it.key();
+    let Some(now) = now.items.iter().find(|i| i.key() == key) else {
         return false;
     };
     let mut probe = it.clone();
     probe.opts = now.opts.clone();
     probe.blanks = now.blanks.clone();
-    let left = fill_actions(&probe);
     // Text boxes that do not report their value cannot be checked.
-    left.iter().all(|a| match a {
-        Action::SetText { node, .. } => now.blanks.iter().any(|(n, v)| n == node && v.is_none()),
+    fill_actions(&probe).iter().all(|a| match a {
+        Action::SetText { node, .. } => now.blanks.iter().any(|b| b.spot.node == *node && b.value.is_none()),
         _ => false,
     })
 }
+
+// ------------------------------------------------------------------ settings
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub auto_fill: bool,
     pub auto_submit: bool,
-    pub delay: f64,
 }
 
 fn on(ini: &crate::config::Ini, key: &str, default: &str) -> bool {
@@ -484,7 +850,6 @@ impl Options {
         Options {
             auto_fill,
             auto_submit: auto_fill && on(ini, "auto_submit", "true"),
-            delay: ini.get_f64("tiku", "delay", 0.0),
         }
     }
 }
@@ -500,76 +865,578 @@ pub struct Summary {
 }
 
 /// Shown before 屏幕读题 is turned on (desktop dialog, phone dialog).
-pub const ENABLE_WARNING: &str = "屏幕读题会读取你当前打开的题目页面，交给你设置的题库或 AI 作答，并按设置自动填写、自动交卷。只在你按快捷键或点读题按钮时读取一次，不会在后台读取。\n\n在考试中使用可能违反学校的考试纪律或学术诚信规定，可能导致成绩作废或受到处分，后果由你自行承担。设置了防截屏或在考试专用环境里的页面不会读取。";
+pub const ENABLE_WARNING: &str = "屏幕读题会读取你当前打开的题目页面，交给你设置的题库或 AI 作答，并按设置自动填写、自动交卷。只在你按快捷键或点读题按钮时读取，一题一页的会接着翻到下一题，可以随时停止；不会在后台读取。\n\n在考试中使用可能违反学校的考试纪律或学术诚信规定，可能导致成绩作废或受到处分，后果由你自行承担。设置了防截屏或在考试专用环境里的页面不会读取。";
 
-pub const VISION_PROMPT: &str = "这是一张网页截图，上面有题目。请找出所有题目，只输出 JSON 数组，不要任何说明：\n\
-[{\"type\":\"single|multiple|judgement|completion|shortanswer\",\"title\":\"题干\",\"options\":[{\"letter\":\"A\",\"text\":\"选项文字\",\"box\":[x0,y0,x1,y1]}],\"blanks\":[[x0,y0,x1,y1]]}]\n\
-box 是该选项可点击位置在图中的坐标，按 0 到 1000 的比例（左上角 0,0，右下角 1000,1000）。没有题目时输出 []。";
+// ------------------------------------------------------------------ help from the AI
 
-/// Screenshot fallback: the AI reads the picture; clicks go to screen points.
-pub fn parse_vision(reply: &str, area: [f64; 4]) -> Vec<Item> {
-    let body = reply
-        .trim()
-        .trim_start_matches("```json")
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim();
-    let start = body.find('[').unwrap_or(0);
-    let end = body.rfind(']').map(|e| e + 1).unwrap_or(body.len());
-    let Ok(Value::Array(qs)) = serde_json::from_str::<Value>(body.get(start..end).unwrap_or("")) else {
-        return vec![];
+/// The page's words are there, only their order is unknown: the AI says which is what. Nothing but
+/// numbers comes back, so this takes a second or two.
+pub const SORT_PROMPT: &str = "下面是一个网页上的文字，每行是“编号 [类型] 文字”。找出里面的题目，只输出一个 JSON 对象，不要任何说明，也不要作答：\n\
+{\"questions\":[{\"type\":\"single|multiple|judgement|completion|shortanswer\",\"title\":[题干的编号],\"options\":[[选项字母和文字的编号]],\"blanks\":[输入框的编号]}],\"next\":“下一题”按钮的编号或 null,\"submit\":“交卷”或“提交”按钮的编号或 null}\n\
+选项按页面上的先后顺序。没有题目时 questions 为空数组。";
+
+pub const VISION_PROMPT: &str = "这是一张网页截图，上面有题目。请找出所有题目，只输出一个 JSON 对象，不要任何说明，也不要作答：\n\
+{\"questions\":[{\"type\":\"single|multiple|judgement|completion|shortanswer\",\"title\":\"题干\",\"options\":[{\"letter\":\"A\",\"text\":\"选项文字\",\"box\":[x0,y0,x1,y1]}],\"blanks\":[[x0,y0,x1,y1]]}],\"next\":[x0,y0,x1,y1]}\n\
+box 是该选项可点击位置在图中的坐标，blanks 是每个输入框的坐标，next 是“下一题”按钮的坐标（没有就写 null），都按 0 到 1000 的比例（左上角 0,0，右下角 1000,1000）。没有题目时 questions 为空数组。";
+
+/// The JSON in a reply that may have a code fence or words around it.
+fn reply_json(reply: &str) -> Value {
+    let from = reply.find(['{', '[']).unwrap_or(0);
+    let to = reply.rfind(['}', ']']).map_or(reply.len(), |e| e + 1);
+    serde_json::from_str(reply.get(from..to).unwrap_or("")).unwrap_or(Value::Null)
+}
+
+fn known_type(t: &Value) -> &'static str {
+    match t.as_str().unwrap_or("") {
+        "single" => "single",
+        "multiple" => "multiple",
+        "judgement" => "judgement",
+        "completion" => "completion",
+        _ => "shortanswer",
+    }
+}
+
+/// The answer to [`SORT_PROMPT`] as a page.
+fn parse_sorted(reply: &str, s: &Snapshot) -> Page {
+    let v = reply_json(reply);
+    let node = |v: &Value| v.as_u64().and_then(|i| s.nodes.get(i as usize));
+    let mut page = Page {
+        next: node(&v["next"]).map(Spot::of),
+        submit: node(&v["submit"]).map(Spot::of),
+        ..Default::default()
     };
-    let point = |b: &Value| -> Option<(f64, f64)> {
-        let v: Vec<f64> = b.as_array()?.iter().filter_map(Value::as_f64).collect();
-        (v.len() == 4).then(|| {
-            (
-                area[0] + (v[0] + v[2]) / 2000.0 * area[2],
-                area[1] + (v[1] + v[3]) / 2000.0 * area[3],
-            )
-        })
+    let list = |v: &Value| -> Vec<Node> { v.as_array().into_iter().flatten().filter_map(node).cloned().collect() };
+    let words = |ns: &[Node]| {
+        ns.iter()
+            .map(|n| label(&n.text))
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
     };
-    let mut items = Vec::new();
-    for q in qs {
-        let title = clean(q["title"].as_str().unwrap_or(""));
-        let qt = match q["type"].as_str().unwrap_or("") {
-            t @ ("single" | "multiple" | "judgement" | "completion") => t,
-            _ => "shortanswer",
-        };
-        let mut it = Item {
-            q: Question {
-                title,
-                qtype: qt.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+    for q in v["questions"].as_array().into_iter().flatten() {
+        let mut it = Item::default();
+        it.q.qtype = known_type(&q["type"]).into();
+        let stem = list(&q["title"]);
+        let title = words(&stem);
+        it.rect = stem.iter().fold([0.0; 4], |r, n| around(r, n.rect));
+        it.q.title = HEADER.captures(&title).map_or(title.clone(), |c| c[3].trim().to_string());
         for (i, o) in q["options"].as_array().into_iter().flatten().enumerate() {
-            let letter = o["letter"]
-                .as_str()
-                .and_then(|s| s.chars().next())
-                .unwrap_or((b'A' + i as u8) as char);
+            let parts = list(o);
+            let Some(first) = parts.iter().find(|n| n.checked.is_some()).or(parts.first()) else {
+                continue;
+            };
+            let text = words(&parts);
+            let letter = (b'A' + i.min(25) as u8) as char;
             it.opts.push(Opt {
                 letter,
+                text: match OPTION.captures(&text).or_else(|| OPTION_GLUED.captures(&text)) {
+                    Some(c) if c[1].starts_with(letter) => c[2].trim().to_string(),
+                    _ => text,
+                },
+                spot: Spot::of(first),
+                checked: first.checked,
+                rect: parts.iter().fold([0.0; 4], |r, n| around(r, n.rect)),
+            });
+        }
+        it.blanks = list(&q["blanks"]).iter().map(Blank::of).collect();
+        finish(Some(it), &mut page.items);
+    }
+    page
+}
+
+/// Let the AI sort the page's words into questions. None: no AI, or it found none.
+fn sort(tiku: &Tiku, s: &Snapshot) -> Option<Page> {
+    let mut text = String::from(SORT_PROMPT);
+    let mut sent = 0;
+    for (i, n) in s.nodes.iter().enumerate() {
+        let t: String = clean(&n.text).chars().take(200).collect();
+        if (t.is_empty() && !matches!(n.role.as_str(), "radio" | "checkbox" | "edit")) || sent >= 400 {
+            continue;
+        }
+        sent += 1;
+        text.push_str(&format!("\n{i} [{}] {t}", n.role));
+    }
+    match tiku.look(&text, None)? {
+        Ok(reply) => Some(parse_sorted(&reply, s)).filter(|p| !p.items.is_empty()),
+        Err(e) => {
+            warn!("屏幕读题：让 AI 分出题目失败：{e}");
+            None
+        }
+    }
+}
+
+/// The screenshot fallback: the AI reads the picture; clicks go to screen points.
+pub fn parse_vision(reply: &str, area: [f64; 4]) -> Page {
+    let v = reply_json(reply);
+    let place = |b: &Value| -> Option<Node> {
+        let v: Vec<f64> = b.as_array()?.iter().filter_map(Value::as_f64).collect();
+        (v.len() == 4 && v[2] > v[0] && v[3] > v[1]).then(|| Node {
+            rect: [
+                area[0] + v[0] / 1000.0 * area[2],
+                area[1] + v[1] / 1000.0 * area[3],
+                (v[2] - v[0]) / 1000.0 * area[2],
+                (v[3] - v[1]) / 1000.0 * area[3],
+            ],
+            ..Default::default()
+        })
+    };
+    let spot = |b: &Value| place(b).as_ref().map(Spot::of);
+    let mut page = Page {
+        next: spot(&v["next"]),
+        ..Default::default()
+    };
+    // a bare list is what the prompt asked for before
+    for q in v["questions"].as_array().or(v.as_array()).into_iter().flatten() {
+        let mut it = Item::default();
+        it.q.qtype = known_type(&q["type"]).into();
+        let title = clean(q["title"].as_str().unwrap_or(""));
+        it.q.title = HEADER.captures(&title).map_or(title.clone(), |c| c[3].trim().to_string());
+        for (i, o) in q["options"].as_array().into_iter().flatten().enumerate() {
+            let Some(at) = place(&o["box"]) else { continue };
+            it.opts.push(Opt {
+                letter: o["letter"]
+                    .as_str()
+                    .and_then(|s| s.chars().next())
+                    .unwrap_or((b'A' + i.min(25) as u8) as char),
                 text: clean(o["text"].as_str().unwrap_or("")),
-                node: String::new(),
-                at: point(&o["box"]),
+                spot: Spot::of(&at),
+                rect: at.rect,
                 checked: None,
             });
         }
-        if it.q.title.is_empty() || (it.opts.is_empty() && qt != "completion" && qt != "shortanswer") {
+        let blanks = q["blanks"].as_array().into_iter().flatten().filter_map(place);
+        it.blanks = blanks.map(|n| Blank::of(&n)).collect();
+        // without a place to write its answer is still shown
+        if it.opts.is_empty() && it.blanks.is_empty() && matches!(it.q.qtype.as_str(), "completion" | "shortanswer") {
+            it.blanks.push(Blank::default());
+        }
+        finish(Some(it), &mut page.items);
+    }
+    page
+}
+
+// ------------------------------------------------------------------ reading a page
+
+/// How a page was read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum How {
+    /// Its elements, split here.
+    Elements,
+    /// Its elements, sorted by the AI.
+    Sorted,
+    /// The words of a picture of it.
+    Words,
+    /// The AI looked at the picture.
+    Picture,
+}
+
+impl How {
+    /// Clicks go to elements, and what they did can be read back.
+    fn sure(self) -> bool {
+        matches!(self, How::Elements | How::Sorted)
+    }
+}
+
+type Report<'a> = &'a mut dyn FnMut(Value);
+
+fn snapshot(screen: &mut dyn Screen) -> Result<Snapshot, String> {
+    let s = screen.snapshot()?;
+    match s.secure {
+        true => Err("这个页面不允许读取（页面设置了防截屏或在考试专用环境里）".into()),
+        false => Ok(s),
+    }
+}
+
+/// Letters and characters in a page's words.
+fn readable(s: &Snapshot) -> usize {
+    s.nodes.iter().map(|n| n.text.chars().filter(|c| c.is_alphanumeric()).count()).sum()
+}
+
+/// A page's words without numbers (clocks run): whether another page is open now.
+fn gist(s: &Snapshot) -> String {
+    let words = s.nodes.iter().flat_map(|n| n.text.chars());
+    words.filter(|c| c.is_alphanumeric() && !c.is_ascii_digit()).collect()
+}
+
+/// The page's elements, once they have stopped growing. A browser builds them only after the first
+/// reader asks and fills them in over a moment.
+fn steady(screen: &mut dyn Screen, patient: bool) -> Result<(Snapshot, Page), String> {
+    let (mut waited, mut size, mut last) = (0, usize::MAX, Vec::new());
+    loop {
+        let t = std::time::Instant::now();
+        let snap = snapshot(screen)?;
+        let page = parse(&snap);
+        let shape = page.shape();
+        let quiet = snap.nodes.len() == size && !snap.building && readable(&snap) > 0;
+        if (!shape.is_empty() && shape == last) || (shape.is_empty() && !patient) {
+            return Ok((snap, page));
+        }
+        if waited >= if quiet { 300 } else { screen.patience() } {
+            return Ok((snap, page));
+        }
+        (size, last) = (snap.nodes.len(), shape);
+        let read = t.elapsed().as_millis() as u64;
+        screen.pause(60);
+        waited += 60 + read;
+    }
+}
+
+/// Read the page that is open, in the fastest way that shows its questions.
+fn look(screen: &mut dyn Screen, tiku: &Tiku, before: Option<How>, report: Report) -> Result<(Page, How), String> {
+    // what did not work for the last page is not waited for again
+    let (snap, page) = steady(screen, before.is_none_or(How::sure))?;
+    if !page.items.is_empty() {
+        return Ok((page, How::Elements));
+    }
+    info!("屏幕读题：没有直接分出题目，窗口里有 {}", snap.outline());
+    let plenty = !snap.building && readable(&snap) >= 40;
+    let mut say = |message: &str| report(json!({"phase": "reading", "message": message}));
+    if plenty {
+        say("正在让 AI 分出题目…");
+        if let Some(page) = sort(tiku, &snap) {
+            return Ok((page, How::Sorted));
+        }
+    }
+    if before.is_some_and(How::sure) {
+        // the pages before could be read: this one has no question (the last one led here)
+        return Ok((page, How::Elements));
+    }
+    if let Some(words) = screen.words() {
+        let page = parse(&words);
+        if !page.items.is_empty() {
+            return Ok((page, How::Words));
+        }
+        info!("屏幕读题：截图里认出 {}，没有分出题目", words.outline());
+        if !plenty && readable(&words) >= 40 {
+            say("正在让 AI 分出题目…");
+            if let Some(page) = sort(tiku, &words) {
+                return Ok((page, How::Words));
+            }
+        }
+    }
+    let Some(img) = screen.screenshot() else {
+        return Ok((page, How::Elements));
+    };
+    say("页面里读不到题目文字，正在让 AI 看截图…");
+    match tiku.look(VISION_PROMPT, Some(&img)) {
+        None => Err("页面里读不到题目文字。要让 AI 看截图识题，请在 设置 → 答题来源 里使用 AI".into()),
+        Some(Err(e)) => Err(format!("AI 看截图失败：{e}")),
+        Some(Ok(reply)) => Ok((parse_vision(&reply, snap.area), How::Picture)),
+    }
+}
+
+// ------------------------------------------------------------------ filling
+
+/// How long the page is read for the answers just filled before one counts as not filled. A slow
+/// computer's page catches up some seconds after a click.
+const FILLED_WAIT: u64 = 5000;
+
+/// How many cells changed between two pictures of an area.
+fn changed(a: &[u8], b: &[u8]) -> usize {
+    let cells = a.chunks(3).zip(b.chunks(3));
+    cells.filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 36)).count()
+}
+
+/// Two pictures of an area differ by more than a cursor.
+fn differs(a: &[u8], b: &[u8]) -> bool {
+    a.len() != b.len() || changed(a, b) >= 2
+}
+
+/// The strongest colour in an area: a ticked option has one, its neighbours are black on white.
+fn colour(a: &[u8]) -> u8 {
+    a.chunks(3)
+        .map(|c| c.iter().max().unwrap_or(&0) - c.iter().min().unwrap_or(&0))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Where an option shows that it is ticked: its letter (in a circle, a box) and its first words.
+fn badge(r: [f64; 4]) -> [f64; 4] {
+    if r[2] <= 0.0 {
+        return r;
+    }
+    let edge = (r[3] * 0.5).min(16.0);
+    [r[0] - edge, r[1] - 4.0, r[2].min(440.0) + edge, r[3] + 8.0]
+}
+
+/// The colours of some areas, one grid for each.
+type Tints = Vec<Vec<u8>>;
+
+/// The stem of the last question, as it looked last: until that changes, a picture still shows the
+/// page before (a browser draws a new page some time after its elements are there).
+type Seen = Option<([f64; 4], Vec<u8>)>;
+
+/// The colours around an item's options, in a picture of now. None: there is nothing to compare, or
+/// no picture.
+fn colours(screen: &mut dyn Screen, it: &mut Item, how: How, seen: &Seen) -> Option<Tints> {
+    if !it.silent() {
+        return None;
+    }
+    if how.sure() {
+        // on a long page they may be outside the window: the last one first, then all of them
+        let last = it.opts.last().map(|o| o.spot.node.clone()).unwrap_or_default();
+        screen.place(&last);
+        for o in &mut it.opts {
+            if let Some([x, y, w, h]) = screen.place(&o.spot.node) {
+                (o.rect, o.spot.at) = ([x, y, w, h], Some((x + w / 2.0, y + h / 2.0)));
+            }
+        }
+    }
+    let mut areas: Vec<[f64; 4]> = it.opts.iter().map(|o| badge(o.rect)).collect();
+    if !areas.iter().all(|a| a[2] > 0.0 && a[3] > 0.0) {
+        return None;
+    }
+    areas.extend(seen.iter().map(|s| s.0));
+    for _ in 0..10 {
+        let mut now = screen.tint(&areas)?;
+        let stem = now.split_off(it.opts.len().min(now.len()));
+        if !seen.iter().zip(&stem).any(|(old, new)| !differs(&old.1, new)) {
+            return Some(now);
+        }
+        screen.pause(120);
+    }
+    // the same words in the same place: another question that begins like the last one
+    areas.truncate(it.opts.len());
+    screen.tint(&areas)
+}
+
+/// Put one answer on the page. `before`: its [`colours`], when they were looked at already. Leaves
+/// [`State::Read`] when the page has to be read again to know. False: an element was gone and nothing
+/// was done yet.
+fn put(screen: &mut dyn Screen, it: &mut Item, how: How, before: Option<Tints>, seen: &mut Seen) -> bool {
+    let by_look = it.silent();
+    let before = before.or_else(|| colours(screen, it, how, seen));
+    if let Some(b) = before.as_ref().filter(|_| it.q.qtype == "multiple") {
+        // the page does not say what is ticked, its colours may. One of several is clicked in any case
+        let c: Vec<u8> = b.iter().map(|a| colour(a)).collect();
+        if c.iter().any(|&x| x < 40) {
+            it.opts
+                .iter_mut()
+                .zip(&c)
+                .filter(|(_, &x)| x > 90)
+                .for_each(|(o, _)| o.checked = Some(true));
+        }
+    }
+    let clicked = if by_look { to_click(it) } else { vec![] };
+    for (i, a) in fill_actions(it).iter().enumerate() {
+        if let Err(e) = screen.act(a) {
+            warn!("屏幕读题：第 {} 题填写失败：{e}", it.q.id);
+            it.state = State::Failed;
+            return i > 0;
+        }
+        screen.pause(40);
+    }
+    let done = if how.sure() { State::Filled } else { State::Unconfirmed };
+    if how == How::Words && it.opts.is_empty() {
+        // no field that was typed into is still empty in the next picture (the words are not compared: a
+        // letter is easily read as another)
+        screen.pause(200);
+        let empty: Vec<Node> = screen
+            .words()
+            .map(|w| w.nodes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| n.role == "edit")
+            .collect();
+        let still_empty = |r: [f64; 4]| {
+            empty.iter().any(|n| {
+                let (x, y) = (n.rect[0] + n.rect[2] / 2.0, n.rect[1] + n.rect[3] / 2.0);
+                x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]
+            })
+        };
+        let want = matching::split_blanks(it.answer.as_deref().unwrap_or(""), it.blanks.len());
+        let there = it.blanks.iter().zip(want).all(|(b, w)| w.is_empty() || !still_empty(b.rect));
+        it.state = if there { done } else { State::Failed };
+        return true;
+    }
+    let Some(before) = before else {
+        it.state = if by_look || !how.sure() { State::Unconfirmed } else { State::Read };
+        return true;
+    };
+    // seen in the picture: did every option that was clicked change, or was it ticked and still is?
+    let stem = Some(badge(it.rect)).filter(|r| r[2] > 0.0 && r[3] > 0.0);
+    let areas: Vec<[f64; 4]> = it.opts.iter().map(|o| badge(o.rect)).chain(stem).collect();
+    let several = it.q.qtype == "multiple";
+    let mut open = clicked;
+    let (mut by_hand, mut looks) = (false, 0);
+    // a phone takes three pictures a second, a computer twenty
+    let started = std::time::Instant::now();
+    let after = |looks: u32, few: u32, ms: u128, many: u32| looks >= many || (looks >= few && started.elapsed().as_millis() > ms);
+    // the page has to be drawn with it
+    screen.pause(60);
+    for round in 0..30 {
+        screen.pause(if round > 0 { 50 } else { 0 });
+        let Some(mut now) = screen.tint(&areas) else {
+            if round < 3 {
+                continue;
+            }
+            break;
+        };
+        looks += 1;
+        let stem_now = now.split_off(it.opts.len().min(now.len()));
+        *seen = stem.zip(stem_now.into_iter().next());
+        // it was ticked and the click took the tick away: put it back
+        if let Some(&i) = open
+            .iter()
+            .find(|&&i| several && colour(&now[i]).saturating_add(60) < colour(&before[i]))
+        {
+            if it.opts[i].checked.is_none() {
+                let _ = screen.act(&it.opts[i].spot.click());
+            }
+            open.retain(|&x| x != i);
             continue;
         }
-        it.q.type_code = type_code(qt).into();
-        it.q.options = it
-            .opts
-            .iter()
-            .map(|o| format!("{}. {}", o.letter, o.text))
-            .collect::<Vec<_>>()
-            .join("\n");
-        it.q.id = (items.len() + 1).to_string();
-        items.push(it);
+        let others = |i: usize| (0..it.opts.len()).filter(move |&j| j != i);
+        open.retain(|&i| !differs(&before[i], &now[i]) && (several || colour(&now[i]) < 90 || others(i).any(|j| colour(&now[j]) > 40)));
+        if open.is_empty() {
+            break;
+        }
+        if after(looks, 4, 3000, 20) {
+            break;
+        }
+        if after(looks, 2, 700, 8) && !by_hand {
+            // the element took the click without doing anything: click it like a hand would
+            by_hand = true;
+            for &i in &open {
+                if let Some((x, y)) = it.opts[i].spot.at {
+                    let _ = screen.act(&Action::ClickAt { x, y });
+                }
+            }
+        }
     }
-    items
+    it.state = if open.is_empty() && looks > 0 {
+        done
+    } else if looks < 4 {
+        State::Unconfirmed
+    } else {
+        warn!("屏幕读题：第 {} 题点了选项，页面上没有变化", it.q.id);
+        State::Failed
+    };
+    true
+}
+
+/// [`put`], once more with the page's elements of now when they changed since the page was read.
+fn put_again(screen: &mut dyn Screen, it: &mut Item, how: How, before: Option<Tints>, seen: &mut Seen) {
+    if put(screen, it, how, before, seen) || how != How::Elements {
+        return;
+    }
+    let key = it.key();
+    let now = snapshot(screen).map(|s| parse(&s)).unwrap_or_default();
+    if let Some(now) = now.items.into_iter().find(|i| i.key() == key) {
+        (it.opts, it.blanks, it.state) = (now.opts, now.blanks, State::Read);
+        put(screen, it, how, None, seen);
+    }
+}
+
+/// Read back what was filled. The page's elements catch up a moment after a click, on a slow
+/// computer some seconds: look again before calling an answer not filled. It is not filled a second
+/// time: a click that shows late would be undone.
+fn read_back(screen: &mut dyn Screen, items: &mut [Item]) -> Result<Page, String> {
+    let (mut waited, mut step) = (0, 40);
+    loop {
+        let t = std::time::Instant::now();
+        let now = parse(&snapshot(screen)?);
+        let open: Vec<&mut Item> = items.iter_mut().filter(|i| i.answer.is_some() && i.state == State::Read).collect();
+        // the page went on to the next question by itself
+        let gone = !now.items.is_empty() && !open.is_empty() && open.iter().all(|i| !now.keys().contains(&i.key()));
+        let mut left = 0;
+        for it in open {
+            it.state = match (filled(it, &now), gone) {
+                (true, _) => State::Filled,
+                (_, true) => State::Unconfirmed,
+                _ if waited >= FILLED_WAIT => {
+                    warn!("屏幕读题：第 {} 题填写后页面上没有显示出来", it.q.id);
+                    State::Failed
+                }
+                _ => {
+                    left += 1;
+                    State::Read
+                }
+            };
+        }
+        if left == 0 {
+            return Ok(now);
+        }
+        let read = t.elapsed().as_millis() as u64;
+        screen.pause(step);
+        waited += step + read;
+        step = (step + 40).min(400);
+    }
+}
+
+/// Two readings of the words of a picture show the same questions: a letter is easily read as
+/// another, and a ticked option looks different.
+fn alike(a: &Page, b: &Page) -> bool {
+    if a.first.is_some() && b.first.is_some() && a.first != b.first {
+        return false;
+    }
+    let words = |p: &Page| {
+        let mut w: Vec<char> = p.keys().concat().chars().filter(|c| c.is_alphanumeric()).collect();
+        w.sort_unstable();
+        w
+    };
+    let (a, b) = (words(a), words(b));
+    let (mut i, mut j, mut same) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Equal => (i, j, same) = (i + 1, j + 1, same + 1),
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+        }
+    }
+    same * 10 >= a.len().max(b.len()) * 6
+}
+
+/// Press 下一题 and wait for other questions. False: the page stayed as it was (the last question).
+fn turn(screen: &mut dyn Screen, page: &Page, how: How) -> Result<bool, String> {
+    let Some(next) = &page.next else { return Ok(false) };
+    let keys = page.keys();
+    let read = |screen: &mut dyn Screen| match how {
+        How::Words => Ok(screen.words().unwrap_or_default()),
+        How::Picture => Ok(Snapshot::default()),
+        _ => snapshot(screen),
+    };
+    let old = gist(&read(screen)?);
+    let area = [screen.snapshot()?.area];
+    let picture = (how == How::Picture).then(|| screen.tint(&area)).flatten();
+    screen.act(&next.click())?;
+    let (mut waited, mut limit, mut last) = (0, 4000, String::new());
+    while waited < limit {
+        let t = std::time::Instant::now();
+        screen.pause(if how.sure() { 80 } else { 250 });
+        if how == How::Picture {
+            let moved = match (&picture, screen.tint(&area)) {
+                // more than a clock
+                (Some(a), Some(b)) => a.iter().zip(&b).any(|(a, b)| a.len() != b.len() || changed(a, b) >= 60),
+                _ => waited > 1200,
+            };
+            if moved {
+                screen.pause(500);
+                return Ok(true);
+            }
+        } else {
+            let now = read(screen)?;
+            let (there, words) = (parse(&now), gist(&now));
+            let same = if how == How::Words {
+                alike(page, &there)
+            } else {
+                there.keys() == keys
+            };
+            if !there.items.is_empty() && !same {
+                return Ok(true);
+            }
+            if there.items.is_empty() {
+                // the next page is loading; or it is one that has to be read in another way
+                limit = 12_000;
+                if (waited > 1500 || how == How::Sorted) && words != old && words == last && readable(&now) >= 20 {
+                    return Ok(true);
+                }
+            }
+            last = words;
+        }
+        waited += 80 + t.elapsed().as_millis() as u64;
+    }
+    Ok(false)
 }
 
 fn view(items: &[Item]) -> Value {
@@ -596,153 +1463,124 @@ fn view(items: &[Item]) -> Value {
         .collect::<Vec<_>>())
 }
 
-/// Read, answer, fill and (when allowed) submit what is on the screen. `report` gets
-/// `{"phase", "message", "items", "found", "total"}` at every step, for the panel.
-pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, report: &mut dyn FnMut(Value)) -> Result<Summary, String> {
+/// Read, answer, fill, turn the page and (when allowed) submit what is on the screen. `report` gets
+/// `{"phase", "message", "items", "found", "total"}` at every step, for the panel; `stopped` says
+/// that the user pressed 停止.
+pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn() -> bool, report: Report) -> Result<Summary, String> {
     telemetry::count("task.screen.read");
     let mut all: Vec<Item> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut last = Page::default();
-    let mut by_points = false;
+    let mut how = None;
+    let mut stem: Seen = None;
+    // on an exam of several pages: from its first question to its last?
+    let (mut paged, mut first) = (false, None);
     for _page in 0..200 {
         report(json!({"phase": "reading", "message": "正在读取页面…", "items": view(&all)}));
-        let snap = screen.snapshot()?;
-        if snap.secure {
-            return Err("这个页面不允许读取（页面设置了防截屏或在考试专用环境里）".into());
-        }
-        let mut page = parse(&snap);
-        // A browser builds the page's accessibility tree only after the first reader asks, and
-        // fills it in over a second or two: look again before falling back to a screenshot.
-        if page.items.is_empty() && all.is_empty() {
-            for _ in 0..4 {
-                screen.pause(700);
-                let again = screen.snapshot()?;
-                if again.secure {
-                    return Err("这个页面不允许读取（页面设置了防截屏或在考试专用环境里）".into());
-                }
-                page = parse(&again);
-                if !page.items.is_empty() {
-                    break;
-                }
+        let t = std::time::Instant::now();
+        let (page, by) = match look(screen, tiku, how, report) {
+            Err(e) if !all.is_empty() => {
+                // what is on the pages before stays filled and shown
+                warn!("屏幕读题：后面的页面没有读成：{e}");
+                last = Page::default();
+                break;
             }
+            r => r?,
+        };
+        if !by.sure() && !all.is_empty() && alike(&last, &page) {
+            // it did not turn: the picture was only read a little differently
+            break;
         }
-        if page.items.is_empty() && all.is_empty() {
-            if let Some(img) = screen.screenshot() {
-                report(json!({"phase": "reading", "message": "页面里读不到题目文字，正在让 AI 看截图…", "items": []}));
-                match tiku.look(VISION_PROMPT, &img) {
-                    None => return Err("页面里读不到题目文字。要让 AI 看截图识题，请在 设置 → 答题来源 里使用 AI".into()),
-                    Some(Err(e)) => return Err(format!("AI 看截图失败：{e}")),
-                    Some(Ok(reply)) => {
-                        page.items = parse_vision(&reply, snap.area);
-                        by_points = true;
-                    }
-                }
-            }
-        }
-        let fresh: Vec<Item> = page.items.iter().filter(|i| !seen.contains(&i.q.title)).cloned().collect();
-        if fresh.is_empty() {
+        how = Some(by);
+        let from = all.len();
+        all.extend(page.items.iter().filter(|i| !seen.contains(&i.key())).cloned());
+        if all.len() == from {
             if all.is_empty() {
                 return Err("没有在页面上找到题目。请先打开题目页面，再读题".into());
             }
             last = page;
             break;
         }
-        let mut fresh = fresh;
-        report(json!({"phase": "answering", "message": format!("找到 {} 道题，正在查答案…", fresh.len()), "items": view(&fresh)}));
-        answer(tiku, &mut fresh, opts.delay);
-        if opts.auto_fill {
-            for it in fresh.iter_mut().filter(|i| i.answer.is_some()) {
-                let acts = fill_actions(it);
-                let mut ok = true;
-                for a in &acts {
-                    if let Err(e) = screen.act(a) {
-                        warn!("屏幕读题：第 {} 题填写失败：{}", it.q.id, e);
-                        ok = false;
-                        break;
-                    }
-                    screen.pause(150);
-                }
-                it.state = if !ok {
-                    State::Failed
-                } else if by_points {
-                    State::Unconfirmed
-                } else {
-                    State::Read
-                };
-            }
-            if !by_points {
-                // The page's accessibility tree catches up a moment after a click, on a slow computer
-                // some seconds: look again before calling an answer not filled. It is not filled a
-                // second time: a click that shows late would be undone.
-                let mut again = Page::default();
-                for _ in 0..FILLED_READS {
-                    screen.pause(400);
-                    again = parse(&screen.snapshot()?);
-                    let all_in = fresh
-                        .iter()
-                        .filter(|i| i.answer.is_some() && i.state == State::Read)
-                        .all(|i| filled(i, &again));
-                    if all_in {
-                        break;
-                    }
-                }
-                for it in fresh.iter_mut().filter(|i| i.answer.is_some() && i.state == State::Read) {
-                    it.state = if filled(it, &again) { State::Filled } else { State::Failed };
-                    if it.state == State::Failed {
-                        warn!("屏幕读题：第 {} 题填写后页面上没有显示出来", it.q.id);
-                    }
-                }
-                last = again;
-            } else {
-                last = page;
-            }
-        } else {
-            last = page;
+        info!("屏幕读题：{} 毫秒读到 {} 道题（{by:?}）", t.elapsed().as_millis(), all.len() - from);
+        seen.extend(page.keys());
+        if from == 0 && page.next.is_some() {
+            (paged, first) = (true, page.first);
         }
-        for it in &fresh {
-            seen.insert(it.q.title.clone());
+        let message = format!("找到 {} 道题，正在查答案…", all.len() - from);
+        report(json!({"phase": "answering", "message": message, "items": view(&all)}));
+        // each answer goes on the page as soon as it is there
+        let qs: Vec<Question> = all[from..].iter().map(|i| i.q.clone()).collect();
+        let mut before = None;
+        tiku.each_answer(&qs, |answer| {
+            let Some((i, a)) = answer else {
+                // one question a page: how its options look before the click is seen while its answer is
+                // on the way
+                if opts.auto_fill && qs.len() == 1 {
+                    before = colours(screen, &mut all[from], by, &stem);
+                }
+                return;
+            };
+            let it = &mut all[from + i];
+            settle(tiku, it, a);
+            if opts.auto_fill && it.answer.is_some() && !stopped() {
+                put_again(screen, it, by, before.take(), &mut stem);
+            }
+            report(json!({"phase": "answering", "message": message, "items": view(&all)}));
+        });
+        last = page;
+        if opts.auto_fill && by == How::Elements && !stopped() {
+            last = read_back(screen, &mut all[from..])?;
         }
-        all.extend(fresh);
+        for it in all[from..]
+            .iter_mut()
+            .filter(|i| i.answer.is_some() && opts.auto_fill && !stopped())
+        {
+            it.state = match it.state {
+                // a page sorted by the AI cannot be read back
+                State::Read => State::Unconfirmed,
+                State::Filled if it.partial() => State::Unsure,
+                s => s,
+            };
+        }
         report(json!({"phase": "filled", "message": "", "items": view(&all)}));
-        match last.next.clone() {
-            Some(next) if opts.auto_fill && !by_points => {
-                let before: Vec<String> = last.items.iter().map(|i| i.q.title.clone()).collect();
-                screen.act(&Action::Click { node: next })?;
-                // wait for the next question to be on the page
-                for _ in 0..10 {
-                    screen.pause(500);
-                    let now = parse(&screen.snapshot()?);
-                    if now.items.iter().map(|i| &i.q.title).ne(before.iter()) {
-                        break;
-                    }
-                }
-            }
-            _ => break,
+        if !opts.auto_fill || stopped() || last.next.is_none() {
+            break;
+        }
+        report(json!({"phase": "turning", "message": "正在翻到下一题…", "items": view(&all)}));
+        if !turn(screen, &last, by)? {
+            break;
         }
     }
     let total = all.len();
+    let count = |s: State| all.iter().filter(|i| i.state == s).count();
     let found = all.iter().filter(|i| i.answer.is_some()).count();
-    let filled_n = all.iter().filter(|i| i.state == State::Filled).count();
-    let failed = all.iter().filter(|i| i.state == State::Failed).count();
-    let unconfirmed = all.iter().filter(|i| i.state == State::Unconfirmed).count();
-    telemetry::count_n("task.screen.filled", filled_n as i64);
+    let (filled, failed, unconfirmed) = (count(State::Filled), count(State::Failed), count(State::Unconfirmed));
+    let partial = all.iter().filter(|i| i.state == State::Unsure && i.answer.is_some()).count();
+    telemetry::count_n("task.screen.filled", filled as i64);
     telemetry::count_n("task.screen.failed", failed as i64);
     let mut sum = Summary {
         total,
         found,
-        filled: filled_n,
+        filled,
         failed,
         ..Default::default()
     };
     let enough = total > 0 && found as f64 >= tiku.cover_rate * total as f64 - 1e-9;
-    let why_not = if !opts.auto_fill {
+    let why_not = if stopped() {
+        Some("已停止。填好的留在页面上，请检查后自己交卷".to_string())
+    } else if !opts.auto_fill {
         Some("已显示答案（没有打开自动填写）".to_string())
     } else if !opts.auto_submit {
-        Some(format!("已填写 {filled_n} 题，请检查后自己交卷"))
+        Some(format!("已填写 {} 题，请检查后自己交卷", filled + unconfirmed))
     } else if failed > 0 {
         Some(format!("有 {failed} 题没填上，请补完后自己交卷"))
+    } else if partial > 0 {
+        Some(format!("有 {partial} 题的空没有全部查到答案，请补完后自己交卷"))
     } else if unconfirmed > 0 {
-        Some("答案是按截图位置点的，没法确认都点对了，请检查后自己交卷".to_string())
+        Some(match how.is_some_and(How::sure) {
+            true => "这个页面不显示选了哪个，没法确认都点对了，请检查后自己交卷".to_string(),
+            false => "答案是按截图位置点的，没法确认都点对了，请检查后自己交卷".to_string(),
+        })
     } else if !enough {
         Some(format!(
             "只有 {found}/{total} 题查到答案，低于 {:.0}%，没有交卷。请补完后自己交卷",
@@ -750,6 +1588,14 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, report: &mut dyn
         ))
     } else if last.submit.is_none() {
         Some("已填写完，没找到交卷按钮，请自己交卷".to_string())
+    } else if paged && first != Some(1) {
+        let from = match first {
+            Some(n) => format!("是从第 {n} 题开始读的"),
+            None => "没法确认是从第 1 题开始读的".to_string(),
+        };
+        Some(format!("已填写 {filled} 题。{from}，请检查前面的题后自己交卷"))
+    } else if paged && last.next.is_some() && !last.at_end {
+        Some(format!("已填写 {filled} 题。没法确认这是最后一题，请检查后自己交卷"))
     } else {
         None
     };
@@ -758,41 +1604,41 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, report: &mut dyn
         report(json!({"phase": "not_submitted", "message": sum.message, "items": view(&all), "found": found, "total": total}));
         return Ok(sum);
     }
-    let submit = last.submit.clone().unwrap_or_default();
-    screen.act(&Action::Click { node: submit.clone() })?;
+    let submit = last.submit.unwrap_or_default();
+    let already = gist(&snapshot(screen)?);
+    screen.act(&submit.click())?;
     // The page (and its accessibility tree) takes a moment: keep looking for the confirm
     // dialog or the 交卷成功 text instead of reading once after a fixed wait.
     let confirm_in = |s: &Snapshot| {
-        CONFIRM_WORDS.iter().find_map(|w| {
-            s.nodes
-                .iter()
-                .find(|n| {
-                    matches!(n.role.as_str(), "button" | "link") && n.id != submit && clean(&n.text) == *w && n.enabled != Some(false)
-                })
-                .map(|n| n.id.clone())
-        })
+        let is = |n: &&Node, w: &str| n.id != submit.node && clean(&n.text) == w && n.enabled != Some(false);
+        let button = |n: &&Node| matches!(n.role.as_str(), "button" | "link");
+        // words without a button around them only when they came with the dialog
+        let words = |n: &&Node| !n.id.is_empty() && !button(n) && !already.contains(clean(&n.text).as_str());
+        CONFIRM_WORDS
+            .iter()
+            .find_map(|w| s.nodes.iter().find(|n| button(n) && is(n, w)))
+            .or_else(|| CONFIRM_WORDS.iter().find_map(|w| s.nodes.iter().find(|n| words(n) && is(n, w))))
+            .map(Spot::of)
     };
-    let mut after = Snapshot::default();
-    let mut confirm = None;
-    for _ in 0..12 {
-        screen.pause(500);
-        after = screen.snapshot()?;
-        confirm = confirm_in(&after);
-        if parse(&after).done || confirm.is_some() {
-            break;
-        }
-    }
-    if let (false, Some(c)) = (parse(&after).done, confirm) {
-        screen.act(&Action::Click { node: c })?;
-        for _ in 0..16 {
-            screen.pause(500);
-            after = screen.snapshot()?;
-            if parse(&after).done {
-                break;
+    let wait_for = |screen: &mut dyn Screen, ms: u64, dialog: bool| -> Result<(bool, Option<Spot>), String> {
+        let mut waited = 0;
+        loop {
+            let t = std::time::Instant::now();
+            screen.pause(200);
+            let now = snapshot(screen)?;
+            let found = (parse(&now).done, confirm_in(&now).filter(|_| dialog));
+            waited += 200 + t.elapsed().as_millis() as u64;
+            if found.0 || found.1.is_some() || waited >= ms {
+                return Ok(found);
             }
         }
+    };
+    let (mut done, confirm) = wait_for(screen, 6000, true)?;
+    if let (false, Some(c)) = (done, confirm) {
+        screen.act(&c.click())?;
+        done = wait_for(screen, 8000, false)?.0;
     }
-    sum.submitted = parse(&after).done;
+    sum.submitted = done;
     sum.message = if sum.submitted {
         telemetry::count("task.screen.submitted");
         format!("已交卷：{total} 题，查到答案 {found} 题")
@@ -884,7 +1730,7 @@ mod tests {
         assert_eq!(p.items[0].q.options, "A. H2O\nB. CO2");
         assert_eq!(p.items[2].opts[1].checked, Some(true));
         assert_eq!(p.items[4].blanks.len(), 2);
-        assert_eq!(p.submit.as_deref(), Some("sub"));
+        assert_eq!(p.submit.as_ref().map(|s| s.node.as_str()), Some("sub"));
         assert!(p.next.is_none() && !p.done);
     }
 
@@ -905,8 +1751,8 @@ mod tests {
         assert_eq!(p.items.len(), 1);
         let it = &p.items[0];
         assert_eq!(it.q.options, "A. 3×10^8 m/s\nB. 340 m/s");
-        assert_eq!(it.opts[0].node, "a");
-        assert_eq!(it.opts[1].node, "b");
+        assert_eq!(it.opts[0].spot.node, "a");
+        assert_eq!(it.opts[1].spot.node, "b");
     }
 
     fn with_answers(p: &mut Page, answers: &[Option<&str>]) {
@@ -946,13 +1792,13 @@ mod tests {
     #[test]
     fn the_screenshot_reply_becomes_screen_points() {
         let reply = "```json\n[{\"type\":\"single\",\"title\":\"1+1=\",\"options\":[{\"letter\":\"A\",\"text\":\"2\",\"box\":[100,200,300,240]},{\"letter\":\"B\",\"text\":\"3\",\"box\":[100,260,300,300]}]}]\n```";
-        let items = parse_vision(reply, [10.0, 20.0, 1000.0, 500.0]);
+        let items = parse_vision(reply, [10.0, 20.0, 1000.0, 500.0]).items;
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].opts[0].at, Some((10.0 + 200.0, 20.0 + 110.0)));
+        assert_eq!(items[0].opts[0].spot.at, Some((10.0 + 200.0, 20.0 + 110.0)));
         let mut it = items[0].clone();
         it.answer = Some("A".into());
         assert_eq!(fill_actions(&it), vec![Action::ClickAt { x: 210.0, y: 130.0 }]);
-        assert!(parse_vision("没有题目", [0.0; 4]).is_empty());
+        assert!(parse_vision("没有题目", [0.0; 4]).items.is_empty());
     }
 
     /// A fake exam page: clicks and typing change it, 交卷 opens a confirm dialog, 确定 submits.
@@ -969,6 +1815,16 @@ mod tests {
         dialog_late: usize,
         /// reads after filling that still show the page as it was (a slow computer)
         shown_late: usize,
+        /// plain options that are ticked now (they only show it by their colour)
+        on: std::collections::BTreeSet<String>,
+        /// the platform can take pictures
+        picture: bool,
+        /// the page gives no elements, only a picture
+        blind: bool,
+        /// clicks do nothing
+        deaf: bool,
+        /// empty reads after 下一题
+        loads: usize,
     }
     impl Fake {
         fn new(pages: Vec<Snapshot>) -> Self {
@@ -982,13 +1838,33 @@ mod tests {
                 empty_reads: 0,
                 dialog_late: 0,
                 shown_late: 0,
+                on: Default::default(),
+                picture: false,
+                blind: false,
+                deaf: false,
+                loads: 0,
             }
+        }
+        /// A click on a plain option, by the element or by the place.
+        fn tick(&mut self, id: &str) {
+            let id = id.trim_end_matches('t').to_string();
+            let multi = self.snap.nodes.iter().any(|x| x.text == "多选题");
+            if !id.starts_with('p') || self.deaf {
+                return;
+            }
+            if multi && self.on.remove(&id) {
+                return;
+            }
+            if !multi {
+                self.on.retain(|o| o[..2] != id[..2]);
+            }
+            self.on.insert(id);
         }
     }
     impl Screen for Fake {
         fn snapshot(&mut self) -> Result<Snapshot, String> {
-            if self.empty_reads > 0 {
-                self.empty_reads -= 1;
+            if self.empty_reads > 0 || self.blind {
+                self.empty_reads = self.empty_reads.saturating_sub(1);
                 return Ok(Snapshot::default());
             }
             if self.shown_late > 0 && !self.log.is_empty() {
@@ -1014,8 +1890,14 @@ mod tests {
                 Action::Click { node } if node == "sub" => self.dialog = true,
                 Action::Click { node } if node == "ok" => self.submitted += 1,
                 Action::Click { node } if node == "nx" => {
-                    self.page += 1;
-                    self.snap = self.pages[self.page].clone();
+                    if self.page + 1 < self.pages.len() {
+                        self.page += 1;
+                        self.snap = self.pages[self.page].clone();
+                        self.empty_reads = self.loads;
+                    }
+                }
+                Action::Click { node } if node.starts_with('p') && self.snap.nodes.iter().any(|x| x.id == *node && x.role == "text") => {
+                    self.tick(node)
                 }
                 Action::Click { node } => {
                     let multi = self.snap.nodes.iter().any(|x| x.id == *node && x.role == "checkbox");
@@ -1035,9 +1917,50 @@ mod tests {
                         }
                     }
                 }
-                Action::ClickAt { .. } => {}
+                Action::ClickAt { x, y } => {
+                    let hit = |r: &[f64; 4]| *x >= r[0] && *x <= r[0] + r[2] && *y >= r[1] && *y <= r[1] + r[3];
+                    if let Some(id) = self
+                        .snap
+                        .nodes
+                        .iter()
+                        .find(|n| hit(&n.rect) && n.role == "text")
+                        .map(|n| n.id.clone())
+                    {
+                        self.act(&Action::Click { node: id })?;
+                    }
+                }
+                Action::TypeAt { x, y, text } => {
+                    let inside = |r: &[f64; 4]| *x >= r[0] && *x <= r[0] + r[2] && *y >= r[1] && *y <= r[1] + r[3];
+                    if let Some(x) = self.snap.nodes.iter_mut().find(|n| n.role == "edit" && inside(&n.rect)) {
+                        (x.role, x.text) = ("text".into(), text.clone());
+                    }
+                }
             }
             Ok(())
+        }
+        fn words(&mut self) -> Option<Snapshot> {
+            self.blind.then(|| {
+                let mut s = self.snap.clone();
+                s.nodes.iter_mut().for_each(|n| n.id.clear());
+                s
+            })
+        }
+        fn tint(&mut self, areas: &[[f64; 4]]) -> Option<Vec<Vec<u8>>> {
+            let middle = |r: &[f64; 4]| r[1] + r[3] / 2.0;
+            let ticked: Vec<f64> = self
+                .snap
+                .nodes
+                .iter()
+                .filter(|n| self.on.contains(&n.id))
+                .map(|n| middle(&n.rect))
+                .collect();
+            self.picture.then(|| {
+                let on = |a: &[f64; 4]| ticked.iter().any(|y| (middle(a) - y).abs() < 10.0);
+                areas
+                    .iter()
+                    .map(|a| if on(a) { [58, 139, 255].repeat(4) } else { vec![250; 12] })
+                    .collect()
+            })
         }
         fn pause(&mut self, _ms: u64) {}
     }
@@ -1097,8 +2020,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
-                delay: 0.0,
             },
+            &|| false,
             &mut |v| phases.push(v["phase"].as_str().unwrap_or("").to_string()),
         )
         .unwrap();
@@ -1123,8 +2046,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
-                delay: 0.0,
             },
+            &|| false,
             &mut |_| {},
         )
         .unwrap();
@@ -1141,11 +2064,10 @@ mod tests {
         let opts = Options {
             auto_fill: true,
             auto_submit: true,
-            delay: 0.0,
         };
         let mut fake = Fake::new(vec![exam()]);
         fake.shown_late = 8;
-        let sum = run(&mut fake, &t, opts, &mut |_| {}).unwrap();
+        let sum = run(&mut fake, &t, opts, &|| false, &mut |_| {}).unwrap();
         assert_eq!((sum.filled, sum.failed), (5, 0), "{sum:?}");
         assert!(sum.submitted, "{sum:?}");
         let once = fake.log.len();
@@ -1153,7 +2075,7 @@ mod tests {
         // never shown: said so, and not submitted
         let mut fake = Fake::new(vec![exam()]);
         fake.shown_late = usize::MAX;
-        let sum = run(&mut fake, &t, opts, &mut |_| {}).unwrap();
+        let sum = run(&mut fake, &t, opts, &|| false, &mut |_| {}).unwrap();
         assert!(sum.failed > 0 && !sum.submitted, "{sum:?}");
         assert_eq!(fake.submitted, 0);
         assert!(fake.log.len() < once, "filled a second time: {:?}", fake.log);
@@ -1171,8 +2093,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
-                delay: 0.0,
             },
+            &|| false,
             &mut |_| {},
         )
         .unwrap();
@@ -1180,6 +2102,23 @@ mod tests {
         assert!(!sum.submitted);
         assert!(!fake.log.contains(&Action::Click { node: "sub".into() }), "never touched 交卷");
         assert!(sum.message.contains("2/5"), "{}", sum.message);
+    }
+
+    #[test]
+    fn a_blank_without_an_answer_is_not_handed_in() {
+        let _d = data_dir();
+        let srv = adapter(&[
+            ("水的化学式", "H2O"),
+            ("地球绕太阳", "一年"),
+            ("哺乳动物", "鲸#蝙蝠"),
+            ("月球是恒星", "错"),
+            ("中国的首都", "北京"),
+        ]);
+        let t = tiku(&srv);
+        let mut fake = Fake::new(vec![exam()]);
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.found, sum.filled, sum.failed), (5, 4, 0), "{sum:?}");
+        assert!(fake.submitted == 0 && sum.message.contains("没有全部查到"), "{sum:?}");
     }
 
     #[test]
@@ -1195,8 +2134,8 @@ mod tests {
                 Options {
                     auto_fill: fill,
                     auto_submit: submit,
-                    delay: 0.0,
                 },
+                &|| false,
                 &mut |_| {},
             )
             .unwrap();
@@ -1238,8 +2177,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
-                delay: 0.0,
             },
+            &|| false,
             &mut |_| {},
         )
         .unwrap();
@@ -1248,6 +2187,426 @@ mod tests {
         let sub_at = fake.log.iter().position(|a| *a == Action::Click { node: "sub".into() }).unwrap();
         let next_at = fake.log.iter().position(|a| *a == Action::Click { node: "nx".into() }).unwrap();
         assert!(next_at < sub_at && fake.log.contains(&Action::Click { node: "p2b".into() }));
+    }
+
+    /// A page of plain blocks, as the phone's exam page and many others are: number, points and stem
+    /// apart, options without a role, nothing that says what is ticked.
+    fn blocks(no: usize, kind: &str, stem: &[&str], options: &[&str]) -> Snapshot {
+        let at = |id: String, role: &str, text: &str, x: f64, y: f64| Node {
+            rect: [x, y, 20.0 * text.chars().count().max(1) as f64, 30.0],
+            ..n(&id, role, text)
+        };
+        let mut nodes = vec![
+            at("title".into(), "text", "戏曲常识 期末考试", 30.0, 10.0),
+            at("clock".into(), "text", &format!("剩余时间 58:{no:02}"), 900.0, 10.0),
+            at("card".into(), "other", "", 20.0, 80.0),
+            at("kind".into(), "text", kind, 40.0, 100.0),
+            at("no".into(), "text", &format!("{no}."), 40.0, 150.0),
+            at("points".into(), "text", "(1.0分)", 70.0, 150.0),
+        ];
+        for (i, t) in stem.iter().enumerate() {
+            nodes.push(at(format!("stem{i}"), "text", t, 200.0 + 300.0 * i as f64, 150.0));
+        }
+        for (i, t) in options.iter().enumerate() {
+            let y = 220.0 + 80.0 * i as f64;
+            let letter = (b'A' + i as u8) as char;
+            nodes.push(at(format!("p{no}box{i}"), "other", "", 20.0, y));
+            nodes.push(at(format!("p{no}{letter}"), "text", &letter.to_string(), 50.0, y));
+            nodes.push(at(format!("p{no}{letter}t"), "text", t, 100.0, y));
+        }
+        if options.is_empty() {
+            nodes.push(Node {
+                value: Some(String::new()),
+                ..at(format!("p{no}in"), "edit", "", 40.0, 220.0)
+            });
+        }
+        nodes.push(at("back".into(), "text", "上一题", 40.0, 700.0));
+        nodes.push(at("nx".into(), "text", "下一题", 600.0, 700.0));
+        Snapshot {
+            nodes,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_page_of_plain_blocks_is_split() {
+        let p = parse(&blocks(3, "单选题", &["徽班进京在", "1790", "年"], &["对", "1.5 倍", "1790", "年"]));
+        assert_eq!(p.items.len(), 1);
+        let it = &p.items[0];
+        assert_eq!((it.q.qtype.as_str(), it.q.title.as_str()), ("single", "徽班进京在 1790 年"));
+        assert_eq!(it.q.options, "A. 对\nB. 1.5 倍\nC. 1790\nD. 年");
+        assert_eq!(it.opts[1].spot.node, "p3B");
+        assert_eq!(p.next.map(|s| s.node).as_deref(), Some("nx"));
+        assert!(p.submit.is_none());
+
+        let p = parse(&blocks(4, "填空题", &["中国的首都是____。"], &[]));
+        assert_eq!((p.items[0].q.qtype.as_str(), p.items[0].blanks.len()), ("completion", 1));
+        let p = parse(&blocks(5, "判断题", &["月球是恒星。"], &["对", "错"]));
+        assert_eq!((p.items[0].q.qtype.as_str(), p.items[0].opts.len()), ("judgement", 2));
+    }
+
+    #[test]
+    fn questions_without_a_number_or_type_are_found_by_their_options() {
+        let line = |id: &str, role: &str, text: &str, y: f64| Node {
+            rect: [40.0, y, 400.0, 30.0],
+            ..n(id, role, text)
+        };
+        let s = Snapshot {
+            nodes: vec![
+                line("h", "text", "随堂测验", 0.0),
+                line("q1", "text", "光在真空中的速度约为", 100.0),
+                line("a", "text", "A3×10^8 m/s", 200.0),
+                line("b", "text", "B自主选择", 260.0),
+                line("q2", "text", "水在标准大气压下的沸点是", 400.0),
+                line("r1", "radio", "50 ℃", 500.0),
+                line("r2", "radio", "100 ℃", 560.0),
+                line("q3", "text", "月球绕着哪颗行星转", 700.0),
+                line("s1", "radio", "", 800.0),
+                line("s1t", "text", "地球", 800.0),
+                line("s2", "radio", "", 860.0),
+                line("s2t", "text", "火星", 860.0),
+                line("ok", "button", "提 交", 960.0),
+            ],
+            ..Default::default()
+        };
+        let p = parse(&s);
+        let got: Vec<(&str, &str)> = p.items.iter().map(|i| (i.q.title.as_str(), i.q.options.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("光在真空中的速度约为", "A. 3×10^8 m/s\nB. 自主选择"),
+                ("水在标准大气压下的沸点是", "A. 50 °C\nB. 100 °C"),
+                ("月球绕着哪颗行星转", "A. 地球\nB. 火星"),
+            ]
+        );
+        assert_eq!(p.submit.map(|s| s.node).as_deref(), Some("ok"));
+        // words of a page without any question stay words
+        let s = Snapshot {
+            nodes: vec![line("h", "text", "课程首页", 0.0), line("q", "text", "A 班的公告", 100.0)],
+            ..Default::default()
+        };
+        assert!(parse(&s).items.is_empty());
+    }
+
+    #[test]
+    fn the_ai_only_says_which_words_belong_together() {
+        let s = Snapshot {
+            nodes: vec![
+                n("h", "text", "第三场"),
+                n("q", "text", "京剧形成的标志是"),
+                n("x", "text", "◇"),
+                n("xt", "text", "徽班进京"),
+                n("y", "text", "◆"),
+                n("yt", "text", "汉调入京"),
+                n("e", "edit", ""),
+                n("go", "text", "继续"),
+            ],
+            ..Default::default()
+        };
+        assert!(parse(&s).items.is_empty());
+        let reply = "好的：```json\n{\"questions\":[{\"type\":\"single\",\"title\":[1],\"options\":[[2,3],[4,5]],\"blanks\":[]},{\"type\":\"completion\",\"title\":[1],\"options\":[],\"blanks\":[6,99]}],\"next\":7,\"submit\":null}\n```";
+        let p = parse_sorted(reply, &s);
+        assert_eq!(p.items.len(), 2);
+        assert_eq!(p.items[0].q.title, "京剧形成的标志是");
+        assert_eq!(p.items[0].opts[1].spot.node, "y");
+        assert!(p.items[0].q.options.ends_with("汉调入京"), "{}", p.items[0].q.options);
+        assert_eq!(p.items[1].blanks.len(), 1);
+        assert_eq!(p.next.map(|s| s.node).as_deref(), Some("go"));
+        assert!(parse_sorted("没有题目", &s).items.is_empty());
+    }
+
+    #[test]
+    fn the_picture_says_where_the_field_and_the_next_button_are() {
+        let reply = r#"{"questions":[{"type":"completion","title":"4. (1.0分)中国的首都是____。","options":[],"blanks":[[100,400,900,500]]}],"next":[600,800,800,900]}"#;
+        let p = parse_vision(reply, [0.0, 0.0, 1000.0, 1000.0]);
+        assert_eq!(p.items[0].q.title, "中国的首都是____。");
+        let mut it = p.items[0].clone();
+        it.answer = Some("北京".into());
+        let typed = Action::TypeAt {
+            x: 500.0,
+            y: 450.0,
+            text: "北京".into(),
+        };
+        assert_eq!(fill_actions(&it), vec![typed]);
+        assert_eq!(p.next.map(|s| s.click()), Some(Action::ClickAt { x: 700.0, y: 850.0 }));
+    }
+
+    const PLAIN: &[(&str, &str)] = &[
+        ("标志性开端", "徽班进京"),
+        ("哺乳动物", "鲸#蝙蝠"),
+        ("中国的首都", "北京"),
+        ("下列说法", "说法二"),
+    ];
+
+    const FILL: Options = Options {
+        auto_fill: true,
+        auto_submit: true,
+    };
+
+    fn plain_pages() -> Vec<Snapshot> {
+        vec![
+            blocks(
+                1,
+                "单选题",
+                &["京剧形成的标志性开端事件是（ ）。"],
+                &["徽班进京", "汉调入京", "昆曲改良"],
+            ),
+            blocks(2, "多选题", &["下列属于哺乳动物的是"], &["鲸", "鲨鱼", "蝙蝠"]),
+            // the same words twice, other options
+            blocks(3, "单选题", &["下列说法正确的是"], &["说法一", "说法二"]),
+            blocks(4, "单选题", &["下列说法正确的是"], &["说法三", "说法二"]),
+            blocks(5, "填空题", &["中国的首都是____。"], &[]),
+        ]
+    }
+
+    #[test]
+    fn plain_blocks_are_filled_page_by_page_and_seen_in_the_picture() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let mut fake = Fake::new(plain_pages());
+        fake.picture = true;
+        // every page is loaded anew: for a moment there is nothing
+        fake.loads = 3;
+        let mut phases = vec![];
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |v| {
+            phases.push(v["phase"].as_str().unwrap_or("").to_string())
+        })
+        .unwrap();
+        assert_eq!(
+            (sum.total, sum.found, sum.filled, sum.failed),
+            (5, 5, 5, 0),
+            "{sum:?} {:?}",
+            fake.log
+        );
+        assert_eq!(fake.on, ["p1A", "p2A", "p2C", "p3B", "p4B"].map(String::from).into());
+        assert_eq!(fake.page, 4);
+        assert!(phases.contains(&"turning".to_string()));
+        assert!(!sum.submitted && sum.message.contains("没找到交卷按钮"), "{}", sum.message);
+
+        // read again: what is ticked already is seen by its colour and stays
+        let clicks = fake.log.len();
+        fake.page = 1;
+        fake.snap = fake.pages[1].clone();
+        fake.pages.truncate(2);
+        run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        let new: Vec<&Action> = fake.log[clicks..]
+            .iter()
+            .filter(|a| **a != Action::Click { node: "nx".into() })
+            .collect();
+        assert!(new.is_empty(), "{new:?}");
+    }
+
+    #[test]
+    fn without_a_picture_plain_options_are_not_called_filled() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let mut fake = Fake::new(plain_pages()[..1].to_vec());
+        fake.pages[0].nodes.push(n("sub", "button", "交卷"));
+        fake.snap = fake.pages[0].clone();
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.total, sum.filled, sum.failed), (1, 0, 0), "{sum:?}");
+        assert!(!sum.submitted && fake.submitted == 0 && sum.message.contains("没法确认"), "{sum:?}");
+        // a click that changes nothing is said to have failed
+        let mut fake = Fake::new(plain_pages()[..1].to_vec());
+        fake.picture = true;
+        fake.deaf = true;
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.filled, sum.failed), (0, 1), "{sum:?}");
+        assert!(fake.log.iter().any(|a| matches!(a, Action::ClickAt { .. })), "tried like a hand");
+    }
+
+    #[test]
+    fn a_window_without_elements_is_read_from_its_picture() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let mut fake = Fake::new(plain_pages());
+        fake.picture = true;
+        fake.blind = true;
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.total, sum.found, sum.failed), (5, 5, 0), "{sum:?} {:?}", fake.log);
+        assert_eq!(fake.on, ["p1A", "p2A", "p2C", "p3B", "p4B"].map(String::from).into());
+        assert!(fake.log.iter().any(|a| matches!(a, Action::TypeAt { text, .. } if text == "北京")));
+        assert!(!sum.submitted && sum.message.contains("按截图位置"), "{}", sum.message);
+    }
+
+    #[test]
+    fn a_paged_exam_is_only_handed_in_from_its_first_to_its_last_question() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        // 交卷 is on every page
+        let go = |from: usize, end: &str, next_on_last: bool| {
+            let mut pages = plain_pages()[from..].to_vec();
+            for p in &mut pages {
+                p.nodes.push(n("sub", "button", "交卷"));
+            }
+            let last = pages.last_mut().unwrap();
+            last.nodes.insert(3, n("at", "text", end));
+            if !next_on_last {
+                last.nodes.retain(|n| n.id != "nx");
+            }
+            let mut fake = Fake::new(pages);
+            fake.picture = true;
+            let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+            assert_eq!(sum.failed, 0, "{sum:?}");
+            (fake.submitted, sum.message)
+        };
+        assert_eq!(go(0, "", false).0, 1);
+        assert_eq!(go(0, "5/5", true).0, 1);
+        let (submitted, why) = go(0, "", true);
+        assert!(submitted == 0 && why.contains("最后一题"), "{why}");
+        let (submitted, why) = go(1, "", false);
+        assert!(submitted == 0 && why.contains("是从第 2 题开始"), "{why}");
+    }
+
+    #[test]
+    fn two_looks_at_the_same_picture_are_one_page() {
+        let page = |no: usize, o: &[&str]| parse(&blocks(no, "单选题", &["下列说法正确的是（ ）。"], o));
+        let a = page(4, &["一年有 13 个月", "地球绕着太阳转"]);
+        assert!(alike(&a, &page(4, &["年有 1 3 个月", "地球绕看太阳转"])));
+        assert!(!alike(&a, &page(5, &["一年有 13 个月", "地球绕着太阳转"])), "another number");
+        let (mut b, mut c) = (page(4, &["水往低处流", "蝙蝠是一种鸟类动物"]), a.clone());
+        (b.first, c.first) = (None, None);
+        assert!(!alike(&c, &b), "other options");
+    }
+
+    /// A page only the AI can split, answered by the same AI: both go through its lanes.
+    #[test]
+    fn the_ai_sorts_a_page_and_answers_it() {
+        let _d = data_dir();
+        let srv = crate::testsrv::Server::start(|req| {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let ask = body["messages"]
+                .as_array()
+                .and_then(|m| m.last())
+                .map(|m| m["content"].to_string())
+                .unwrap_or_default();
+            let reply = if ask.contains("编号 [类型] 文字") {
+                r#"{"questions":[{"type":"single","title":[1],"options":[[2,3],[4,5]],"blanks":[]}],"next":null,"submit":null}"#
+            } else {
+                r#"{"Answer":["汉调入京"]}"#
+            };
+            crate::testsrv::Reply::json(&json!({"choices": [{"message": {"content": reply}}]}))
+        });
+        let ini = crate::config::Ini::parse(&format!(
+            "[tiku]\nprovider = AI\nendpoint = {}/v1\nkey = k\nmodel = m\nmin_interval_seconds = 3\ncover_rate = 0.8\n",
+            srv.origin
+        ));
+        let t = Tiku::for_screen(&ini);
+        let at = |id: &str, text: &str, y: f64| Node {
+            rect: [40.0, y, 300.0, 30.0],
+            ..n(id, "text", text)
+        };
+        let mut fake = Fake::new(vec![Snapshot {
+            nodes: vec![
+                at("h", "第三场 戏曲常识抢答，请在一分钟之内选出你的答案", 0.0),
+                at("q", "哪一件事比京剧的形成早，并且和它有直接的关系", 100.0),
+                at("p1A", "◇", 200.0),
+                at("p1At", "昆曲改良运动在江南各地兴起", 200.0),
+                at("p1B", "◆", 300.0),
+                at("p1Bt", "汉调入京", 300.0),
+            ],
+            ..Default::default()
+        }]);
+        fake.picture = true;
+        let started = std::time::Instant::now();
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.total, sum.found, sum.filled), (1, 1, 1), "{sum:?} {:?}", fake.log);
+        assert_eq!(fake.on, ["p1B"].map(String::from).into());
+        assert!(
+            started.elapsed().as_secs_f64() < 2.0,
+            "no pause between the two requests: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_page_without_questions_ends_the_reading_with_what_was_filled() {
+        let _d = data_dir();
+        // an AI that must not be asked to look at the page after the last question
+        let srv = crate::testsrv::Server::start(|req| {
+            let body = String::from_utf8_lossy(&req.body).to_string();
+            assert!(!body.contains("image_url"), "looked at a picture");
+            let none = body.contains("编号 [类型] 文字");
+            let reply = if none {
+                r#"{"questions":[]}"#
+            } else {
+                r#"{"Answer":["徽班进京"]}"#
+            };
+            crate::testsrv::Reply::json(&json!({"choices": [{"message": {"content": reply}}]}))
+        });
+        let ini = crate::config::Ini::parse(&format!(
+            "[tiku]\nprovider = AI\nendpoint = {}/v1\nkey = k\nmodel = m\n",
+            srv.origin
+        ));
+        let t = Tiku::for_screen(&ini);
+        let sheet = "答题卡：下面是你的作答情况，请检查每一题是否已经作答，确认没有遗漏以后再离开这个页面，考试时间结束会自动收卷";
+        let mut fake = Fake::new(vec![
+            plain_pages()[0].clone(),
+            Snapshot {
+                nodes: vec![n("a", "text", sheet)],
+                ..Default::default()
+            },
+        ]);
+        fake.picture = true;
+        let sum = run(&mut fake, &t, FILL, &|| false, &mut |_| {}).unwrap();
+        assert_eq!((sum.total, sum.filled), (1, 1), "{sum:?}");
+        assert!(!sum.submitted && sum.message.contains("没找到交卷按钮"), "{sum:?}");
+    }
+
+    #[test]
+    fn stopping_leaves_the_rest_alone() {
+        let _d = data_dir();
+        let srv = adapter(PLAIN);
+        let t = tiku(&srv);
+        let mut fake = Fake::new(plain_pages());
+        fake.picture = true;
+        let stop = std::cell::Cell::new(false);
+        let sum = run(&mut fake, &t, FILL, &|| stop.get(), &mut |v| {
+            if v["items"].as_array().is_some_and(|i| i.len() == 2) {
+                stop.set(true);
+            }
+        })
+        .unwrap();
+        assert!(!sum.submitted && sum.message.contains("已停止"), "{sum:?}");
+        assert_eq!(fake.page, 1);
+        assert_eq!(fake.on, ["p1A"].map(String::from).into());
+    }
+
+    #[test]
+    fn several_answers_are_asked_for_at_the_same_time() {
+        let _d = data_dir();
+        let srv = crate::testsrv::Server::start(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            crate::testsrv::Reply::json(&json!({"answer": {"bestAnswer": ["二"]}}))
+        });
+        let t = tiku(&srv);
+        let qs: Vec<Question> = (0..8)
+            .map(|i| Question {
+                title: format!("第几题 {i}"),
+                qtype: "shortanswer".into(),
+                ..Default::default()
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let mut first = None;
+        let mut got = [false; 8];
+        t.each_answer(&qs, |answer| {
+            let Some((i, a)) = answer else { return };
+            first.get_or_insert_with(|| started.elapsed());
+            got[i] = a.0.as_deref() == Some("二");
+        });
+        assert_eq!(got, [true; 8]);
+        // one after the other takes 2 s
+        assert!(started.elapsed().as_millis() < 1500, "{:?}", started.elapsed());
+        assert!(first.is_some_and(|f| f < started.elapsed() / 2 + std::time::Duration::from_millis(200)));
+        // kept answers are there at once
+        let again = std::time::Instant::now();
+        t.each_answer(&qs, |a| assert_eq!(a.and_then(|a| a.1 .0).as_deref(), Some("二")));
+        assert!(again.elapsed().as_millis() < 200);
     }
 
     #[test]
@@ -1265,8 +2624,8 @@ mod tests {
             Options {
                 auto_fill: true,
                 auto_submit: true,
-                delay: 0.0,
             },
+            &|| false,
             &mut |_| {},
         )
         .unwrap_err();

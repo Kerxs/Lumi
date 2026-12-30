@@ -1,19 +1,19 @@
-// 屏幕读题: the panel (a small window on top of the page being read) and the 屏幕读题 page of
+// 屏幕读题: the panel (a small window of the app over the page being read) and the 屏幕读题 page of
 // the main window. Both list every question with its answer, where the answer came from, and
 // whether it was filled in (ScreenResults).
 
 import { ScrollView } from "scroll.slint";
-import { Theme, Icons } from "theme.slint";
+import { Theme, Icons, Curves } from "theme.slint";
 import { Label, Muted, Glyph, AppButton, StatusPill, Card } from "widgets.slint";
-import { Ctl, ScreenItem } from "ctl.slint";
+import { Ctl, ScreenItem, ScreenCount } from "ctl.slint";
 import { FieldRow } from "settings.slint";
 
 // The state of a reading in two words, for a StatusPill.
 export global ScreenText {
     pure public function status(phase: string, busy: bool) -> string {
-        return phase == "submitted" ? "已交卷" : phase == "error" ? "出错" : phase == "not_submitted" ? "未交卷"
+        return phase == "submitted" ? "已交卷" : phase == "error" ? "没读成" : phase == "not_submitted" ? "未交卷"
             : phase == "filled" ? (busy ? "正在填写" : "已填写") : phase == "answering" ? "正在作答"
-            : phase == "reading" ? "正在读取" : "还没读过";
+            : phase == "turning" ? "正在翻页" : phase == "reading" ? "正在读取" : "还没读过";
     }
     pure public function kind(phase: string, busy: bool) -> string {
         return phase == "submitted" ? "done" : phase == "error" ? "error" : phase == "not_submitted" ? "waiting"
@@ -21,61 +21,212 @@ export global ScreenText {
     }
 }
 
-// The message of a reading and its questions.
-component ScreenResults inherits VerticalLayout {
+// The ring of light of the icon, as far round as questions are done; what it is about in its middle.
+component ScreenRing inherits Rectangle {
     in property <string> phase;
-    in property <string> message;
-    in property <[ScreenItem]> items;
-    spacing: 10px;
-    if root.message != "": Rectangle {
-        background: root.phase == "error" ? Theme.danger-soft : root.phase == "not_submitted" ? Theme.warning-soft : Theme.surface-alt;
-        border-radius: Theme.radius;
-        HorizontalLayout {
-            padding: 10px;
-            Muted {
-                text: root.message;
-                color: root.phase == "error" ? Theme.danger : root.phase == "not_submitted" ? Theme.warning : Theme.text;
-                font-size: 13px;
-            }
+    in property <bool> busy;
+    in property <ScreenCount> count;
+    in property <length> size: 58px;
+    property <bool> over: phase == "submitted" || phase == "not_submitted" || phase == "error";
+    property <color> tone: phase == "error" ? Theme.danger : phase == "submitted" ? Theme.success
+        : phase == "not_submitted" ? (count.failed + count.unsure > 0 ? Theme.warning : Theme.success) : Theme.accent;
+    // nothing known yet: a short arc that breathes
+    property <float> part: phase == "error" ? 1 : count.total == 0 ? 0.12 : max(0.04, count.done / count.total);
+    animate part { duration: Theme.slow; easing: Curves.glide; }
+    property <angle> turn: min(root.part, 0.9999) * 360deg;
+    property <float> beat: 0;
+    width: size;
+    height: size;
+    Timer {
+        interval: 80ms;
+        running: root.busy && root.count.total == 0 && Theme.loop-motion;
+        triggered => { root.beat = Math.mod(root.beat + 0.35, 6.2832); }
+    }
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.fill;
+        stroke-width: root.size * 0.085;
+        MoveTo { x: 50; y: 6; }
+        ArcTo { x: 50; y: 94; radius-x: 44; radius-y: 44; sweep: true; }
+        ArcTo { x: 50; y: 6; radius-x: 44; radius-y: 44; sweep: true; }
+    }
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.tone;
+        stroke-width: root.size * 0.085;
+        stroke-line-cap: round;
+        opacity: root.busy && root.count.total == 0 ? 0.65 + 0.35 * Math.cos(root.beat * 1rad) : 1;
+        MoveTo { x: 50; y: 6; }
+        ArcTo {
+            x: 50 + 44 * Math.sin(root.turn);
+            y: 50 - 44 * Math.cos(root.turn);
+            radius-x: 44;
+            radius-y: 44;
+            large-arc: root.turn > 180deg;
+            sweep: true;
         }
     }
-    ScrollView {
-        vertical-stretch: 1;
-        VerticalLayout {
-            spacing: 8px;
-            for it in root.items: Rectangle {
-                background: Theme.surface;
-                border-radius: Theme.radius;
-                border-width: 1px;
-                border-color: it.state == "failed" ? Theme.danger : it.state == "unsure" ? Theme.warning : Theme.border;
-                VerticalLayout {
-                    padding: 10px;
-                    spacing: 4px;
-                    Muted {
-                        text: it.no + ". " + it.title;
-                        color: Theme.text;
-                        font-size: 13px;
+    if root.count.total == 0 || root.phase == "error": Glyph {
+        text: root.phase == "error" ? Icons.warning : Icons.quiz;
+        font-size: root.size * 0.32;
+        color: root.phase == "error" ? Theme.danger : Theme.text;
+    }
+    if root.count.total > 0 && root.phase != "error": HorizontalLayout {
+        alignment: center;
+        spacing: 0.5px;
+        Label { text: root.count.done; font-size: root.size * 0.31; font-weight: 700; }
+        Label { text: "/" + root.count.total; font-size: root.size * 0.2; color: Theme.muted; }
+    }
+}
+
+// How many questions are in one state.
+component CountTag inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <color> tone;
+    in property <color> ground;
+    width: row.preferred-width;
+    height: 22px;
+    border-radius: 11px;
+    background: ground;
+    row := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 4px;
+        Label { text: root.text; font-size: 11px; color: tone; }
+        Label { text: root.count; font-size: 11px; font-weight: 700; color: tone; }
+    }
+}
+
+// One question: its number (a tick once it is on the page), its words, the answer.
+component AnswerRow inherits Rectangle {
+    in property <ScreenItem> it;
+    in property <bool> busy;
+    in property <color> ground;
+    property <bool> waiting: it.answer == "" && it.state == "read" && busy;
+    property <bool> good: it.state == "filled";
+    property <color> tone: good ? Theme.success : it.state == "failed" ? Theme.danger
+        : it.state == "unsure" ? Theme.warning : Theme.muted;
+    // comes up from below as the app's cards do
+    property <float> t: 0;
+    init => { root.t = 1; }
+    animate t { duration: Theme.normal; easing: Curves.ease; }
+    preferred-height: col.preferred-height;
+    height: self.preferred-height;
+    Rectangle {
+        y: 14px * (1 - root.t);
+        opacity: root.t;
+        height: parent.height;
+        border-radius: Theme.radius;
+        background: it.state == "failed" ? Theme.danger-soft : it.state == "unsure" ? Theme.warning-soft : root.ground;
+        animate background { duration: Theme.normal; }
+        col := HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: root.good ? Theme.success-soft : it.state == "failed" ? Theme.danger.with-alpha(0.18)
+                        : it.state == "unsure" ? Theme.warning.with-alpha(0.18) : Theme.fill;
+                    animate background { duration: Theme.normal; }
+                    if root.good || it.state == "failed": Glyph {
+                        text: root.good ? Icons.check : Icons.close;
+                        font-size: root.good ? 11px : 8px;
+                        color: root.tone;
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Label {
-                            text: it.answer == "" ? "没查到答案" : "答案：" + it.answer;
-                            font-weight: it.answer == "" ? 400 : 700;
-                            color: it.answer == "" ? Theme.warning : Theme.text;
-                            horizontal-stretch: 1;
-                            wrap: word-wrap;
-                        }
+                    if !root.good && it.state != "failed": Label {
+                        text: it.no;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: it.state == "unsure" ? Theme.warning : Theme.text;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 5px;
+                Muted {
+                    text: root.good || it.state == "failed" ? it.no + ". " + it.title : it.title;
+                    font-size: 12px;
+                    min-width: 0px;
+                }
+                if root.waiting: Rectangle {
+                    height: 16px;
+                    Rectangle {
+                        x: 0;
+                        width: min(150px, parent.width);
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.fill;
+                    }
+                }
+                if !root.waiting: HorizontalLayout {
+                    spacing: 8px;
+                    Label {
+                        text: it.answer == "" ? "没查到答案，请自己作答" : it.answer;
+                        font-size: 14px;
+                        font-weight: it.answer == "" ? 400 : 600;
+                        color: it.answer == "" ? Theme.warning : Theme.text;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        wrap: word-wrap;
+                    }
+                    if it.source != "" && it.answer != "": VerticalLayout {
+                        alignment: end;
                         Muted {
-                            text: (it.source == "ai" ? "AI" : it.source == "tiku" ? "题库" : it.source == "review" ? "多 AI" : "")
-                                + (it.state == "filled" ? " · 已填" : it.state == "failed" ? " · 没填上" : it.state == "unconfirmed" ? " · 已点（未确认）" : it.state == "unsure" ? " · 请自己作答" : "");
-                            color: it.state == "failed" ? Theme.danger : it.state == "filled" ? Theme.success : Theme.muted;
-                            vertical-alignment: center;
+                            text: it.source == "ai" ? "AI" : it.source == "tiku" ? "题库" : it.source == "review" ? "多 AI" : "";
+                            font-size: 11px;
+                            color: Theme.faint;
                             wrap: no-wrap;
                         }
                     }
                 }
+                if it.state == "failed" || it.state == "unconfirmed": Muted {
+                    text: it.state == "failed" ? "没填上，请自己填这一题" : "已点，请看一眼是不是选上了";
+                    font-size: 11px;
+                    color: it.state == "failed" ? Theme.danger : Theme.muted;
+                }
             }
         }
+    }
+}
+
+// The questions of a reading; while they come, the newest is in view.
+component ScreenResults inherits ScrollView {
+    in property <[ScreenItem]> items;
+    in property <bool> busy;
+    in property <color> ground: Theme.surface;
+    property <length> end: min(0px, self.visible-height - list.preferred-height);
+    changed end => {
+        if (root.busy) { glide.running = true; }
+    }
+    glide := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => { root.step(); }
+    }
+    function step() {
+        if (!Theme.motion || Math.abs((root.content-y - root.end) / 1px) < 1) {
+            root.content-y = root.end;
+            glide.running = false;
+        } else {
+            root.content-y += (root.end - root.content-y) * 0.22;
+        }
+    }
+    list := VerticalLayout {
+        spacing: 8px;
+        alignment: start;
+        for it in root.items: AnswerRow { it: it; busy: root.busy; ground: root.ground; }
     }
 }
 
@@ -118,59 +269,187 @@ export component ScreenStep inherits Rectangle {
     }
 }
 
+// A button of the panel's title bar.
+component PanelButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tip;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: ta.pressed ? Theme.border-strong : ta.has-hover ? Theme.fill : transparent;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: tip;
+    Glyph { text: root.glyph; font-size: 11px; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component ScreenPanel inherits Window {
     title: "Lumi 课光 · 屏幕读题";
     icon: @image-url("assets/icon32.png");
     always-on-top: true;
-    preferred-width: 380px;
-    preferred-height: 520px;
-    min-width: 320px;
-    min-height: 260px;
+    no-frame: true;
+    preferred-width: root.small ? 248px : 372px;
+    preferred-height: root.small ? 64px : 560px;
+    min-width: 200px;
+    min-height: 60px;
     background: Theme.bg;
     default-font-family: Theme.ui-font;
 
-    // reading / answering / filled / submitted / not_submitted / error
+    // reading / answering / turning / filled / submitted / not_submitted / error
     in property <string> phase: "reading";
     in property <string> message;
     in property <[ScreenItem]> items;
+    in property <ScreenCount> count;
     in property <bool> busy: true;
+    in property <string> hotkey;
+    // 收起: only the ring and what it is doing
+    in property <bool> small;
+    // 停止 was pressed and the step in hand is still running
+    in property <bool> stopping;
     callback reread();
+    callback stop();
     callback close-panel();
+    callback fold(bool);
+    callback drag();
 
-    VerticalLayout {
-        padding: 14px;
+    // over the whole panel, under its buttons
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag(); }
+        }
+        double-clicked => { root.fold(!root.small); }
+    }
+
+    if root.small: HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 8px;
-            Label {
-                text: "屏幕读题";
-                font-size: 16px;
-                font-weight: 700;
-                horizontal-stretch: 1;
-            }
-            StatusPill {
-                text: ScreenText.status(phase, busy);
-                kind: ScreenText.kind(phase, busy);
+        VerticalLayout {
+            alignment: center;
+            ScreenRing { size: 42px; phase: root.phase; busy: root.busy; count: root.count; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Label { text: ScreenText.status(root.phase, root.busy); font-weight: 600; overflow: elide; min-width: 0px; }
+            Muted { text: "屏幕读题"; font-size: 11px; wrap: no-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                if root.busy: PanelButton { glyph: Icons.stop; tip: "停止"; clicked => { root.stop(); } }
+                if !root.busy: PanelButton { glyph: Icons.refresh; tip: "重新读题"; clicked => { root.reread(); } }
+                PanelButton { glyph: Icons.up; tip: "展开"; clicked => { root.fold(false); } }
             }
         }
-        ScreenResults {
-            vertical-stretch: 1;
-            phase: root.phase;
-            message: root.message;
-            items: root.items;
-        }
+    }
+
+    if !root.small: VerticalLayout {
+        // title bar, as the main window's
         HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            AppButton {
-                text: "重新读取";
-                enabled: !busy;
-                clicked => { root.reread(); }
+            height: 46px;
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 9px;
+            VerticalLayout {
+                alignment: center;
+                Image { source: @image-url("assets/icon256.png"); width: 20px; height: 20px; }
             }
-            AppButton {
-                text: "关闭";
-                kind: "primary";
-                clicked => { root.close-panel(); }
+            Label { text: "屏幕读题"; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 2px;
+                    PanelButton { glyph: Icons.down; tip: "收起"; clicked => { root.fold(true); } }
+                    PanelButton { glyph: Icons.close; tip: "关闭"; clicked => { root.close-panel(); } }
+                }
+            }
+        }
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 4px;
+            spacing: 12px;
+            // how far it is
+            Rectangle {
+                vertical-stretch: 0;
+                border-radius: Theme.radius-large;
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        ScreenRing { phase: root.phase; busy: root.busy; count: root.count; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        Label {
+                            text: root.stopping && root.busy ? "正在停止" : ScreenText.status(root.phase, root.busy);
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        if root.message != "": Muted {
+                            text: root.message;
+                            min-width: 0px;
+                            color: root.phase == "error" ? Theme.danger : Theme.muted;
+                        }
+                        if root.count.total > 0: HorizontalLayout {
+                            padding-top: 4px;
+                            spacing: 6px;
+                            alignment: start;
+                            CountTag { text: "已填"; count: root.count.filled; tone: Theme.success; ground: Theme.success-soft; }
+                            if root.count.unsure > 0: CountTag { text: "没查到"; count: root.count.unsure; tone: Theme.warning; ground: Theme.warning-soft; }
+                            if root.count.failed > 0: CountTag { text: "没填上"; count: root.count.failed; tone: Theme.danger; ground: Theme.danger-soft; }
+                        }
+                    }
+                }
+            }
+            if root.count.total > 0: ScreenResults {
+                vertical-stretch: 1;
+                items: root.items;
+                busy: root.busy;
+            }
+            if root.count.total == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                Muted {
+                    text: root.phase == "error" ? "打开题目页面，让它在最前面，再读一次" : "认出题目后会列在这里";
+                    horizontal-alignment: center;
+                    color: Theme.faint;
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 10px;
+                Muted {
+                    text: root.busy ? "只读你打开的这个页面" : root.hotkey == "" ? "" : root.hotkey + " 再读一次";
+                    color: Theme.faint;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+                if root.busy: AppButton {
+                    text: root.stopping ? "正在停止…" : "停止";
+                    glyph: Icons.stop;
+                    enabled: !root.stopping;
+                    clicked => { root.stop(); }
+                }
+                if !root.busy: AppButton {
+                    text: "重新读题";
+                    glyph: Icons.refresh;
+                    kind: "primary";
+                    clicked => { root.reread(); }
+                }
             }
         }
     }
@@ -197,7 +476,7 @@ export component ScreenPage inherits Rectangle {
                             font-weight: 600;
                         }
                         Muted {
-                            text: "随堂练习、课堂活动和考试：读出页面上的题，作答、填写，查到的够多就交卷。";
+                            text: "随堂练习、课堂活动和考试：读出页面上的题，作答、填写、翻页，查到的够多就交卷。";
                         }
                     }
                     VerticalLayout {
@@ -242,7 +521,7 @@ export component ScreenPage inherits Rectangle {
                     for f in Ctl.screen-fields: FieldRow { f: f; }
                 }
                 Muted {
-                    text: "只在你按快捷键或点“读题”时读一次，不在后台读取屏幕；设置了防截屏的页面不会读取。答案来自“设置 → 答题来源”里的题库或 AI，和自动答题一样不靠猜。考试中使用可能违反学校规定，后果由你自行承担。";
+                    text: "只在你按快捷键或点“读题”时读你打开的页面，一题一页的会自己翻到下一题；不在后台读取屏幕，设置了防截屏的页面不会读取。答案来自“设置 → 答题来源”里的题库或 AI，和自动答题一样不靠猜。考试中使用可能违反学校规定，后果由你自行承担。";
                 }
             }
         }
@@ -277,17 +556,37 @@ export component ScreenPage inherits Rectangle {
                 }
             }
             if Ctl.screen-phase != "": HorizontalLayout {
-                alignment: start;
-                StatusPill {
-                    text: ScreenText.status(Ctl.screen-phase, Ctl.screen-busy);
-                    kind: ScreenText.kind(Ctl.screen-phase, Ctl.screen-busy);
+                vertical-stretch: 0;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    ScreenRing { phase: Ctl.screen-phase; busy: Ctl.screen-busy; count: Ctl.screen-count; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    Label {
+                        text: ScreenText.status(Ctl.screen-phase, Ctl.screen-busy);
+                        font-size: 16px;
+                        font-weight: 700;
+                    }
+                    if Ctl.screen-message != "": Muted {
+                        text: Ctl.screen-message;
+                        min-width: 0px;
+                        color: Ctl.screen-phase == "error" ? Theme.danger : Theme.muted;
+                    }
+                }
+                if Ctl.screen-busy: VerticalLayout {
+                    alignment: center;
+                    AppButton { text: "停止"; glyph: Icons.stop; clicked => { Ctl.screen-stop(); } }
                 }
             }
-            if Ctl.screen-phase != "": ScreenResults {
+            if Ctl.screen-phase != "": Rectangle {
                 vertical-stretch: 1;
-                phase: Ctl.screen-phase;
-                message: Ctl.screen-message;
-                items: Ctl.screen-items;
+                border-radius: Theme.radius;
+                clip: true;
+                ScreenResults { items: Ctl.screen-items; busy: Ctl.screen-busy; ground: Theme.surface-alt; }
             }
         }
     }

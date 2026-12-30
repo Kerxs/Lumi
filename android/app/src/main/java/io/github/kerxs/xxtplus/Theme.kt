@@ -346,7 +346,6 @@ fun AppTheme(content: @Composable () -> Unit) {
     LaunchedEffect(c) {
         // seen while the keyboard or a rotation resizes the window
         window?.setBackgroundDrawable(c.bg.toArgb().toDrawable())
-        ScreenReadService.restyle()
     }
     LaunchedEffect(UiPrefs.theme) { (view.context as? Activity)?.let { UiPrefs.dressStart(it) } }
     // remembered: whoever reads Material's theme is composed again when it is another object

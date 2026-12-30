@@ -3,7 +3,7 @@
 
 import { Theme, Shades, Icons, Curves } from "theme.slint";
 import { Glyph, Label, Muted } from "widgets.slint";
-import { Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider, ScreenItem, SwatchItem } from "ctl.slint";
+import { Ctl, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider, ScreenItem, ScreenCount, SwatchItem } from "ctl.slint";
 import { ScreenPage } from "screenread.slint";
 import { DashboardPage } from "dashboard.slint";
 import { SetupWindow } from "setup.slint";
@@ -15,7 +15,7 @@ import { CourseDialog, PromptDialog, ManualDialog, CloseDialog, UpdateDialog, Ho
 
 export { SetupWindow, UninstallWindow }
 export { ScreenPanel } from "screenread.slint";
-export { Theme, Shades, Icons, Ctl, ScreenItem, SwatchItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
+export { Theme, Shades, Icons, Ctl, ScreenItem, ScreenCount, SwatchItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
 
 component NavTab inherits Rectangle {
     in property <string> text;

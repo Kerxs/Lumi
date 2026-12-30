@@ -13,7 +13,7 @@ xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- sh -c '
     sleep 2
     gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>/dev/null || true
     status=0
-    for mode in "" --paged --partial; do
+    for mode in "" --paged --partial --blocks; do
         python3 "$0/../screen_e2e.py" "$1" "$2" $mode || status=1
         import -window root "$2/screen${mode}.png" 2>/dev/null || true
     done

@@ -2,6 +2,15 @@
 
 import { Choice } from "widgets.slint";
 
+// The questions of a reading: all, those that are settled (on the page or given up), and by outcome.
+export struct ScreenCount {
+    total: int,
+    done: int,
+    filled: int,
+    unsure: int,
+    failed: int,
+}
+
 // One question of 屏幕读题 (screenread.rs): the panel and the 屏幕读题 page.
 export struct ScreenItem {
     no: int,
@@ -407,6 +416,8 @@ export global Ctl {
     in property <string> screen-message;
     in property <[ScreenItem]> screen-items;
     in property <bool> screen-busy;
+    in property <ScreenCount> screen-count;
+    callback screen-stop();
     // 读题 on the page: Lumi goes to the taskbar and reads the window behind it
     callback screen-read();
 }
