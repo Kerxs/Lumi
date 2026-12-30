@@ -500,6 +500,17 @@ fn split(s: &Snapshot) -> Page {
             if let Some(it) = cur.as_mut() {
                 // no words after a letter: the options are pictures
                 let next = (o.letter as u8 + 1) as char;
+                // the row's letter and then the letter itself: its words are still to come (unless the letter is
+                // what the option says)
+                let again = LETTER_ONLY.captures(&t).is_some_and(|c| c[1].starts_with(o.letter));
+                if again
+                    && s.nodes
+                        .get(i + 1)
+                        .is_some_and(|m| !lettered(&label(&m.text), next) && !begins(&clean(&m.text)))
+                {
+                    pending = Some(o);
+                    continue;
+                }
                 if !begins(&t) && LETTER_ONLY.captures(&t).is_none_or(|c| !c[1].starts_with(next)) {
                     o.text = t;
                     o.rect = around(o.rect, n.rect);
@@ -629,7 +640,14 @@ fn split(s: &Snapshot) -> Page {
             // 对 / 错 without letters
             let judging = matches!(it.q.qtype.as_str(), "" | "judgement");
             let pair = |a: bool| s.nodes.iter().skip(i + 1).take(4).any(|m| truthy(&clean(&m.text)) == Some(!a));
-            if judging && truthy(&t).is_some_and(|a| it.opts.len() == 1 || (it.opts.is_empty() && pair(a))) {
+            if judging
+                && truthy(&t).is_some_and(|a| match it.opts.as_slice() {
+                    [] => pair(a),
+                    // not the word of the first one once more
+                    [one] => truthy(&one.text) != Some(a),
+                    _ => false,
+                })
+            {
                 it.opts.push(opt(&t));
                 continue;
             }
@@ -1909,6 +1927,39 @@ mod tests {
         assert_eq!(p.items[4].blanks.len(), 2);
         assert_eq!(p.submit.as_ref().map(|s| s.node.as_str()), Some("sub"));
         assert!(p.next.is_none() && !p.done);
+    }
+
+    /// Chrome on Linux gives a row that can be clicked as a whole and then its pieces again: the 对 of the first row
+    /// was taken for the second option, and 错 clicked on it.
+    #[test]
+    fn a_word_that_is_told_twice_is_one_option() {
+        for rows in [["A对", "B错"], ["A 对", "B 错"], ["A", "B"]] {
+            let s = Snapshot {
+                nodes: vec![
+                    n("k", "text", "判断题"),
+                    n("no", "text", "3."),
+                    n("sc", "text", "(1.0分)"),
+                    n("q", "text", "月球是恒星。"),
+                    n("rowA", "text", rows[0]),
+                    n("a", "text", "A"),
+                    n("at", "text", "对"),
+                    n("rowB", "text", rows[1]),
+                    n("b", "text", "B"),
+                    n("bt", "text", "错"),
+                    n("next", "text", "下一题"),
+                ],
+                ..Default::default()
+            };
+            let mut p = parse(&s);
+            assert_eq!(p.items.len(), 1, "{rows:?}");
+            assert_eq!(p.items[0].q.options, "A. 对\nB. 错", "{rows:?}");
+            p.items[0].answer = Some("false".into());
+            let to = match &fill_actions(&p.items[0])[..] {
+                [Action::Click { node }] => node.clone(),
+                other => panic!("{other:?}"),
+            };
+            assert!(["rowB", "b", "bt"].contains(&to.as_str()), "{rows:?}: {to}");
+        }
     }
 
     #[test]
