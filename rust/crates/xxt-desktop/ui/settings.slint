@@ -375,6 +375,8 @@ export component SettingsPage inherits Rectangle {
     callback update-requested();
     // how much of the top the title bar covers
     in property <length> under: 0px;
+    // how much of the end the tabs cover
+    in property <length> below;
     property <bool> locked: Ctl.running;
     // narrow windows: a narrower menu; wide ones: content keeps a readable width (menu + content centered)
     property <length> menu-width: root.width < 900px ? 184px : 216px;
@@ -446,7 +448,7 @@ export component SettingsPage inherits Rectangle {
                 opacity: root.pick-e;
                 padding-top: root.under + 8px * (1 - root.pick-e);
                 padding-right: 12px;
-                padding-bottom: 12px;
+                padding-bottom: 12px + root.below;
                 spacing: Theme.gap;
                 alignment: start;
                 // ---------- 账号

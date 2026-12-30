@@ -17,44 +17,158 @@ export { SetupWindow, UninstallWindow }
 export { ScreenPanel } from "screenread.slint";
 export { Theme, Shades, Icons, Ctl, ScreenItem, ScreenCount, SwatchItem, TaskItem, LogLine, CourseItem, ManualItem, QuestionItem, VideoItem, MenuEntry, SettingField, ProviderPick, BackupItem, CloudProvider }
 
-component NavTab inherits Rectangle {
-    in property <string> text;
-    in property <string> glyph;
-    in property <bool> current;
-    in property <bool> alert;
-    callback clicked();
-    height: 32px;
-    width: row.preferred-width + 24px;
-    border-radius: 16px;
-    background: current ? Theme.accent-soft : ta.has-hover ? Theme.surface-alt : transparent;
-    animate background { duration: Theme.fast; }
-    row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 6px;
-        alignment: center;
-        Glyph {
-            text: glyph;
-            font-size: 12px;
-            color: current ? Theme.accent : Theme.muted;
-        }
-        Label {
-            text: root.text;
-            color: current ? Theme.accent : Theme.text;
-            font-weight: current ? 600 : 400;
+struct Tab { page: string, text: string, glyph: string }
+
+// The tabs float over the end of the pages, as on a phone. A mark lies around the picture and the name of the open one, flat and calm at
+// rest. With 液态玻璃 it becomes a drop of clear glass under the pointer that swells out of the bar; pulled, or on
+// its way to the tab that was chosen, it stays in the bar and bends what it passes, its edges in colours. As in the
+// Android app (GlassTabs.kt).
+component NavBar inherits Rectangle {
+    property <[Tab]> tabs: Ctl.screen-available ? [
+        { page: "run", text: "课程任务", glyph: Icons.home },
+        { page: "screen", text: "屏幕读题", glyph: Icons.quiz },
+        { page: "settings", text: "设置", glyph: Icons.settings },
+    ] : [
+        { page: "run", text: "课程任务", glyph: Icons.home },
+        { page: "settings", text: "设置", glyph: Icons.settings },
+    ];
+    property <int> count: tabs.length;
+    property <int> index: Ctl.page == "run" ? 0 : Ctl.page == "settings" ? count - 1 : 1;
+    property <length> one: 104px;
+    property <length> gap: 4px;
+    // where the mark is, counted in tabs. Moved step by step (like the pages): an animation of the property
+    // does not let go of it while the pointer pulls
+    property <float> at;
+    property <bool> pulling;
+    property <float> start;
+    property <float> t: 1;
+    function slide() {
+        if (Theme.motion) {
+            root.start = root.at;
+            root.t = 0;
+            slider.running = true;
+        } else {
+            root.at = root.index;
         }
     }
-    if alert: Rectangle {
-        x: parent.width - 10px;
-        y: 4px;
-        width: 7px;
-        height: 7px;
-        border-radius: 3.5px;
-        background: Theme.danger;
+    init => { root.at = root.index; }
+    changed index => { root.slide(); }
+    slider := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            root.t = Math.min(1, root.t + 16ms / 340ms);
+            root.at = root.start + (root.index - root.start) * (1 - Math.pow(1 - root.t, 3));
+            if (root.t >= 1) { self.running = false; }
+        }
+    }
+    property <bool> on-mark;
+    property <bool> held: Theme.glass > 0 && Theme.motion && ta.pressed && on-mark && !pulling;
+    property <bool> away: Theme.glass > 0 && Theme.motion && (pulling || abs(at - index) > 0.02);
+    // 0: the flat mark, 1: the drop
+    property <float> glassy: held || away ? 1 : 0;
+    animate glassy { duration: Theme.fast; easing: Curves.ease; }
+    property <float> swell: held ? 1 : 0;
+    animate swell { duration: Theme.normal; easing: Curves.ease; }
+    property <length> out: 7px * swell;
+
+    width: one * count + 2 * gap;
+    height: 56px;
+    Rectangle {
+        border-radius: 28px;
+        background: Theme.panes > 0 ? transparent : Theme.surface;
+        border-width: Theme.panes > 0 ? 0px : 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.dark ? #00000066 : #00000029;
+        // clear: what goes on under it stays sharp (glass.rs of the patched renderer)
+        backdrop-blur: Theme.panes > 0 ? 0.75px : 0px;
+    }
+    if Theme.panes > 0 && Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: Theme.rim; opacity: 0.6; }
+    if Theme.panes > 0 && !Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: #0000001a; }
+    Rectangle {
+        x: root.gap + root.one * root.at;
+        y: root.gap;
+        width: root.one;
+        height: parent.height - 2 * root.gap;
+        border-radius: self.height / 2;
+        background: Theme.open-tab;
+        opacity: 1 - root.glassy;
+    }
+    for tab[i] in root.tabs: Rectangle {
+        x: root.gap + root.one * i;
+        width: root.one;
+        property <bool> current: root.index == i;
+        VerticalLayout {
+            spacing: 3px;
+            alignment: center;
+            Glyph {
+                text: tab.glyph;
+                font-size: 17px;
+                color: current ? Theme.accent : Theme.muted;
+            }
+            Label {
+                text: tab.text;
+                font-size: 12px;
+                horizontal-alignment: center;
+                color: current ? Theme.accent : Theme.text;
+                font-weight: current ? 600 : 400;
+            }
+        }
+        if tab.page == "settings" && Ctl.settings-alert: Rectangle {
+            x: parent.width / 2 + 9px;
+            y: 9px;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: Theme.danger;
+        }
+    }
+    if root.glassy > 0.01: Rectangle {
+        property <length> long: 8px * (root.away ? 1 : 0);
+        x: root.gap + root.one * root.at - root.out - self.long / 2;
+        y: root.gap - root.out;
+        width: root.one + 2 * root.out + self.long;
+        height: root.height - 2 * root.gap + 2 * root.out;
+        opacity: root.glassy;
+        Rectangle {
+            border-radius: self.height / 2;
+            // tells the renderer how far it is moved or held (glass.rs of the patched renderer)
+            backdrop-blur: root.swell > 0.01 ? 0.2px + 0.1px * root.swell : 0.1px + 0.1px * root.glassy;
+            background: Theme.clear;
+        }
+        if Theme.dark: Rectangle { border-radius: self.height / 2; border-width: 1px; border-color: Theme.rim; }
+        if !Theme.dark: Rectangle { border-radius: self.height / 2; border-width: 1px; border-color: #00000026; }
+    }
+    function tab-at(x: length) -> int {
+        return clamp(floor((x - root.gap) / root.one), 0, root.count - 1);
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.on-mark = root.tab-at(self.mouse-x) == root.index;
+            } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                if (root.pulling) {
+                    root.pulling = false;
+                    Ctl.page = root.tabs[round(root.at)].page;
+                    root.slide();
+                } else if (self.has-hover) {
+                    Ctl.page = root.tabs[root.tab-at(self.mouse-x)].page;
+                }
+            } else if (e.kind == PointerEventKind.cancel && root.pulling) {
+                root.pulling = false;
+                root.slide();
+            }
+        }
+        moved => {
+            if (self.pressed && root.on-mark && (root.pulling || abs((self.mouse-x - self.pressed-x) / 1px) > 5)) {
+                root.pulling = true;
+                slider.running = false;
+                root.at = clamp(root.index + (self.mouse-x - self.pressed-x) / root.one, 0.0, root.count - 1.0);
+            }
+        }
     }
 }
 
@@ -130,6 +244,9 @@ export component AppWindow inherits Window {
     property <length> page-x: 36px * root.page-side * Math.pow(1 - root.page-t, 3);
     property <float> page-e: 1 - Math.pow(1 - Math.min(1, root.page-t * 380 / 240), 3);
 
+    // the room the tabs take from the end of a page, with the gap above them
+    property <length> nav-room: 78px;
+
     property <bool> overlay: Ctl.courses-open || Ctl.prompt-open || Ctl.manual-open || Ctl.close-open
         || Ctl.update-open || Ctl.hotfix-open || Ctl.confirm-open || Ctl.feedback-open || Ctl.picker-open || Ctl.backup-open || Ctl.guide-open;
 
@@ -144,7 +261,7 @@ export component AppWindow inherits Window {
             duration: !Theme.motion ? 0ms : Ctl.leaving ? 170ms : Ctl.max-dip ? 90ms : 220ms;
             easing: Curves.ease;
         }
-    // the pages. With 液态玻璃 the settings go on under the title bar
+    // the pages: what scrolls goes on under the tabs, with 液态玻璃 the settings also under the title bar
     Rectangle {
         y: 0;
         height: parent.height;
@@ -153,7 +270,8 @@ export component AppWindow inherits Window {
             y: 60px;
             opacity: Ctl.page == "run" ? root.page-e : 1;
             width: parent.width - 2 * Theme.edge;
-            height: parent.height - 60px - Theme.edge;
+            height: parent.height - 60px;
+            below: root.nav-room;
             visible: Ctl.page == "run";
             overlay-open: root.overlay || Ctl.page != "run";
             settings-requested => {
@@ -167,7 +285,8 @@ export component AppWindow inherits Window {
             y: 60px;
             opacity: Ctl.page == "screen" ? root.page-e : 1;
             width: parent.width - 2 * Theme.edge;
-            height: parent.height - 60px - Theme.edge;
+            height: parent.height - 60px;
+            below: root.nav-room;
             visible: Ctl.page == "screen";
         }
         SettingsPage {
@@ -176,7 +295,8 @@ export component AppWindow inherits Window {
             under: Theme.panes > 0 ? 60px : 0px;
             opacity: Ctl.page == "settings" ? root.page-e : 1;
             width: parent.width - 2 * Theme.edge;
-            height: parent.height - 60px - Theme.edge + self.under;
+            height: parent.height - 60px + self.under;
+            below: root.nav-room;
             visible: Ctl.page == "settings";
             guide-requested => { Ctl.restart-guide(); }
             update-requested => { Ctl.show-update(); }
@@ -245,31 +365,6 @@ export component AppWindow inherits Window {
                 font-weight: 700;
                 opacity: root.splash-done ? 1 : 0;
             }
-            Rectangle { width: 12px; }
-            if !Ctl.guide-open: HorizontalLayout {
-                spacing: 4px;
-                padding-top: 8px;
-                padding-bottom: 8px;
-                NavTab {
-                    text: "课程任务";
-                    glyph: Icons.home;
-                    current: Ctl.page == "run";
-                    clicked => { Ctl.page = "run"; }
-                }
-                if Ctl.screen-available: NavTab {
-                    text: "屏幕读题";
-                    glyph: Icons.quiz;
-                    current: Ctl.page == "screen";
-                    clicked => { Ctl.page = "screen"; }
-                }
-                NavTab {
-                    text: "设置";
-                    glyph: Icons.settings;
-                    current: Ctl.page == "settings";
-                    alert: Ctl.settings-alert;
-                    clicked => { Ctl.page = "settings"; }
-                }
-            }
             Rectangle { horizontal-stretch: 1; }
             CaptionButton {
                 glyph: Icons.minimize;
@@ -291,6 +386,10 @@ export component AppWindow inherits Window {
             background: Theme.border;
         }
     }
+    if !Ctl.guide-open: NavBar {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 10px;
+    }
     }
 
     if Ctl.courses-open: CourseDialog { }
@@ -306,7 +405,7 @@ export component AppWindow inherits Window {
 
     // toast
     if Ctl.toast != "": Rectangle {
-        y: root.height - 64px;
+        y: root.height - 64px - (Ctl.guide-open ? 0px : root.nav-room - 14px);
         x: (root.width - self.width) / 2;
         height: 36px;
         width: tl.preferred-width + 32px;

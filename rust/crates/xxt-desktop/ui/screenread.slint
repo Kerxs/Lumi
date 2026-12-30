@@ -638,6 +638,8 @@ export component ScreenPanel inherits Window {
 
 // The 屏幕读题 page: how to use it and its settings on the left, the last reading on the right.
 export component ScreenPage inherits Rectangle {
+    // how much of the end the tabs cover
+    in property <length> below;
     property <length> left-w: clamp(root.width * 0.5, min(470px, root.width - 300px - Theme.gap), 680px);
     HorizontalLayout {
         spacing: Theme.gap;
@@ -645,6 +647,7 @@ export component ScreenPage inherits Rectangle {
             width: root.left-w;
             VerticalLayout {
                 spacing: Theme.gap;
+                padding-bottom: root.below;
                 alignment: start;
                 HorizontalLayout {
                     spacing: 10px;
@@ -706,68 +709,72 @@ export component ScreenPage inherits Rectangle {
                 }
             }
         }
-        Card {
+        VerticalLayout {
             horizontal-stretch: 1;
-            title: "上次读题";
-            icon: Icons.log;
-            spacing: 12px;
-            if Ctl.screen-phase == "": VerticalLayout {
-                vertical-stretch: 1;
-                alignment: center;
-                spacing: 10px;
-                HorizontalLayout {
+            padding-bottom: root.below;
+            Card {
+                horizontal-stretch: 1;
+                title: "上次读题";
+                icon: Icons.log;
+                spacing: 12px;
+                if Ctl.screen-phase == "": VerticalLayout {
+                    vertical-stretch: 1;
                     alignment: center;
-                    Rectangle {
-                        width: 52px;
-                        height: 52px;
-                        border-radius: 14px;
-                        background: Theme.accent-soft;
-                        Glyph { text: Icons.quiz; color: Theme.accent; font-size: 22px; }
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 14px;
+                            background: Theme.accent-soft;
+                            Glyph { text: Icons.quiz; color: Theme.accent; font-size: 22px; }
+                        }
                     }
-                }
-                Label {
-                    text: "还没有读过题";
-                    font-size: 15px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                }
-                Muted {
-                    text: "读过一次后，题目、答案和填写结果会列在这里。";
-                    horizontal-alignment: center;
-                }
-            }
-            if Ctl.screen-phase != "": HorizontalLayout {
-                vertical-stretch: 0;
-                spacing: 14px;
-                VerticalLayout {
-                    alignment: center;
-                    ScreenRing { phase: Ctl.screen-phase; busy: Ctl.screen-busy; count: Ctl.screen-count; }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 4px;
                     Label {
-                        text: ScreenText.status(Ctl.screen-phase, Ctl.screen-busy);
-                        font-size: 16px;
-                        font-weight: 700;
+                        text: "还没有读过题";
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
                     }
-                    if Ctl.screen-message != "": Muted {
-                        text: Ctl.screen-message;
-                        min-width: 0px;
-                        color: Ctl.screen-phase == "error" ? Theme.danger : Theme.muted;
+                    Muted {
+                        text: "读过一次后，题目、答案和填写结果会列在这里。";
+                        horizontal-alignment: center;
                     }
                 }
-                if Ctl.screen-busy: VerticalLayout {
-                    alignment: center;
-                    AppButton { text: "停止"; glyph: Icons.stop; clicked => { Ctl.screen-stop(); } }
+                if Ctl.screen-phase != "": HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        ScreenRing { phase: Ctl.screen-phase; busy: Ctl.screen-busy; count: Ctl.screen-count; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        Label {
+                            text: ScreenText.status(Ctl.screen-phase, Ctl.screen-busy);
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        if Ctl.screen-message != "": Muted {
+                            text: Ctl.screen-message;
+                            min-width: 0px;
+                            color: Ctl.screen-phase == "error" ? Theme.danger : Theme.muted;
+                        }
+                    }
+                    if Ctl.screen-busy: VerticalLayout {
+                        alignment: center;
+                        AppButton { text: "停止"; glyph: Icons.stop; clicked => { Ctl.screen-stop(); } }
+                    }
                 }
-            }
-            if Ctl.screen-phase != "": Rectangle {
-                vertical-stretch: 1;
-                border-radius: Theme.radius;
-                clip: true;
-                ScreenResults { items: Ctl.screen-items; busy: Ctl.screen-busy; ground: Theme.surface-alt; }
+                if Ctl.screen-phase != "": Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Theme.radius;
+                    clip: true;
+                    ScreenResults { items: Ctl.screen-items; busy: Ctl.screen-busy; ground: Theme.surface-alt; }
+                }
             }
         }
     }

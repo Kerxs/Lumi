@@ -206,7 +206,7 @@ private struct GlassCard: View {
                 row("极致", "更透", "ultra")
             }
             if prefs.glass != "none" {
-                SwitchRow(label: "底板也用液态玻璃", hint: "底栏和弹窗变成磨砂玻璃；关闭时是实色" + (GlassLook.native ? "（底栏由系统显示，仍是玻璃）" : ""),
+                SwitchRow(label: "底板也用液态玻璃", hint: "底栏变成透明玻璃，弹窗变成磨砂玻璃；关闭时是实色" + (GlassLook.native ? "（底栏由系统显示，仍是玻璃）" : ""),
                           on: Binding { prefs.glassPanes } set: { prefs.glassPanes = $0 })
                 Cell(top: 0) { Hint(GlassLook.native ? "正在使用系统自带的液态玻璃" : "系统没有液态玻璃，正在使用应用内置的") }
             }

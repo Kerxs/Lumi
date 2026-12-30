@@ -8,6 +8,12 @@ use serde_json::Value;
 /// How much white lies over the light, in the dark look and in the light one, whose dark words need more:
 /// 标准, 极致. One recipe measured on a phone's control centre, the same in Glass.kt and glass.rs.
 const OWN: [(f32, f32); 2] = [(0.28, 0.68), (0.20, 0.62)];
+/// The bar and the strip are clear: what goes on under them stays sharp, only this much of a grey (in the light look
+/// of white) lies over it, and their edge parts the colours a little. Measured on the picture of a bar the user chose.
+const CLEAR_OWN: [f32; 2] = [0.72, 0.6];
+const CLEAR_GREY: f32 = 0.21;
+const CLEAR_SOFT: f32 = 0.8;
+const CLEAR_SPLIT: f32 = 0.4;
 /// The edge's width and from how far inside it shows things (dp).
 const BAND: f32 = 14.0;
 const BEND: f32 = 22.0;
@@ -200,11 +206,13 @@ pub fn draw(under: &[u8], width: usize, pane: &Pane) -> Option<(u32, u32, Vec<u8
             .map(|p| [p[0], p[1], p[2]].map(|b| f32::from(b) / 255.0))
             .collect(),
     };
-    // the middle is so soft that a picture of a quarter of the size will do
-    let coarse = ((FROST * pane.unit / 3.0) as usize).clamp(1, 4);
+    let clear = pane.kind != Kind::Dialog;
+    let (soft, edge) = if clear { (CLEAR_SOFT, CLEAR_SOFT) } else { (FROST, EDGE) };
+    // the middle of a dialog is so soft that a picture of a quarter of the size will do
+    let coarse = ((soft * pane.unit / 3.0) as usize).clamp(1, 4);
     let mut frost = page.smaller(coarse);
-    frost.soften(FROST * pane.unit / coarse as f32);
-    page.soften(EDGE * pane.unit);
+    frost.soften(soft * pane.unit / coarse as f32);
+    page.soften(edge * pane.unit);
 
     let unit = pane.unit;
     let short = pane.width.min(pane.height) / 2.0;
@@ -215,8 +223,14 @@ pub fn draw(under: &[u8], width: usize, pane: &Pane) -> Option<(u32, u32, Vec<u8
     let band = (BAND * unit).min(short * 0.84);
     let bend = (BEND * unit).min(short * 2.1);
     let dark = pane.tint & 255 <= 128;
-    let own = if dark { white.0 } else { white.1 };
-    let mixed = |v: f32| v + (1.0 - v) * own;
+    let own = match (clear, dark) {
+        (true, _) => CLEAR_OWN[pane.level - 1],
+        (false, true) => white.0,
+        (false, false) => white.1,
+    };
+    let tint = if clear && dark { CLEAR_GREY } else { 1.0 };
+    let (lively, split) = if clear { (1.0, CLEAR_SPLIT) } else { (LIVELY, SPLIT) };
+    let mixed = |v: f32| v + (tint - v) * own;
     // what the edge shows of a place: never more than the same light in the middle, so that over a plain
     // ground the two are alike
     let shown = |v: f32| (v * KEEP).min(mixed(v));
@@ -240,15 +254,15 @@ pub fn draw(under: &[u8], width: usize, pane: &Pane) -> Option<(u32, u32, Vec<u8
             // how much edge there is: all of it outside, none where the middle begins
             let s = ((depth / band - 0.25) / 0.75).clamp(0.0, 1.0);
             let rim = 1.0 - s * s * (3.0 - 2.0 * s);
-            let calm = if dark { 1.0 - CALM * grey } else { 1.0 };
-            let mut c = [0, 1, 2].map(|i| mixed((grey + (light[i] - grey) * LIVELY).clamp(0.0, 1.0) * calm));
+            let calm = if dark && !clear { 1.0 - CALM * grey } else { 1.0 };
+            let mut c = [0, 1, 2].map(|i| mixed((grey + (light[i] - grey) * lively).clamp(0.0, 1.0) * calm));
             if depth < band {
                 // a quarter circle: flat inside, steep at the very edge
                 let t = 1.0 - depth.max(0.0) / band;
                 let by = (1.0 - (1.0 - t * t).max(0.0).sqrt()) * bend;
                 let mut sum = [0.0f32; 3];
                 for (k, tone) in spectrum {
-                    let by = by * (1.0 + SPLIT * k);
+                    let by = by * (1.0 + split * k);
                     let seen = page.at(place[0] - way[0] * by - 0.5, place[1] - way[1] * by - 0.5);
                     (0..3).for_each(|i| sum[i] += seen[i] * tone[i]);
                 }
@@ -264,7 +278,8 @@ pub fn draw(under: &[u8], width: usize, pane: &Pane) -> Option<(u32, u32, Vec<u8
                 };
                 let on = (1.0 - depth / (0.7 * unit)).clamp(0.0, 1.0).sqrt() * line;
                 let near = (1.0 - depth.max(0.0) / (3.4 * unit)).clamp(0.0, 1.0).powi(2) * soft;
-                let light = 1.0 - (1.0 - on) * (1.0 - near);
+                let less = if clear && dark { 0.6 } else { 1.0 };
+                let light = (1.0 - (1.0 - on) * (1.0 - near)) * less;
                 c = c.map(|v| v + (1.0 - v) * light);
             }
             let byte = |v: f32| (v.clamp(0.0, 1.0) * cover * 255.0 + 0.5) as u8;
@@ -325,10 +340,11 @@ mod tests {
         let mut p = parse(REQUEST).unwrap();
         // the page and the cards of each look
         let (dark, light) = ([0x00, 0x11, 0x1C], [0xF5, 0xFA, 0xFF]);
-        for (kind, tint, own, calm, grounds) in [
-            (Kind::Bar, 0x303030, 0.20, 0.92, dark),
-            (Kind::Dialog, 0x303030, 0.20, 0.92, dark),
-            (Kind::Dialog, 0xFFFFFF, 0.62, 0.0, light),
+        for (kind, tint, own, grey, calm, grounds) in [
+            (Kind::Bar, 0x303030, 0.60, 0.21, 0.0, dark),
+            (Kind::Bar, 0xFFFFFF, 0.60, 1.0, 0.0, light),
+            (Kind::Dialog, 0x303030, 0.20, 1.0, 0.92, dark),
+            (Kind::Dialog, 0xFFFFFF, 0.62, 1.0, 0.0, light),
         ] {
             for under in grounds {
                 (p.kind, p.tint) = (kind, tint);
@@ -337,14 +353,14 @@ mod tests {
                 assert_eq!(pixel(&d, 0, 0), [0; 4], "round corners");
                 let v = f32::from(under) / 255.0;
                 let v = v * (1.0 - calm * v);
-                let want = (v + (1.0 - v) * own) * 255.0;
+                let want = (v + (grey - v) * own) * 255.0;
                 for (x, y) in [(150, 50), (150, 7), (150, 12), (7, 50), (16, 50)] {
                     let c = pixel(&d, x, y);
                     assert!((c[0] as f32 - want).abs() <= 1.5 && c[0] == c[2], "{x} {y}: {c:?} {want}");
                 }
                 if tint == 0x303030 {
                     let (above, side) = (pixel(&d, 150, 0)[0], pixel(&d, 0, 50)[0]);
-                    assert!(above > side + 50 && side as f32 > want, "{above} {side} {want}");
+                    assert!(above > side + 30 && side as f32 > want, "{above} {side} {want}");
                 }
             }
         }
@@ -400,13 +416,15 @@ mod tests {
         }
     }
 
-    /// The edge shows what lies further inside: a white bar there reaches into the edge.
+    /// The edge shows what lies further inside: a white bar there reaches into the edge, its colours a little apart.
     #[test]
     fn the_edge_bends_what_is_under_it() {
         let mut p = parse(REQUEST).unwrap();
         (p.radius, p.level) = (10.0, 2);
-        let with = draw(&page(Some(40..70), 0), WIDTH, &p).unwrap();
+        let with = draw(&page(Some(28..60), 0), WIDTH, &p).unwrap();
         let plain = draw(&page(None, 0), WIDTH, &p).unwrap();
+        let parted = (0..12).any(|x| pixel(&with, x, 50)[0].abs_diff(pixel(&with, x, 50)[2]) > 8);
+        assert!(parted, "no colours at the edge");
         let more = |x: u32| i32::from(pixel(&with, x, 50)[1]) - i32::from(pixel(&plain, x, 50)[1]);
         assert!(
             more(1) > more(8) + 10 && more(45) > 20 && more(200) <= 1,

@@ -1798,6 +1798,10 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
         screen.act(&c.click())?;
         done = wait_for(screen, 8000, false)?.0;
     }
+    if !done {
+        let what = snapshot(screen).map(|s| s.outline()).unwrap_or_default();
+        info!("屏幕读题：点了交卷，没看到交卷成功，窗口里有 {what}");
+    }
     sum.submitted = done;
     sum.message = if sum.submitted {
         telemetry::count("task.screen.submitted");

@@ -166,6 +166,22 @@ export function clearGround(pressed: boolean): string {
   return theme.dark ? (pressed ? '#3DF5F5F5' : '#26F5F5F5') : pressed ? '#1D111111' : '#12111111';
 }
 
+/** Around the open tab at rest: calm and dark, or in a colour its soft shade. */
+export function openTab(): string {
+  return prefs.accent.length > 0 ? theme.c.accentSoft : theme.dark ? '#8C000000' : '#1C111111';
+}
+
+/** The light on the edge of the drop around the open tab; nothing without 液态玻璃. */
+export function shine(): LinearGradientOptions {
+  return {
+    direction: GradientDirection.Bottom,
+    colors: !glass.on ? [[CLEAR_EDGE, 0], [CLEAR_EDGE, 1]] : [['#8CFFFFFF', 0], ['#59FFFFFF', 0.03], ['#0DFFFFFF', 0.09],
+      [CLEAR_EDGE, 0.5], ['#0AFFFFFF', 0.91], ['#59FFFFFF', 0.97], ['#8CFFFFFF', 1]]
+  };
+}
+
+const CLEAR_EDGE: string = '#00FFFFFF';
+
 /** The ground of a button: `color`, with 液态玻璃 in the system's material or with a little light on it. */
 export class Pressable implements AttributeModifier<ButtonAttribute> {
   private glass: boolean = glass.on;

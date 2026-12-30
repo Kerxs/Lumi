@@ -111,7 +111,8 @@ impl Params {
     pub(crate) fn with_lens(mut self, lens: &crate::Lens, center: [f32; 2], half: [f32; 2]) -> Self {
         self.paint_mat[3] = center[0];
         self.paint_mat[7] = center[1];
-        self.paint_mat[11] = lens.gain;
+        // below 0: a drop, and how far it pushes
+        self.paint_mat[11] = lens.drop.map_or(lens.gain, |push| -1.0 - push.max(0.0));
         self.outer_col = [half[0], half[1], lens.radius.min(half[0]).min(half[1]).max(0.0), lens.band];
         self.feather = lens.bend;
         self.conic_start_angle = lens.spread;

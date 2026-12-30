@@ -1,10 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { curves } from '@kit.ArkUI';
 import { PAD, RADIUS, Theme, theme } from '../ui/Theme';
 import { Btn } from '../ui/Components';
 import { Dialogs } from '../ui/Dialogs';
 import { Guide } from '../ui/Guide';
-import { BAR, glass, PAGE, Pane } from '../ui/Glass';
+import { BAR, clearGround, glass, openTab, PAGE, Pane, shine } from '../ui/Glass';
 import { nav, Nav } from '../ui/Nav';
 import { RunPage } from '../ui/RunPage';
 import { SettingsPage } from '../ui/SettingsPage';
@@ -26,6 +27,13 @@ struct Index {
   @Local paint: Theme = theme;
   @Local task: Run = run;
   private follow: number = -1;
+  // the mark in the bar: where it is (0 the first tab, 1 the second), and what is being done with it
+  @Local at: number = 0;
+  @Local across: number = 0;
+  @Local held: boolean = false;
+  @Local away: boolean = false;
+  @Local sliding: boolean = false;
+  private from: number = 0;
   @Local broken: string = '';
 
   aboutToAppear(): void {
@@ -80,20 +88,22 @@ struct Index {
   @Builder
   tab(id: string, label: string, sign: Resource) {
     Column({ space: 2 }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        // a system symbol: characters like ▶ and ⚙ come out as coloured emoji
-        SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : (glass.floats && !nav.wide ? theme.c.muted : theme.c.faint)]).margin({ left: 4, right: 4 })
-        if (id === 'settings' && settings.alerts.length > 0) {
-          Circle({ width: 7, height: 7 }).fill(theme.c.danger)
+      Stack() {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          // a system symbol: characters like ▶ and ⚙ come out as coloured emoji
+          SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : (glass.floats && !nav.wide ? theme.c.muted : theme.c.faint)]).margin({ left: 4, right: 4 })
+          if (id === 'settings' && settings.alerts.length > 0) {
+            Circle({ width: 7, height: 7 }).fill(theme.c.danger)
+          }
         }
-      }
+      }.width(60).height(30)
       Text(label).fontSize(12).fontColor(nav.tab === id ? theme.c.accent : theme.c.muted)
     }
     .justifyContent(FlexAlign.Center)
     .width(nav.wide ? 76 : '50%')
     .height(nav.wide ? 68 : 56)
     .borderRadius(RADIUS)
-    .backgroundColor(nav.wide && nav.tab === id ? theme.c.accentSoft : '#00000000')
+    .backgroundColor(nav.wide && nav.tab === id ? (glass.on ? clearGround(true) : theme.c.accentSoft) : '#00000000')
     .focusable(true)
     .accessibilityGroup(true)
     .accessibilityText(label)
@@ -105,14 +115,96 @@ struct Index {
     })
   }
 
+  /** The mark goes to the open tab. */
+  @Monitor('place.tab')
+  slide(): void {
+    if (this.sliding) {
+      return;
+    }
+    this.away = true;
+    this.getUIContext().animateTo({
+      duration: prefs.motion ? 380 : 0, curve: curves.springMotion(0.38, 0.82), onFinish: () => {
+        this.away = false;
+      }
+    }, () => {
+      this.at = nav.tab === 'settings' ? 1 : 0;
+    });
+  }
+
+  /** On the mark of the open tab, `x` from the start of the bar. */
+  private onMark(x: number): boolean {
+    return glass.on && this.across > 0 && Math.floor(x / (this.across / 2)) === Math.round(this.at);
+  }
+
+  private letGo(): void {
+    this.held = false;
+    if (!this.sliding) {
+      return;
+    }
+    const to = this.at >= 0.5 ? 'settings' : 'run';
+    this.sliding = false;
+    if (nav.tab === to) {
+      this.slide();
+    } else {
+      nav.show(to);
+    }
+  }
+
+  /**
+   * The mark around the picture and the name of the open tab, as high as the bar: flat at rest; a drop of glass
+   * that swells out of the bar under a finger, and stays in it while it is pulled or on its way.
+   */
+  @Builder
+  mark() {
+    Column()
+      .width(this.across / 2 - 8)
+      .height(56)
+      .borderRadius(28)
+      .backgroundColor(this.held || this.away || this.sliding ? clearGround(false) : openTab())
+      .linearGradient(this.held || this.away || this.sliding ? shine() : undefined)
+      .scale(this.held && !this.sliding && prefs.motion ? { x: 1.08, y: 1.36 } : { x: 1, y: 1 })
+      .animation(theme.motion(240))
+      .translate({ x: 4 + this.at * this.across / 2 })
+      .hitTestBehavior(HitTestMode.None)
+  }
+
   @Builder
   tabs() {
-    Row() {
-      this.tab('run', '课程任务', $r('sys.symbol.house'))
-      this.tab('settings', '设置', $r('sys.symbol.gearshape'))
+    Stack({ alignContent: Alignment.Start }) {
+      if (glass.on && this.across > 0) {
+        this.mark()
+      }
+      Row() {
+        this.tab('run', '课程任务', $r('sys.symbol.house'))
+        this.tab('settings', '设置', $r('sys.symbol.gearshape'))
+      }
+      .width('100%')
     }
     .width('100%')
-    .height(glass.floats ? 68 : 'auto')
+    .height(glass.floats ? 68 : glass.on ? 64 : 'auto')
+    .onAreaChange((_: Area, now: Area) => {
+      this.across = Number(now.width);
+      this.at = nav.tab === 'settings' ? 1 : 0;
+    })
+    .onTouch((e: TouchEvent) => {
+      if (e.type === TouchType.Down) {
+        this.held = this.onMark(e.touches[0].x);
+      } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+        this.letGo();
+      }
+    })
+    .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
+      .onActionStart(() => {
+        if (this.held) {
+          this.sliding = true;
+          this.from = this.at;
+        }
+      })
+      .onActionUpdate((e: GestureEvent) => {
+        if (this.sliding) {
+          this.at = Math.min(1, Math.max(0, this.from + e.offsetX / (this.across / 2)));
+        }
+      }))
     .backgroundColor(glass.floats ? '#00000000' : theme.c.surface)
     .border({ width: { top: glass.floats ? 0 : 1 }, color: theme.c.border })
     .expandSafeArea(glass.floats ? [] : [SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])

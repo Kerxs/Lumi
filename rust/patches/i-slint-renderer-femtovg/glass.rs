@@ -18,11 +18,22 @@ pub struct Shape {
     pub own: f32,
 }
 
+/// The strip across the top of the window and the bar with the tabs: clear, what goes on under them is only covered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clear {
+    /// How soft it shows things (a standard deviation).
+    pub soft: f32,
+    pub tint: f32,
+    pub own: f32,
+    pub spread: f32,
+}
+
 /// Lengths in logical pixels, the rest as in [`femtovg::Lens`] and [`femtovg::Frost`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     /// The strip across the top of the window, and the rim of buttons.
     pub strip: Shape,
+    pub clear: Clear,
     /// Dialogs, lists and notes: with words to read.
     pub dialog: Shape,
     /// How far the colors part, as a part of `bend`.
@@ -42,6 +53,19 @@ pub struct Style {
 const DIALOG_RADIUS: f32 = 17.;
 /// A blur softer than this (logical pixels) makes a pane; a button asks for hardly any: it is clear.
 const CLEAR: f32 = 1.;
+
+/// Blurs from here on (logical pixels) up to 0.1 more make a drop that is moved over things, 0.1 to 0.2 more one
+/// that a finger holds; how far past the start says how much of it there is.
+const DROP: f32 = 0.1;
+
+/// A blur like this: the bar with the tabs, a clear pane.
+const BAR: std::ops::Range<f32> = 0.6..0.9;
+
+/// How far a drop is moved and held, 0 to 1.
+fn drop_state(blur: f32) -> Option<(f32, f32)> {
+    let k = (blur - DROP) * 10.;
+    (-0.01..2.01).contains(&k).then(|| if k <= 1. { (k.max(0.), 0.) } else { (0., (k - 1.).min(1.)) })
+}
 
 /// A pane that the system draws, and what stands on it. Physical pixels, from the window's top left.
 pub struct Above {
@@ -135,6 +159,22 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, sigma: f32, scale: f32)
     let half = width.min(height) / 2.;
     // a button lies over nothing but its own ground: it must not be bent past that
     let small = !is_pane(sigma, radius, scale);
+    if let Some((moved, held)) = drop_state(sigma / scale).filter(|_| radius > 0.) {
+        let band = (16. * scale).min(half * 0.6);
+        return (band >= 1.).then(|| femtovg::Lens {
+            radius: radius.min(half).max(1.),
+            band,
+            bend: (30. * scale).min(half * 1.1) * moved,
+            spread: 0.5,
+            gain: 1.,
+            drop: Some(band * 0.35 * held),
+            beyond: 0.,
+            frost: None,
+        });
+    }
+    let bar = BAR.contains(&(sigma / scale));
+    let small = small && !bar;
+    let clear = radius <= 0. || bar;
     let shape = if small || radius <= 0. { style.strip } else { style.dialog };
     let band = (shape.band * scale).min(half * if small { 0.5 } else { 0.84 });
     if band.is_nan() || band < 1. {
@@ -145,16 +185,17 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, sigma: f32, scale: f32)
         radius: radius.min(half).max(1.),
         band,
         bend: (shape.bend * scale).min(half * if small { 0.75 } else { 2.1 }),
-        spread: style.spread,
+        spread: if clear { style.clear.spread } else { style.spread },
+        drop: None,
         gain: if dialog { 1. / (1. - style.dim) } else { 1. },
         beyond: if radius > 0. { 0. } else { 40. * scale },
         frost: (!small).then(|| femtovg::Frost {
-            sigma: style.frost * scale,
-            tint: style.tint,
-            own: shape.own,
+            sigma: if clear { style.clear.soft } else { style.frost } * scale,
+            tint: if clear { style.clear.tint } else { style.tint },
+            own: if clear { style.clear.own } else { shape.own },
             keep: style.keep,
-            lively: style.lively,
-            calm: style.calm,
+            lively: if clear { 1. } else { style.lively },
+            calm: if clear { 0. } else { style.calm },
         }),
     })
 }
@@ -165,6 +206,7 @@ mod tests {
 
     const STYLE: Style = Style {
         strip: Shape { band: 16., bend: 30., own: 0.5 },
+        clear: Clear { soft: 1., tint: 0.3, own: 0.55, spread: 0.4 },
         dialog: Shape { band: 20., bend: 40., own: 0.6 },
         spread: 0.2,
         frost: 10.,
@@ -191,8 +233,16 @@ mod tests {
         assert_eq!(lens(200., 300., 12., 11., 1.).unwrap().gain, 1., "a list");
         let strip = lens(800., 48., 0., 11., 1.).unwrap();
         assert!(strip.beyond > 0., "a strip has only its lower edge");
-        assert_eq!((strip.band, strip.frost.map(|f| f.own)), (16., Some(0.5)));
+        assert_eq!((strip.band, strip.frost.map(|f| (f.own, f.sigma, f.calm))), (16., Some((0.55, 1., 0.))));
         assert_eq!(lens(800., 1., 9., 11., 1.), None);
+        let bar = lens(332., 56., 28., 0.75, 1.).unwrap();
+        assert_eq!((bar.beyond, bar.spread, bar.frost.map(|f| f.own)), (0., 0.4, Some(0.55)));
+        // the drop around the open tab: at rest it bends nothing
+        let drop = |blur: f32| lens(200., 64., 32., blur * 2., 2.).map(|l| (l.bend, l.drop.unwrap())).unwrap();
+        assert_eq!(drop(0.1), (0., 0.));
+        assert!(drop(0.2).0 > 30. && drop(0.2).1 == 0.);
+        assert!(drop(0.3).0 == 0. && drop(0.3).1 > 5.);
+        assert_eq!(chip.drop, None);
         set_style(None);
     }
 

@@ -17,7 +17,6 @@ const MAX_NODES: usize = 6000;
 // AT-SPI StateType bits
 const STATE_ACTIVE: u32 = 1;
 const STATE_CHECKED: u32 = 4;
-const STATE_DEFUNCT: u32 = 6;
 const STATE_EDITABLE: u32 = 7;
 const STATE_FOCUSED: u32 = 12;
 const STATE_SENSITIVE: u32 = 24;
@@ -378,11 +377,10 @@ impl AtspiScreen {
 
 impl Screen for AtspiScreen {
     fn snapshot(&mut self) -> Result<Snapshot, String> {
-        // 下一题 may have loaded a new page: the old one is gone from the window
-        if self.role(&self.doc).is_empty() || self.states(&self.doc) & (1 << STATE_DEFUNCT | 1 << STATE_SHOWING) != 1 << STATE_SHOWING {
-            if let Some(doc) = self.document_in(self.window.clone()) {
-                self.doc = doc;
-            }
+        // 下一题 may have loaded a new page. The browser goes on answering for the old one, as if it still showed:
+        // what counts is which one is in the window now
+        if let Some(doc) = self.document_in(self.window.clone()) {
+            self.doc = doc;
         }
         self.elements.clear();
         let mut nodes = Vec::new();

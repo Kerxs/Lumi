@@ -1,5 +1,5 @@
-//! 液态玻璃 (`Theme.glass`): what floats over the pages (the title bar, dialogs, lists, notices) is a thick
-//! pane of glass. In its middle what passes under it is only a soft light, so that words can be read there;
+//! 液态玻璃 (`Theme.glass`): what floats over the pages (the bar with the tabs, the title bar, dialogs, lists,
+//! notices) is a thick pane of glass. The two bars are clear; in the middle of the others what passes under it is only a soft light, so that words can be read there;
 //! at its round edge it is sharp, bent and parted into its colours. Nothing is painted on the edge, and over
 //! a plain ground edge and middle are alike. Cards and the background stay as they are. The renderer does it
 //! (`rust/patches`: Slint's `backdrop-blur` plus a lens made from the one of Backdrop,
@@ -9,7 +9,7 @@
 
 use crate::app::App;
 use crate::{prefs, Ctl, Theme};
-use i_slint_renderer_femtovg::glass::{self, Shape, Style};
+use i_slint_renderer_femtovg::glass::{self, Clear, Shape, Style};
 use slint::ComponentHandle;
 
 /// The panes, by level: one recipe measured on a phone's control centre, the same in glasspane.rs and Glass.kt.
@@ -30,6 +30,13 @@ fn style(level: i32, dark: bool) -> Option<Style> {
     };
     Some(Style {
         strip: shape,
+        // the bar of the Android app: what goes on under it stays sharp, its edge parts the colours a little
+        clear: Clear {
+            soft: 0.8,
+            tint: if dark { 0.21 } else { 1.0 },
+            own: if level == 1 { 0.72 } else { 0.6 },
+            spread: 0.4,
+        },
         dialog: shape,
         spread: 0.1,
         frost: 16.0,

@@ -251,13 +251,80 @@ extension View {
 struct FloatingBar: View {
     @Binding var tab: Nav.Tab
     let alert: Bool
+    @State private var across: CGFloat = 0
+    @State private var held = false
+    /// Where the mark is while a finger pulls it: 0 the first tab, 1 the second.
+    @State private var pulled: CGFloat?
+    /// On its way to the tab that was chosen.
+    @State private var away = false
+
+    @Environment(\.colorScheme) private var scheme
+
+    /// Around the open tab at rest: calm and dark, or in a colour its soft shade.
+    private var rest: Color {
+        if !Prefs.shared.accent.color.isEmpty { return Theme.accentSoft }
+        return scheme == .dark ? .black.opacity(0.55) : .black.opacity(0.1)
+    }
+
+    private var home: CGFloat { tab == .run ? 0 : 1 }
+
+    private func open(_ mine: Nav.Tab) {
+        guard tab != mine else { return }
+        away = true
+        withAnimation(Prefs.shared.motion ? .spring(response: 0.38, dampingFraction: 0.82) : nil) {
+            tab = mine
+        } completion: {
+            away = false
+        }
+    }
+
+    /// The mark around the picture and the name of the open tab, as high as the bar: flat at rest; a drop of glass
+    /// that swells out of the bar under a finger, and stays in it while it is pulled or on its way.
+    private var mark: some View {
+        let glass = held || away || pulled != nil
+        let swells = held && pulled == nil && Prefs.shared.motion
+        return ZStack {
+            Capsule().fill(rest).opacity(glass ? 0 : 1)
+            Lit(color: Theme.clear(pressed: false)).opacity(glass ? 1 : 0)
+        }
+        .frame(width: max(across / 2, 0), height: 56)
+        .scaleEffect(x: swells ? 1.08 : 1, y: swells ? 1.36 : 1)
+        .animation(Theme.motion(0.24), value: glass)
+        .animation(Theme.motion(0.24), value: swells)
+        .offset(x: (pulled ?? home) * across / 2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var pull: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { it in
+                guard across > 0 else { return }
+                if !held {
+                    guard Int(it.startLocation.x / (across / 2)) == Int(home) else { return }
+                    held = true
+                }
+                if pulled != nil || abs(it.translation.width) > 8 {
+                    pulled = min(max(home + it.translation.width / (across / 2), 0), 1)
+                }
+            }
+            .onEnded { _ in
+                held = false
+                guard let at = pulled else { return }
+                let to: Nav.Tab = at >= 0.5 ? .settings : .run
+                withAnimation(Prefs.shared.motion ? .spring(response: 0.38, dampingFraction: 0.82) : nil) {
+                    pulled = nil
+                    tab = to
+                }
+            }
+    }
 
     private func item(_ name: String, _ icon: String, _ mine: Nav.Tab, dot: Bool = false) -> some View {
         let on = tab == mine
         return Button {
             // the tab that is open goes back to its first page, as in the system's bar
             if on { Nav.shared.pages = [] }
-            tab = mine
+            open(mine)
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 21))
@@ -280,7 +347,10 @@ struct FloatingBar: View {
             item("课程任务", "play.circle", .run)
             item("设置", "gearshape", .settings, dot: alert)
         }
-        .padding(.horizontal, 10)
+        .background(alignment: .leading) { mark }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { across = $0 }
+        .simultaneousGesture(pull)
+        .padding(.horizontal, 6)
         .padding(.vertical, 6)
         .background { DrawnPane(kind: "bar", radius: 34) }
         .frame(maxWidth: 480)

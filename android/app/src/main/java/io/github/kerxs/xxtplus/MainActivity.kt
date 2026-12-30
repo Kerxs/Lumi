@@ -1,5 +1,6 @@
 package io.github.kerxs.xxtplus
 
+import androidx.compose.foundation.layout.requiredSize
 import android.Manifest
 import android.content.Context
 import android.content.IntentFilter
@@ -375,12 +376,14 @@ private fun MainShell(brandHidden: Boolean, reopenGuide: () -> Unit) {
                 .padding(start = Dimens.pad, end = Dimens.pad, top = 10.dp, bottom = if (page == null) 2.dp else 8.dp))
         },
         bottomBar = {
-            if (page == null) Column(Modifier.graphicsLayer { alpha = shell.value }) {
+            val drops = listOf(GlassTab("课程任务", Icons.Filled.PlayCircle),
+                GlassTab("设置", Icons.Filled.Settings, SettingsModel.alerts.isNotEmpty()), GlassTab("权限", Icons.Filled.BatteryChargingFull))
+            if (page != null) Box(Modifier.graphicsLayer { alpha = shell.value }.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
+                GlassTabs(drops, tab, { tab = it }, Modifier.floating(Pill, page, kind = Floats.Bar), page)
+            } else Column(Modifier.graphicsLayer { alpha = shell.value }.background(c.pane)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-                NavigationBar(containerColor = c.pane, content = tabs)
-            } else Box(Modifier.graphicsLayer { alpha = shell.value }.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
-                NavigationBar(Modifier.floating(Pill, page, kind = Floats.Bar).height(72.dp), containerColor = Color.Transparent,
-                    windowInsets = WindowInsets(0), content = tabs)
+                if (UiPrefs.glass == "none") NavigationBar(containerColor = c.pane, content = tabs)
+                else GlassTabs(drops, tab, { tab = it }, Modifier.background(c.pane), null, Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp))
             }
         },
     ) { padding ->

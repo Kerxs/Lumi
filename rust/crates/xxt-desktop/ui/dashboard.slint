@@ -436,6 +436,8 @@ export component DashboardPage inherits Rectangle {
     callback settings-requested();
     callback stop-requested();
     in property <bool> overlay-open;
+    // how much of the end the tabs cover: only what scrolls goes on there, the video is a window of the system's
+    in property <length> below;
     HorizontalLayout {
         spacing: Theme.gap;
         // When everything fits, the column is exactly the window's height (nothing scrolls, as
@@ -451,6 +453,7 @@ export component DashboardPage inherits Rectangle {
             width: left-scroll.width;
             height: left-scroll.content-height;
             spacing: Theme.gap;
+            padding-bottom: root.below;
             HorizontalLayout {
                 spacing: 10px;
                 VerticalLayout {
@@ -581,11 +584,14 @@ export component DashboardPage inherits Rectangle {
             }
         }
         }
-        VisualPanel {
+        VerticalLayout {
             horizontal-stretch: 1;
-            avail: root.width - root.left-w - Theme.gap;
-            min-width: 280px;
-            suspended: root.overlay-open;
+            padding-bottom: root.below;
+            VisualPanel {
+                avail: root.width - root.left-w - Theme.gap;
+                min-width: 280px;
+                suspended: root.overlay-open;
+            }
         }
     }
 }

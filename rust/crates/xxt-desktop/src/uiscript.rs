@@ -1,6 +1,6 @@
 //! Test driver for screenshots (never used by people): `XXTPLUS_UI_SCRIPT` holds steps separated
 //! by `;`, run one every 700 ms. Steps: `page=run|settings`, `section=<id>`, `theme=light|dark`,
-//! `pref=<key>:<value>`, `scroll=<px>` (a turn of the wheel over the page),
+//! `pref=<key>:<value>`, `scroll=<px>` (a turn of the wheel over the page), `pointer=down|move|up:<x>,<y>`,
 //! `guide`, `guide-next`, `guide-close`, `dialog=courses|prompt|manual|close|update|picker`,
 //! `close-dialogs`, `fake-run` (sample tasks, logs and a quiz), `splash` (show the start-up splash
 //! again), `snap=<file.png>`, `quit`.
@@ -159,6 +159,23 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
                 delta_x: 0.0,
                 delta_y: v.parse().unwrap_or(0.0),
             });
+        }
+        // `pointer=down:640,24`, then `move:` and `up:` (logical pixels)
+        "pointer" => {
+            let Some((what, at)) = v.split_once(':') else { return };
+            let Some((x, y)) = at.split_once(',') else { return };
+            let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) else {
+                return;
+            };
+            let position = slint::LogicalPosition::new(x, y);
+            let button = slint::platform::PointerEventButton::Left;
+            let w = a.w.window();
+            w.dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+            match what {
+                "down" => w.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button }),
+                "up" => w.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button }),
+                _ => {}
+            }
         }
         "snap" => snap(a, v),
         // the 屏幕读题 panel with a made-up reading: screen-demo=start|small|done|error, then snap-panel=x.png

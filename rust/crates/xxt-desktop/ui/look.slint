@@ -171,7 +171,7 @@ export component GlassRows inherits VerticalLayout {
     }
     if Ctl.glass != "none" && !Ctl.glass-failed: SwitchRow {
         label: "底板也用液态玻璃";
-        hint: root.narrow ? "标题栏、弹窗变成磨砂玻璃" : "标题栏、弹窗和读题窗变成磨砂玻璃，透出下面的颜色。关闭时底板是实色";
+        hint: root.narrow ? "底栏、标题栏变透明，弹窗变成磨砂玻璃" : "底栏和标题栏变成透明玻璃，弹窗和读题窗变成磨砂玻璃，透出下面的内容。关闭时底板是实色";
         checked: Ctl.glass-panes;
         toggled(v) => { Ctl.set-pref("ui/glassPanes", v ? "true" : "false"); }
     }

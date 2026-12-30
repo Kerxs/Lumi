@@ -143,7 +143,7 @@ fun LookCards() {
         }
         if (UiPrefs.glass != "none") {
             RowDivider()
-            SwitchRow("底板也用液态玻璃", "底栏、标题栏、弹窗和读题卡变成磨砂玻璃，透出下面的颜色。关闭时底板是实色", UiPrefs.glassPanes) { set { UiPrefs.glassPanes = it } }
+            SwitchRow("底板也用液态玻璃", "底栏和标题栏变成透明玻璃，弹窗和读题卡变成磨砂玻璃，透出下面的内容。关闭时底板是实色", UiPrefs.glassPanes) { set { UiPrefs.glassPanes = it } }
         }
         val limits = glassLimits()
         if (UiPrefs.glass != "none" && limits.isNotEmpty()) Cell { Text(limits, color = c.warning, fontSize = 12.sp, lineHeight = 17.sp) }

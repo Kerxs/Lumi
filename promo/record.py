@@ -322,7 +322,7 @@ def demo(theme: str) -> None:
         time.sleep(0.8)
         app.glide((420, 760), 1.2)          # tasks and log, network drop
         time.sleep(9.0)
-        app.press("设置", "nav-settings", dur=0.9, where=lambda r: r[1] < 70)
+        app.press("设置", "nav-settings", dur=0.9, where=lambda r: r[1] > 500)
         time.sleep(1.0)
         app.press("自动完成", "auto", dur=0.8)
         time.sleep(2.0)
@@ -330,7 +330,7 @@ def demo(theme: str) -> None:
         time.sleep(1.0)
         app.press("深色" if theme == "light" else "浅色", "dark", dur=0.8)
         time.sleep(1.6)
-        app.press("课程任务", "nav-run", dur=0.9, where=lambda r: r[1] < 70)
+        app.press("课程任务", "nav-run", dur=0.9, where=lambda r: r[1] > 500)
         time.sleep(3.5)
         app.mark("end")
         app.stop()
@@ -392,7 +392,7 @@ def tutorial() -> None:
         app.press("开始运行", "start", dur=1.0)
         time.sleep(7.0)
         # settings can be changed any time and save themselves
-        app.press("设置", "settings", dur=0.9, where=lambda r: r[1] < 70)
+        app.press("设置", "settings", dur=0.9, where=lambda r: r[1] > 500)
         time.sleep(1.2)
         app.press("自动完成", "settings-auto", dur=0.8)
         time.sleep(2.4)
@@ -504,7 +504,7 @@ def shots() -> None:
             app.press("停止", dur=0.01, where=lambda r: r[1] > 300)   # the confirmation
             app.find("开始运行", timeout=30)
             time.sleep(1.0)
-            app.press("设置", dur=0.01, where=lambda r: r[1] < 70)
+            app.press("设置", dur=0.01, where=lambda r: r[1] > 500)
             for name, label in [("account", "账号"), ("tiku", "答题来源"), ("auto", "自动完成"), ("data", "数据与隐私")]:
                 app.press(label, dur=0.01, where=lambda r: r[0] < 700)
                 time.sleep(0.8)

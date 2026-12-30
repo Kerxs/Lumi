@@ -17,6 +17,9 @@ pub struct Lens {
     pub spread: f32,
     /// What is seen through it is made this much brighter: 1 for as it is, more when it was dimmed.
     pub gain: f32,
+    /// A drop that is moved over things: it bends them at its sides, above and below hardly, and pushes what
+    /// is at its edge this far in. Its `gain` counts as 1, and it has no frost.
+    pub drop: Option<f32>,
     /// How far the pane goes on beyond the path to the left, to the right and above: only the lower
     /// edge is one of glass then, as for a strip across a window. 0 for a whole pane.
     pub beyond: f32,
@@ -66,7 +69,7 @@ impl Extra {
 
 impl Lens {
     fn reach(&self) -> f32 {
-        self.bend.abs() * (1.0 + self.spread.abs())
+        self.bend.abs().max(self.drop.unwrap_or(0.0).abs()) * (1.0 + self.spread.abs())
     }
 }
 

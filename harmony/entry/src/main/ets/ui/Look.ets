@@ -405,7 +405,7 @@ export struct LooksPage {
         }
         if (glass.on) {
           SwitchRow({
-            label: '底板也用液态玻璃', hint: '底栏和弹窗变成磨砂玻璃；关闭时是实色', value: prefs.glassPanes, change: (on: boolean) => {
+            label: '底板也用液态玻璃', hint: '底栏变成透明玻璃，弹窗变成磨砂玻璃；关闭时是实色', value: prefs.glassPanes, change: (on: boolean) => {
               prefs.glassPanes = on;
               prefs.save();
               glass.moving();

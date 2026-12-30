@@ -21,6 +21,8 @@ export global Theme {
     in-out property <bool> glass-native: false;
     // how soft the edge of a pane shows what is under it; its middle is much softer (glass.rs)
     out property <length> blur-over: panes == 0 ? 0px : 11px;
+    // around the open tab at rest: calm and dark, or in a colour its soft shade
+    out property <color> open-tab: accent != text ? accent-soft : dark ? #0000008c : #0000001c;
     // 界面动画 off: every transition is instant
     in-out property <bool> motion: true;
     // false while the window is hidden or minimized: endless animations stop

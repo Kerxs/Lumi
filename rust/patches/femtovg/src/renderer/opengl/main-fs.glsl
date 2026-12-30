@@ -456,7 +456,10 @@ vec4 renderLens(vec2 pos) {
     vec2 at = pos - lensCenter;
     float depth = max(-sdroundrect(at, lensHalf, lensRadius), 0.0);
     vec4 flat_ = blurTap(pos);
-    vec3 light = min(flat_.rgb * lensGain, vec3(1.0));
+    // a drop that is moved over things, see Lens::drop
+    bool drop = lensGain < 0.0;
+    float gain = drop ? 1.0 : lensGain;
+    vec3 light = min(flat_.rgb * gain, vec3(1.0));
     vec3 ground = vec3(0.0);
     float rim = 1.0;
     if (lensFrosted > 0.5) {
@@ -473,6 +476,7 @@ vec4 renderLens(vec2 pos) {
     float x = 1.0 - depth / lensBand;
     float bend = (1.0 - sqrt(max(1.0 - x * x, 0.0))) * lensBend;
     vec2 outward = lensGradient(at, lensRadius);
+    if (drop) bend = bend * (1.0 - 0.8 * abs(outward.y)) + (lensGain + 1.0) * (1.0 - smoothstep(0.6 * lensBand, lensBand, depth));
     vec3 seen = vec3(0.0);
     vec3 sum = vec3(0.0);
     float alpha = 0.0;
@@ -484,7 +488,7 @@ vec4 renderLens(vec2 pos) {
         sum += tone;
         alpha += tap.a;
     }
-    seen = min(seen / sum * lensGain, vec3(1.0));
+    seen = min(seen / sum * gain, vec3(1.0));
     if (lensFrosted > 0.5) seen = min(ground + rim * lensShown(seen), vec3(1.0));
     return vec4(seen, alpha / 15.0);
 }
