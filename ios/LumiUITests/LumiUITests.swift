@@ -157,7 +157,8 @@ final class LumiUITests: XCTestCase {
         sleep(1)
         picture("glass page " + (own ? "own" : "system"))
         let last = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '运行结束提醒'")).firstMatch
-        for _ in 0..<4 where !last.isHittable { app.swipeUp() }
+        // to the very end of the page: a row that shows below the bar can be touched before that
+        for _ in 0..<6 where !last.isHittable || last.frame.maxY >= tabs.frame.maxY { app.swipeUp() }
         XCTAssertTrue(last.isHittable)
         XCTAssertLessThan(last.frame.maxY, tabs.frame.maxY)
         app.navigationBars.buttons.firstMatch.tap()

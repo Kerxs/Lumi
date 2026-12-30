@@ -1329,6 +1329,13 @@ fn put(screen: &mut dyn Screen, it: &mut Item, how: How, before: Option<Tints>, 
         }
     }
     let clicked = if by_look { to_click(it) } else { vec![] };
+    debug!(
+        "屏幕读题：第 {} 题（{}）答案 {:?}，点第 {clicked:?} 个，选项在 {:?}",
+        it.q.id,
+        it.q.qtype,
+        it.answer,
+        it.opts.iter().map(|o| o.rect).collect::<Vec<_>>()
+    );
     for (i, a) in fill_actions(it).iter().enumerate() {
         if let Err(e) = screen.act(a) {
             warn!("屏幕读题：第 {} 题填写失败：{e}", it.q.id);
@@ -1717,7 +1724,13 @@ pub fn run(screen: &mut dyn Screen, tiku: &Tiku, opts: Options, stopped: &dyn Fn
     } else if !opts.auto_submit {
         Some(format!("已填写 {} 题，请检查后自己交卷", filled + unconfirmed))
     } else if failed > 0 {
-        Some(format!("有 {failed} 题没填上，请补完后自己交卷"))
+        let nos: Vec<String> = (1..)
+            .zip(&all)
+            .filter(|(_, i)| i.state == State::Failed)
+            .take(5)
+            .map(|(n, _)| n.to_string())
+            .collect();
+        Some(format!("有 {failed} 题没填上（第 {} 题），请补完后自己交卷", nos.join("、")))
     } else if partial > 0 {
         Some(format!("有 {partial} 题的空没有全部查到答案，请补完后自己交卷"))
     } else if unconfirmed > 0 {

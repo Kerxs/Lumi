@@ -43,6 +43,11 @@ def main():
     page = open(os.path.join(PAGES, name), "rb").read()
     answers = BLOCK_ANSWERS if blocks else dict(list(ANSWERS.items())[:2]) if args.partial else ANSWERS
     submitted, asked, state = [], [], [{}]
+    # what the page itself saw: every click with its place and target, every change of the answers
+    seen, began = [], time.time()
+    head, tail = page.rsplit(b"</body>", 1)
+    page = head + b"""<script>addEventListener('mousedown', e => fetch('/seen', { method: 'POST', keepalive: true,
+      body: JSON.stringify([location.search, e.clientX, e.clientY, (e.target.innerText || e.target.tagName).slice(0, 20)]) }), true);</script></body>""" + tail
     opened = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -66,8 +71,12 @@ def main():
             if self.path.startswith("/submit"):
                 submitted.append(json.loads(body))
                 return self.send(b"{}", "application/json")
+            if self.path.startswith("/seen"):
+                seen.append([round(time.time() - began, 2)] + json.loads(body))
+                return self.send(b"{}", "application/json")
             if self.path.startswith("/state"):
                 state[0] = json.loads(body)
+                seen.append([round(time.time() - began, 2), "answers", body])
                 return self.send(b"{}", "application/json")
             q = json.loads(body).get("question", "")
             asked.append(q)
@@ -85,7 +94,7 @@ def main():
 
     tmp = tempfile.mkdtemp(prefix="lumi-screen-")
     env = dict(os.environ, CHAOXING_DESKTOP_SETTINGS_ORG="LumiScreenTest", XXTPLUS_TELEMETRY_URL="off",
-               XXTPLUS_HOTFIX="off", XXTPLUS_NO_KEYRING="1")
+               XXTPLUS_HOTFIX="off", XXTPLUS_NO_KEYRING="1", XXTPLUS_CORE_LOG="1")
     if os.name == "nt":
         env.update(APPDATA=os.path.join(tmp, "roaming"), LOCALAPPDATA=os.path.join(tmp, "local"),
                    XXTPLUS_WINDOW_POS="20000,20000")
@@ -146,7 +155,7 @@ provider =
         for folder, _, files in os.walk(data):
             for name_ in sorted(f for f in files if f.endswith(".log") and f != "gui.log"):
                 core += open(os.path.join(folder, name_), encoding="utf-8", errors="replace").read()[-6000:]
-        result = {"core_log": core, "front": front, "asked": asked, "submitted": submitted, "state": state[0], "seconds": took, "gui_log": log[-2000:]}
+        result = {"seen": seen, "core_log": core, "front": front, "asked": asked, "submitted": submitted, "state": state[0], "seconds": took, "gui_log": log[-2000:]}
         with open(os.path.join(args.out, "screen-e2e%s%s%s-%d.json" % ("-paged" if args.paged else "", "-partial" if args.partial else "", "-picture" if args.picture else "-blocks" if blocks else "", time.time())),
                   "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=1)

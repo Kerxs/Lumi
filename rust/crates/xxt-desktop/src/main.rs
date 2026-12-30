@@ -380,6 +380,11 @@ fn main() {
         })
     });
     gui_log(&format!("start Lumi 课光 {}", app::APP_VERSION));
+    // tests: what the core notes in the window's own process (屏幕读题) goes to a file too
+    #[cfg(debug_assertions)]
+    if std::env::var_os("XXTPLUS_CORE_LOG").is_some() {
+        xxt_core::log::init_file(&app::data_dir());
+    }
     // an installed copy that lost its 应用和功能 entry (or it is old / points elsewhere) gets it back
     #[cfg(windows)]
     if installed() {
