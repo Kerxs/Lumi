@@ -238,7 +238,7 @@ fun AppRoot(splash: Boolean) {
                 val brandHidden = phase != SplashPhase.Done
                 PageSwitch(target = onboarded, index = { if (it) 1 else 0 }) { done ->
                     if (!done) {
-                        OnboardingScreen(brandHidden, order = guide.first, newOnly = guide.second, onDone = {
+                        OnboardingScreen(brandHidden, plan = guide, onDone = {
                             Guide.finish(ctx)
                             guide = Guide.plan(ctx)
                         })

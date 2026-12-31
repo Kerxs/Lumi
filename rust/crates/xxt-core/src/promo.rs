@@ -21,7 +21,7 @@ pub fn active() -> bool {
 /// The answer-source page's model list (no request to the AI provider).
 pub fn models() -> Vec<String> {
     std::thread::sleep(std::time::Duration::from_millis(700));
-    vec!["deepseek-chat".into(), "deepseek-reasoner".into()]
+    vec!["qwen-plus".into(), "qwen-max".into(), "deepseek-v3".into()]
 }
 
 /// The courses 识别课程 finds.

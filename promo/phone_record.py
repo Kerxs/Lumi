@@ -1,8 +1,8 @@
 """Screen recordings of the phone app on the emulator, for the promo videos.
 
   python phone_record.py build                 promo debug APK + test APK (gradle -Pxxtplus.promo=true)
-  python phone_record.py demo [dark]           running panel: 开始运行, video, quiz, network drop, settings
-  python phone_record.py tutorial              guide (welcome & disclaimer, account, answer source,
+  python phone_record.py demo [light]          running panel: 开始运行, video, quiz, network drop, settings
+  python phone_record.py tutorial              guide (welcome & disclaimer, look, account, answer source,
                                                permissions), 识别课程, 开始运行
   python phone_record.py shots                 screenshots (shots/phone/*.png)
   python phone_record.py probe [guide]         prints the visible texts and their bounds
@@ -76,13 +76,17 @@ def prepare(theme: str, guide: bool) -> None:
     if uid:
         sh(f"cmd netpolicy add restrict-background-whitelist {uid.group(1)}", check=False)
     sh("settings put system show_touches 0", check=False)
+    sh("svc wifi enable; svc data enable", check=False)       # the lectures; a test of 断网 may have left it off
+    # this system draws the status bar half cut after a start; another cutout and back sets it right
+    hole = "com.android.internal.display.cutout.emulation.hole"
+    sh(f"cmd overlay enable {hole}; sleep 3; cmd overlay disable {hole}; sleep 3", check=False)
     sh("cmd statusbar collapse", check=False)     # a failed run can leave the notification shade open
     # the emulator's own notices (open Wi-Fi, serial console) stay out of the shade for the recording
     sh("settings put global wifi_networks_available_notification_on 0", check=False)
     for key in sh("cmd notification list", check=False).split():
         if f"|{PKG}|" not in key:
             sh(f"cmd notification snooze --for 3600000 '{key}'", check=False)
-    prefs = {"telemetry_asked": "true", "theme": theme}
+    prefs = {"telemetry_asked": "true", "theme": theme, "glass": "ultra"}
     ints = {}
     if not guide:                       # the tutorial ticks 自启动 itself on the permissions page
         prefs["autostart_confirmed"] = "true"
@@ -107,9 +111,10 @@ def write_config() -> None:
     cfg.set("common", "username", "13800000000")
     cfg.set("common", "password", "promo-demo-only")
     cfg.set("tiku", "provider", "AI")
-    cfg.set("tiku", "endpoint", "https://api.deepseek.com/v1")
+    cfg.set("tiku", "endpoint", "https://dashscope.aliyuncs.com/compatible-mode/v1")
     cfg.set("tiku", "key", "sk-promo-demo-only")
-    cfg.set("tiku", "model", "deepseek-chat")
+    cfg.set("tiku", "model", "qwen-plus")
+    cfg.set("screen", "enabled", "true")
     buf = io.StringIO()
     cfg.write(buf)
     put_file("files/config.ini", buf.getvalue())
@@ -158,9 +163,14 @@ class NoKeyboard:
         self.enabled = [l.strip() for l in sh("ime list -s", check=False).splitlines() if l.strip()]
         for i in self.enabled:
             sh(f"ime disable {i}", check=False)
+        # the last one cannot be disabled: it stays away while there is a hardware keyboard (the emulator has one)
+        self.soft = sh("settings get secure show_ime_with_hard_keyboard", check=False).strip()
+        sh("settings put secure show_ime_with_hard_keyboard 0", check=False)
         return self
 
     def __exit__(self, *exc):
+        if self.soft in ("0", "1"):
+            sh(f"settings put secure show_ime_with_hard_keyboard {self.soft}", check=False)
         for i in self.enabled:
             sh(f"ime enable {i}", check=False)
         if self.default and self.default != "null":
@@ -243,7 +253,7 @@ def shots() -> None:
             res = instrument("shots")
             if "OK (1 test)" not in res:
                 raise RuntimeError("promo script failed:\n" + res[-3000:])
-        for name in ("tasks", "quiz", "log", "settings", "auto", "data"):
+        for name in ("tasks", "quiz", "log", "settings", "auto", "data", "models", "look", "screen"):
             data = subprocess.run([ADB, "exec-out", "run-as", PKG, "cat", f"cache/promo-shots/{name}.png"],
                                   capture_output=True, check=True).stdout
             if not data.startswith(bytes([0x89]) + b"PNG"):
@@ -270,9 +280,9 @@ def main() -> None:
     if mode == "build":
         build()
     elif mode == "demo":
-        record("demo" + ("-dark" if arg == "dark" else ""), "demo", theme=arg or "light")
+        record("demo" + ("-light" if arg == "light" else ""), "demo", theme=arg or "dark")
     elif mode == "tutorial":
-        record("tutorial", "tutorial", guide=True)
+        record("tutorial", "tutorial", theme="dark", guide=True)
     elif mode == "shots":
         shots()
     elif mode == "probe":

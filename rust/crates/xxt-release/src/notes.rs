@@ -44,7 +44,7 @@ const DOWNLOADS: [Download; 6] = [
         runs_on: "Apple Silicon · Intel",
         color: "0d1117",
         logo: "?logo=apple&logoColor=white",
-        help: "11 及以上，拖进“应用程序”；第一次打开被拦下时，到“系统设置 → 隐私与安全性”里点“仍要打开”。",
+        help: "测试版，还没有在真机上验证过。11 及以上，拖进“应用程序”；第一次打开被拦下时，到“系统设置 → 隐私与安全性”里点“仍要打开”。",
     },
     Download {
         system: "Linux",
@@ -62,7 +62,7 @@ const DOWNLOADS: [Download; 6] = [
         runs_on: "iOS 17+",
         color: "0a84ff",
         logo: "?logo=apple&logoColor=white",
-        help: "安装包没有签名，要用自己的 Apple ID 签名安装，见 [步骤]({blob}/ios/README.md)。",
+        help: "测试版，还没有在真机上验证过。安装包没有签名，要用自己的 Apple ID 签名安装，见 [步骤]({blob}/ios/README.md)。",
     },
     Download {
         system: "鸿蒙",
@@ -71,7 +71,7 @@ const DOWNLOADS: [Download; 6] = [
         runs_on: "ARM64",
         color: "cf0a2c",
         logo: "?logo=harmonyos&logoColor=white",
-        help: "HarmonyOS 5.0 及以上的手机、平板和电脑；安装包没有签名，要用自己的华为账号签名安装，见 [步骤]({blob}/harmony/README.md)。",
+        help: "测试版，还没有在真机上验证过。HarmonyOS 5.0 及以上的手机、平板和电脑；安装包没有签名，要用自己的华为账号签名安装，见 [步骤]({blob}/harmony/README.md)。",
     },
 ];
 

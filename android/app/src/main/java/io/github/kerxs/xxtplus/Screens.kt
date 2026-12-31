@@ -247,7 +247,7 @@ private fun StepIndicator(count: Int, step: Int) {
  * the notification permission is part of 权限设置.
  */
 @Composable
-fun OnboardingScreen(brandHidden: Boolean, order: List<Int>, newOnly: Boolean = false, onDone: () -> Unit) {
+fun OnboardingScreen(brandHidden: Boolean, plan: Pair<List<Int>, Boolean>, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val c = X.colors
     val scope = rememberCoroutineScope()
@@ -263,8 +263,9 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int>, newOnly: Boolean = 
             SettingsModel.values["common.telemetry"] = "true"
         }
     }
-    // `order`: the pages shown this time (Guide.plan); `pos` walks through it, `step` is the page.
-    val pages = order
+    // the pages shown this time (Guide.plan); `pos` walks through them, `step` is the page. Kept as they
+    // were at first: when the guide ends the plan is empty at once, and this still slides away.
+    val (pages, newOnly) = remember { plan }
     var pos by rememberSaveable { mutableIntStateOf(0) }
     val step = pages[pos.coerceIn(0, pages.lastIndex)]
     var typed by rememberSaveable { mutableStateOf("") }

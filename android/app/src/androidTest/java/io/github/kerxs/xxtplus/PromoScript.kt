@@ -138,6 +138,14 @@ class PromoScript {
         box.text = DISCLAIMER
         pause(1.2)
         tap(text("下一步"), "next-1")
+        pause(1.6)
+        // 外观
+        mark("look")
+        tap(text("浅色"), "look-light")
+        pause(1.0)
+        tap(text("深色"), "look-dark")
+        pause(1.0)
+        tap(text("下一步"), "next-look")
         pause(1.4)
         // 账号
         typeInto("手机号", "account-user", "13800000000", cps = 10.0)
@@ -153,15 +161,15 @@ class PromoScript {
         pause(1.0)
         tap(text("国内服务"), "region")
         pause(0.9)
-        tap(text("DeepSeek"), "deepseek")
+        tap(text("通义千问（阿里云百炼）"), "service")
         pause(1.0)
         val key = find(By.clazz("android.widget.EditText").hasDescendant(By.textContains("API Key")))
         tapAt(key, "api-key")
         pause(0.5)
         key.text = "sk-7f3a9c2e5b8d41f6a0c4e9b2d7f1a3c8"   // pasted (made up; nothing is sent)
         pause(2.0)
-        scrollTo(text("deepseek-chat"))
-        tap(text("deepseek-chat"), "model")
+        scrollTo(text("qwen-plus"))
+        tap(text("qwen-plus"), "model")
         pause(1.0)
         scrollTo(text("测试一下"))
         tap(text("测试一下"), "test")
@@ -189,7 +197,7 @@ class PromoScript {
         tap(text("开始运行"), "start")
         pause(2.0)
         tap(text("视频"), "tab-video")
-        pause(6.0)
+        pause(5.8)
         // the run's notification: pause and stop from there too
         notificationShade("notify")
         pause(2.6)
@@ -204,7 +212,7 @@ class PromoScript {
         tap(text("开始运行"), "start")
         pause(1.0)
         tap(text("视频"), "tab-video")         // the lecture plays in the preview
-        pause(6.2)
+        pause(5.8)
         tap(text("答题"), "tab-work")          // 查找中 → answers (题库 / AI) → 100 分
         pause(7.6)
         tap(text("视频"), "tab-video-2")
@@ -223,11 +231,16 @@ class PromoScript {
         tap(text("设置"), "nav-settings")
         pause(1.2)
         tap(text("外观与动画"), "look")
-        pause(1.0)
-        find(text("深色"))
-        // the row: the first one may be what is chosen now, beside the picture
-        tapAt(device.findObjects(text("深色")).last(), "dark")
-        pause(1.6)
+        pause(1.2)
+        scrollTo(By.desc("粉"))
+        tap(By.desc("蓝"), "colour-1")
+        pause(0.8)
+        tap(By.desc("粉"), "colour-2")
+        pause(0.8)
+        tap(By.desc("绿"), "colour-3")
+        pause(0.8)
+        tap(By.desc("黑白"), "dark")
+        pause(1.2)
         device.pressBack()
         pause(0.8)
         tap(text("课程任务"), "nav-run")
@@ -281,9 +294,33 @@ class PromoScript {
         snap("auto")
         device.pressBack()
         pause(1.0)
+        // the model list with three chosen
+        tap(text("答题来源"))
+        pause(1.5)
+        scrollTo(text("qwen-max"))
+        addModels()
+        snap("models")
+        device.pressBack()
+        pause(1.0)
+        tapAt(scrollTo(text("屏幕读题")))
+        pause(1.5)
+        snap("screen")
+        device.pressBack()
+        pause(1.0)
+        tapAt(scrollTo(text("外观与动画")))
+        pause(1.5)
+        snap("look")
+        device.pressBack()
+        pause(1.0)
         tapAt(scrollTo(text("数据与隐私")))
         pause(1.5)
         snap("data")
+    }
+
+    /** Two more models of the list, after the chosen one. */
+    private fun addModels() = listOf("qwen-max", "deepseek-v3").forEach {
+        tap(By.desc("添加 $it"), "add-model")
+        pause(0.8)
     }
 
     private fun snap(name: String) {

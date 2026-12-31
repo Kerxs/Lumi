@@ -5,9 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumi 课光</title>
   <meta name="description" content="自动化客户端：视频、章节检测、课件、直播和作业自动完成。Windows、Linux、Android，以及 macOS、iOS、鸿蒙测试版，开源免费。">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07070c">
   <meta property="og:title" content="Lumi 课光">
   <meta property="og:description" content="自动化客户端。选好课程点开始，视频、章节检测、课件、直播和作业在电脑和手机上自动完成，开源免费。">
   <meta property="og:image" content="https://kerxs.github.io/Lumi/media/poster.jpg">
@@ -22,10 +21,9 @@
         <a href="#features">功能</a>
         <a href="#ai">AI 答题</a>
         <a href="#screen">屏幕读题</a>
+        <a href="#look">外观</a>
         <a href="#platforms">全平台</a>
-        <a href="#new">特点</a>
         <a href="#video">视频</a>
-        <a href="#tutorial">教程</a>
         <a href="#faq">常见问题</a>
       </nav>
       <div class="nav-end">
@@ -37,29 +35,26 @@
 
   <main id="top">
     <section class="hero wrap">
-      <picture class="hero-icon">
-        <source srcset="media/icon.png" media="(prefers-reduced-motion: reduce)">
-        <img src="media/lumi-intro.svg" alt="" width="96" height="96">
-      </picture>
+      <div class="corona" aria-hidden="true">
+        <img class="line" src="media/ring.webp" alt="" width="1200" height="1200">
+        <img class="lit" src="media/ring-star.webp" alt="" width="1200" height="1200">
+      </div>
       <a class="release" href="https://github.com/Kerxs/Lumi/releases/latest">
         <span data-tag>最新版本</span><span class="dot" aria-hidden="true"></span><span>查看更新说明</span><span aria-hidden="true">→</span>
       </a>
-      <h1>网课，交给 Lumi 课光。<span class="dim">选好课程，点一下开始，剩下的它来做。</span></h1>
-      <p class="lead">自动化客户端：视频、章节检测、课件、直播和作业，在电脑和手机上自动完成。</p>
+      <h1>网课，交给它。</h1>
+      <p class="lead">选好课程，点一下开始。视频、章节检测、课件、直播和作业，在电脑和手机上自动完成。</p>
       <div class="actions">
         <a class="btn" data-asset="setup" href="https://github.com/Kerxs/Lumi/releases/latest">下载 Windows 版</a>
         <a class="btn ghost" data-asset="apk" href="https://github.com/Kerxs/Lumi/releases/latest">下载 Android 版</a>
-        <a class="textlink" href="#video">观看介绍视频 →</a>
-        <a class="textlink" href="#platforms">全部平台 →</a>
       </div>
-      <p class="fine">Windows 10 / 11 · Linux x86_64 · Android 7.0 及以上 · macOS、iOS、鸿蒙测试中 · GPL-3.0</p>
+      <p class="fine"><a href="#video">观看介绍视频</a><a href="#platforms">全部平台</a></p>
     </section>
 
     <div class="stage wrap">
       <picture class="frame">
-        <source srcset="media/phone-light-tasks.webp" media="(max-width: 760px)" width="600" height="1263">
-        <source srcset="media/run-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="media/run-light.webp" alt="课程任务页：左边是课程、任务进度和日志，右边是正在看的视频和正在答的题" width="1800" height="1125">
+        <source srcset="media/phone-tasks.webp" media="(max-width: 760px)" width="600" height="1263">
+        <img src="media/run.webp" alt="课程任务页：左边是课程、任务进度和日志，右边是正在答的题" width="1800" height="1125">
       </picture>
     </div>
 
@@ -76,7 +71,7 @@
         </div>
         <div>
           <h3>课件、直播、作业</h3>
-          <p>课件和直播回放自动完成。作业可以在设置里关掉；正在进行的随堂练习会提醒你，可以用下面的屏幕读题来做。</p>
+          <p>课件和直播回放自动完成。作业可以在设置里关掉；正在进行的随堂练习会提醒你，可以用屏幕读题来做。</p>
         </div>
       </div>
     </section>
@@ -88,17 +83,11 @@
       </div>
       <div class="pair reveal">
         <figure>
-          <picture class="frame">
-            <source srcset="media/panel-dark.webp" media="(prefers-color-scheme: dark)">
-            <img src="media/panel-light.webp" alt="可视化面板：视频预览和章节检测的答题情况" width="1000" height="1082" loading="lazy">
-          </picture>
+          <div class="frame"><img src="media/panel.webp" alt="可视化面板：章节检测的答题情况" width="1000" height="1082" loading="lazy"></div>
           <figcaption>可视化面板</figcaption>
         </figure>
         <figure>
-          <picture class="frame">
-            <source srcset="media/phone-dark-quiz.webp" media="(prefers-color-scheme: dark)">
-            <img src="media/phone-light-quiz.webp" alt="手机答题页：章节检测已提交" width="600" height="1263" loading="lazy">
-          </picture>
+          <div class="phone"><img src="media/phone-quiz.webp" alt="手机答题页：章节检测已提交" width="600" height="1263" loading="lazy"></div>
           <figcaption>手机上的答题记录</figcaption>
         </figure>
       </div>
@@ -122,10 +111,86 @@
       </div>
     </section>
 
+    <section class="block wrap">
+      <div class="head2 reveal">
+        <h2>答题来源</h2>
+        <p>可以只用题库、只用 AI，也可以先查题库、查不到再问 AI。</p>
+      </div>
+      <div class="cols3 ruled reveal">
+        <div>
+          <h3>题库</h3>
+          <p>言溪、LIKE 知识库、GO 题、TikuAdapter。填 TOKEN 或服务地址即可。</p>
+        </div>
+        <div>
+          <h3>云端 AI</h3>
+          <p>DeepSeek、通义千问、Kimi、智谱等。选服务商、填 API Key，模型列表自动获取。可以多选几个，一个出错自动换下一个。</p>
+        </div>
+        <div>
+          <h3>本机模型</h3>
+          <p>llama.cpp、Ollama、LM Studio。电脑上点“自动检测本机模型”；手机上可以检测家里局域网里的模型服务。</p>
+        </div>
+      </div>
+    </section>
+    <section class="block wrap" id="ai">
+      <div class="center reveal">
+        <h2>选三个模型，一起审题</h2>
+        <p>在模型列表里点“添加”，同一个服务商也能选几个。选满三个就能启用多 AI 审题：两个分别作答，不一致请第三个裁决。</p>
+      </div>
+      <div class="wide frame reveal"><img src="media/models.webp" alt="答题来源：选好三个模型，出现“启用多 AI 审题”" width="1600" height="1000" loading="lazy"></div>
+      <div class="cols3 reveal">
+        <div>
+          <h3>经济 · 均衡 · 质量</h3>
+          <p>经济一次问 10 道题、只要答案，最省钱；均衡（默认）每题先写一句依据再答，费用约 1.5 倍；质量每题写清依据并复核，最准，费用约 2.2 倍。</p>
+        </div>
+        <div>
+          <h3>多 AI 审题</h3>
+          <p>答案一致才采用，三个都不一样就算没查到。打开后 AI 费用约为原来的 2～3 倍，不会自动打开。</p>
+        </div>
+        <div>
+          <h3>不靠猜提交</h3>
+          <p>查到答案的题达到“最低题库覆盖率”才提交；不够时只保存查到的答案，提醒你自己补完。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block wrap" id="screen">
+      <div class="center reveal">
+        <h2>屏幕上的题，也能读</h2>
+        <p>随堂练习、课堂活动和考试：打开题目页面，按一下快捷键，读出屏幕上的题、作答并填写。默认关闭，打开前会先说明在考试中使用的风险。</p>
+      </div>
+      <div class="wide frame reveal"><img src="media/screen.webp" alt="屏幕读题页：正在答题，每道题的答案和来源" width="1600" height="1000" loading="lazy"></div>
+      <div class="cols3 reveal">
+        <div>
+          <h3>读一次，之后自己读</h3>
+          <p>电脑按 Ctrl+Alt+Q 或点托盘菜单，手机点屏幕边上的“读题”按钮。在一个应用或浏览器里手动读过一次后，那里出现新题会自己读，可以关掉；别的应用不看。</p>
+        </div>
+        <div>
+          <h3>作答并填写</h3>
+          <p>用你设置的题库或 AI 作答，自动勾选、填空，每一题都确认填上了；一题一页的考试逐页做完。悬浮窗一次看一题，写明正在读题还是正在答题。</p>
+        </div>
+        <div>
+          <h3>够多才交卷</h3>
+          <p>查到答案的题达到最低覆盖率、每题都填上了才自动交卷，交卷前倒数 5 秒可以停止；不够就只填不交，提醒你补完。设置了防截屏的页面不会读取。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block wrap split" id="look">
+      <div class="reveal">
+        <h2>颜色，随你换</h2>
+        <p class="body">深色、浅色、纯黑或跟随系统；主题颜色有黑白和 7 种颜色，也可以自己调。</p>
+        <p class="body">底部悬浮的导航栏可以换成液态玻璃，按住能拖着换页。喜欢安静就把动画关掉。</p>
+      </div>
+      <div class="phones reveal">
+        <div class="phone"><img src="media/phone-look.webp" alt="手机的外观设置：明暗、深色背景和主题颜色" width="600" height="1263" loading="lazy"></div>
+        <div class="phone"><img src="media/phone-light.webp" alt="手机课程任务页的浅色外观" width="600" height="1263" loading="lazy"></div>
+      </div>
+    </section>
+
     <section class="block wrap" id="platforms">
       <div class="head2 reveal">
         <h2>电脑、手机、平板</h2>
-        <p>每个系统上都是同一套任务核心，设置和界面也一致。iPhone、鸿蒙和安卓各自用系统原生的界面写成。</p>
+        <p>每个系统上都是同一套任务核心，设置和界面也一致。iPhone、鸿蒙和安卓各自用系统原生的界面写成。安卓版被系统结束后会自动重新开始。</p>
       </div>
       <div class="video reveal">
         <video class="v-any" controls playsinline preload="none" poster="media/poster-platforms.jpg" aria-label="Lumi 课光 在各个平台上运行">
@@ -141,87 +206,6 @@
         <li><b>鸿蒙</b><em class="beta">测试版</em><span>HarmonyOS 5.0 及以上，手机、平板和电脑</span></li>
       </ul>
       <p class="fine">测试版还没有在真机上验证过，欢迎反馈。屏幕读题目前只有 Windows、Linux 和 Android 有。</p>
-    </section>
-
-    <section class="block band" id="android">
-      <div class="wrap split">
-        <div class="reveal">
-          <h2>Android 版</h2>
-          <p class="body">和电脑版是同一套任务核心，界面也一致。开始前检查电池优化和流量节省，让任务在后台能联网；被系统结束后会自动重新开始。验证码识别用的是和电脑版相同的模型。</p>
-          <p class="fine">Android 7.0 及以上 · 鸿蒙手机请用鸿蒙测试版</p>
-        </div>
-        <div class="phones reveal">
-          <picture class="phone">
-            <img src="media/phone-light-tasks.webp" alt="手机课程任务页：音视频任务进度" width="600" height="1263" loading="lazy">
-          </picture>
-          <picture class="phone">
-            <source srcset="media/phone-dark-auto.webp" media="(prefers-color-scheme: dark)">
-            <img src="media/phone-light-auto.webp" alt="手机设置：自动完成" width="600" height="1263" loading="lazy">
-          </picture>
-        </div>
-      </div>
-    </section>
-
-    <section class="block wrap">
-      <div class="head2 reveal">
-        <h2>答题来源</h2>
-        <p>可以只用题库、只用 AI，也可以先查题库、查不到再问 AI。</p>
-      </div>
-      <div class="cols3 ruled reveal">
-        <div>
-          <h3>题库</h3>
-          <p>言溪、LIKE 知识库、GO 题、TikuAdapter。填 TOKEN 或服务地址即可。</p>
-        </div>
-        <div>
-          <h3>云端 AI</h3>
-          <p>DeepSeek、通义千问、Kimi、智谱等。选服务商、填 API Key，模型列表自动获取；可以加备用服务商，一个出错自动换下一个。</p>
-        </div>
-        <div>
-          <h3>本机模型</h3>
-          <p>llama.cpp、Ollama、LM Studio。电脑上点“自动检测本机模型”；手机上可以检测家里局域网里的模型服务。</p>
-        </div>
-      </div>
-    </section>
-    <section class="block wrap" id="ai">
-      <div class="head2 reveal">
-        <h2>答得更准</h2>
-        <p>用 AI 答题时，按费用和正确率选一种模式。三种模式用同一套答题规则，差别只在每道题想得多仔细。</p>
-      </div>
-      <div class="cols3 ruled reveal">
-        <div>
-          <h3>经济 · 均衡 · 质量</h3>
-          <p>经济一次问 10 道题、只要答案，最省钱；均衡（默认）每题先写一句依据再答，费用约 1.5 倍；质量每题写清依据并复核，最准，费用约 2.2 倍。</p>
-        </div>
-        <div>
-          <h3>多 AI 审题</h3>
-          <p>两个 AI 服务商分别作答，答案一致才采用；不一致时由第三个裁决，按多数采用。打开后 AI 费用约为原来的 2～3 倍。</p>
-        </div>
-        <div>
-          <h3>不靠猜提交</h3>
-          <p>查到答案的题达到“最低题库覆盖率”才提交；不够时只保存查到的答案，提醒你自己补完。</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="block wrap" id="screen">
-      <div class="head2 reveal">
-        <h2>屏幕读题</h2>
-        <p>随堂练习、课堂活动和考试：打开题目页面，按一下快捷键，Lumi 课光读出屏幕上的题、作答并填写。默认关闭，在设置里打开。</p>
-      </div>
-      <div class="cols3 ruled reveal">
-        <div>
-          <h3>按一下就读</h3>
-          <p>电脑按 Ctrl+Alt+Q 或点托盘菜单，手机点屏幕边上的“读题”按钮。只在你按下时读一次，不会在后台读取屏幕。</p>
-        </div>
-        <div>
-          <h3>作答并填写</h3>
-          <p>用你设置的题库或 AI 作答，自动勾选、填空，每一题都确认填上了；分页的考试逐页做完。读不到文字时可以让 AI 看截图。</p>
-        </div>
-        <div>
-          <h3>够多才交卷</h3>
-          <p>查到答案的题达到最低覆盖率、每题都填上了才自动交卷；不够就只填不交，提醒你补完。设置了防截屏的页面不会读取。</p>
-        </div>
-      </div>
     </section>
 
     <section class="block wrap">
@@ -253,7 +237,7 @@
       <div class="cols3 ruled reveal">
         <div>
           <h3>电脑和手机一致</h3>
-          <p>两端的任务处理、设置和界面都一样。手机上验证码用同一个模型识别，也能用局域网里的模型服务答题。</p>
+          <p>任务处理、设置和界面都一样。手机上验证码用同一个模型识别，也能用局域网里的模型服务答题。</p>
         </div>
         <div>
           <h3>自动热更新</h3>
@@ -269,7 +253,7 @@
     <section class="block wrap" id="video">
       <div class="head2 reveal">
         <h2>介绍视频</h2>
-        <p>一分钟，看它运行起来是什么样：点一下就开始，视频、答题、断网等待都看得见。</p>
+        <p>一分钟，看它运行起来是什么样：点一下就开始，视频、答题、断网等待都看得见，再看模型多选、换颜色和屏幕读题。</p>
       </div>
       <div class="video reveal">
         <video class="v-wide" controls playsinline preload="none" poster="media/poster.jpg" aria-label="Lumi 课光 介绍视频">
@@ -284,7 +268,7 @@
     <section class="block wrap" id="tutorial">
       <div class="head2 reveal">
         <h2>视频教程</h2>
-        <p>从安装开始：四步设置，再点“识别课程”勾选要刷的课（不选就全部运行），然后开始运行。电脑版大约一分半，手机版大约一分钟。</p>
+        <p>从安装开始：五步设置，再点“识别课程”勾选要刷的课（不选就全部运行），然后开始运行。电脑版约 1 分 40 秒，手机版约 1 分 20 秒。</p>
       </div>
       <div class="tuts reveal">
         <figure>
@@ -327,7 +311,7 @@
           <span class="f-go">下载</span>
         </a>
       </div>
-      <p class="fine">macOS、iPhone / iPad 和鸿蒙（手机、平板、电脑）有测试版，在 <a href="https://github.com/Kerxs/Lumi/releases">GitHub Releases</a> 里标着 Pre-release 的版本中下载，还没有在真机上验证过。iOS 和鸿蒙的安装包要用自己的账号签名：<a href="https://github.com/Kerxs/Lumi/blob/main/ios/README.md">iOS 步骤</a>、<a href="https://github.com/Kerxs/Lumi/blob/main/harmony/README.md">鸿蒙步骤</a>。</p>
+      <p class="fine">macOS、iPhone / iPad 和鸿蒙（手机、平板、电脑）有测试版，在<a href="https://github.com/Kerxs/Lumi/releases/latest">同一个发布页</a>下载，还没有在真机上验证过。iOS 和鸿蒙的安装包要用自己的账号签名：<a href="https://github.com/Kerxs/Lumi/blob/main/ios/README.md">iOS 步骤</a>、<a href="https://github.com/Kerxs/Lumi/blob/main/harmony/README.md">鸿蒙步骤</a>。</p>
       <p class="fine">视频预览需要 Microsoft Edge WebView2 运行时：Windows 11 自带，缺少时安装程序会从微软官网下载安装；Linux 上需要 WebKitGTK，<code>install.sh</code> 会提示怎么装。自动化不能保证 100% 成功：视频可能遇到验证码或平台限制，章节检测和作业可能答错。</p>
     </section>
 

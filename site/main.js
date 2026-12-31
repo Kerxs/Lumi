@@ -58,14 +58,14 @@
     });
   }
 
-  // ---------- scroll: nav shadow and a little parallax on the hero screenshot ----------
-  var shot = document.querySelector(".stage .frame img");
+  // ---------- scroll: nav shadow, and the ring stays behind a little ----------
+  var ring = document.querySelector(".corona");
   var ticking = false;
   function onScroll() {
     ticking = false;
     var y = window.scrollY || window.pageYOffset;
     if (nav) nav.classList.toggle("scrolled", y > 8);
-    if (shot && !reduce && y < window.innerHeight * 1.5) shot.style.setProperty("--parallax", (-y * 0.06).toFixed(1) + "px");
+    if (ring && !reduce && y < window.innerHeight * 1.5) ring.style.transform = "translateY(" + (y * 0.18).toFixed(1) + "px)";
   }
   window.addEventListener("scroll", function () {
     if (!ticking) { ticking = true; window.requestAnimationFrame(onScroll); }

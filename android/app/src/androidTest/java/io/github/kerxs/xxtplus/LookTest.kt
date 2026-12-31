@@ -155,6 +155,25 @@ class LookTest {
         }
     }
 
+    /** Its list of pages is empty at once when it ends, while it still slides away: that crashed. */
+    @Test
+    fun theGuideEndsInTheApp() {
+        for (last in listOf("跳过", "完成")) {
+            start("onboarding" to Guide.VERSION - 1, "disclaimer" to Guide.DISCLAIMER_VERSION, "splash" to false, "autoUpdate" to false)
+            val pages = Guide.plan(app).first.size
+            ActivityScenario.launch(MainActivity::class.java).use {
+                find(By.textContains("第 1 / $pages 步"))
+                if (last == "完成") for (i in 2..pages) {
+                    find(By.text("下一步")).click()
+                    find(By.textContains("第 $i / $pages 步"))
+                }
+                find(By.text(last)).click()
+                find(By.text("开始运行"))
+                assertTrue(Guide.plan(app).first.isEmpty())
+            }
+        }
+    }
+
     private fun scrollTo(what: BySelector): UiObject2 {
         for (i in 0 until 8) {
             if (device.findObject(what) != null) break

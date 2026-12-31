@@ -1,8 +1,9 @@
 """Screen recordings of the real desktop app (Rust / Slint) for the promo videos.
 
   python record.py build              promo builds of the app and the installer (rust/target/promo)
-  python record.py demo [dark]        running panel: 开始运行, tasks, quiz, network drop, settings, dark theme
-  python record.py tutorial           first start: guide (4 steps), 识别课程, 开始运行
+  python record.py demo [light]       running panel: 开始运行, tasks, quiz, pause, network drop
+  python record.py features [light]   three models and 多 AI 审题, the look, 屏幕读题
+  python record.py tutorial           first start: guide (5 steps), 识别课程, 开始运行
   python record.py setup              the installer: welcome, options, installing, done
   python record.py shots              screenshots for README / the site (shots/desktop-*.png)
   python record.py splash [dark]      the start-up splash (the intros' opening; checking it frame by frame)
@@ -122,12 +123,13 @@ class Sandbox:
             "XXTPLUS_PROMO_CONTROL": "1",
             "XXTPLUS_PROMO_FFMPEG": ffmpeg(),
             "XXTPLUS_TEST_ORIGIN": lecture_server(),
+            "XXTPLUS_TODAY": "2026-06-01",         # no holiday greeting in the guide
         })
         self.prefs(theme, guide)
         self.config(signed_in)
 
     def prefs(self, theme: str, guide: bool) -> None:
-        values = {"telemetry/asked": "true", "ui/theme": theme, "ui/previewMode": "single", "ui/splash": "false",
+        values = {"telemetry/asked": "true", "ui/theme": theme, "ui/previewMode": "single", "ui/glass": "ultra", "ui/splash": "false",
                   "ui/closeAction": "quit", "ui/trayHintShown": "true", "update/autoCheck": "false",
                   "window/width": "1440", "window/height": "900", "window/maximized": "false"}
         if not guide:
@@ -149,9 +151,10 @@ class Sandbox:
             cfg.set("common", "username", "13800000000")
             cfg.set("common", "password", "promo-demo-only")
             cfg.set("tiku", "provider", "AI")
-            cfg.set("tiku", "endpoint", "https://api.deepseek.com/v1")
+            cfg.set("tiku", "endpoint", "https://dashscope.aliyuncs.com/compatible-mode/v1")
             cfg.set("tiku", "key", "sk-promo-demo-only")
-            cfg.set("tiku", "model", "deepseek-chat")
+            cfg.set("tiku", "model", "qwen-plus")
+            cfg.set("screen", "enabled", "true")
         with open(data / "config.ini", "w", encoding="utf-8") as f:
             cfg.write(f)
 
@@ -305,7 +308,7 @@ def demo(theme: str) -> None:
     try:
         time.sleep(2.0)
         app.glide((1180, 760), 0.01)
-        app.rec("demo" + ("" if theme == "light" else "-" + theme))
+        app.rec("demo" + ("-light" if theme == "light" else ""))
         time.sleep(0.8)
         app.press("开始运行", "start", dur=0.8)
         time.sleep(1.0)
@@ -321,17 +324,49 @@ def demo(theme: str) -> None:
         app.press("继续", "resume", dur=0.6)
         time.sleep(0.8)
         app.glide((420, 760), 1.2)          # tasks and log, network drop
-        time.sleep(9.0)
-        app.press("设置", "nav-settings", dur=0.9, where=lambda r: r[1] > 500)
-        time.sleep(1.0)
-        app.press("自动完成", "auto", dur=0.8)
+        time.sleep(14.0)
+        app.mark("end")
+        app.stop()
+    finally:
+        app.quit()
+        box.close()
+
+
+def features(theme: str) -> None:
+    """What is new, without a run (the settings are locked while one goes on)."""
+    box = Sandbox(theme)
+    app = desktop(box)
+    try:
         time.sleep(2.0)
-        app.press("外观与动画", "look", dur=0.8)
+        app.press("设置", dur=0.01, where=lambda r: r[1] > 500)
+        app.press("答题来源", dur=0.01, where=lambda r: r[0] < 700)
+        app.find("首选", timeout=15)
+        app.glide((1180, 1000), 0.01)
         time.sleep(1.0)
-        app.press("深色" if theme == "light" else "浅色", "dark", dur=0.8)
-        time.sleep(1.6)
-        app.press("课程任务", "nav-run", dur=0.9, where=lambda r: r[1] > 500)
-        time.sleep(3.5)
+        app.rec("features" + ("-light" if theme == "light" else ""))
+        time.sleep(1.0)
+        app.mark("models")
+        add_models(app, 0.8, "add-model")
+        time.sleep(1.0)
+        app.press("启用多 AI 审题", "review", dur=0.8, where=lambda r: r[0] > 1500)
+        time.sleep(2.2)
+        app.press("外观与动画", "look", dur=0.9, where=lambda r: r[0] < 700)
+        time.sleep(1.2)
+        for i, name in enumerate(("蓝", "粉", "绿", "黑白")):
+            app.press(name, f"colour-{i}", dur=0.6, where=lambda r: r[3] > 40)
+            time.sleep(0.7)
+        app.press("浅色", "light", dur=0.7)
+        time.sleep(1.2)
+        app.press("深色", "dark", dur=0.6, where=lambda r: r[0] < 700 and r[1] > 300)
+        time.sleep(1.4)
+        app.mark("screen")
+        app.press("屏幕读题", "nav-screen", dur=0.8, where=lambda r: r[1] > 1100)
+        time.sleep(1.2)
+        app.ui("screen-demo=start")
+        time.sleep(1.2)
+        app.ui("screen-demo=answering")
+        app.mark("answers")
+        time.sleep(4.0)
         app.mark("end")
         app.stop()
     finally:
@@ -340,7 +375,7 @@ def demo(theme: str) -> None:
 
 
 def tutorial() -> None:
-    box = Sandbox("light", guide=True, signed_in=False)
+    box = Sandbox("dark", guide=True, signed_in=False)
     app = desktop(box)
     try:
         time.sleep(2.0)
@@ -358,8 +393,16 @@ def tutorial() -> None:
         app.cmd("paste " + full[26:])
         time.sleep(1.6)
         app.press("开始设置", "next-1", dur=0.9)
+        time.sleep(1.6)
+        # 2 外观
+        app.mark("look")
+        app.press("浅色", "look-light", dur=0.8)
+        time.sleep(1.0)
+        app.press("深色", "look-dark", dur=0.6, where=lambda r: r[1] < 800)
+        time.sleep(1.0)
+        app.press("下一步", "next-look", dur=0.9)
         time.sleep(1.4)
-        # 2 账号
+        # 3 账号
         app.press("手机号或学号", "account-user", dur=1.0)
         app.type("13800000000", cps=11)
         time.sleep(0.4)
@@ -368,13 +411,13 @@ def tutorial() -> None:
         time.sleep(1.0)
         app.press("下一步", "next-2", dur=0.9)
         time.sleep(1.4)
-        # 3 答题来源: AI → DeepSeek → Key → model → 测试一下
+        # 4 答题来源: AI → 通义千问 → Key → model → 测试一下
         app.press("AI 大模型", "answer-ai", dur=1.0)
         time.sleep(1.0)
         answer_source(app)
         app.press("下一步", "next-3", dur=1.0)
         time.sleep(1.6)
-        # 4 开始使用
+        # 5 开始使用
         app.press("开始使用", "finish", dur=1.0, where=lambda r: r[1] > 900)
         time.sleep(2.0)
         # 识别课程: read the course list, tick two, confirm
@@ -433,28 +476,42 @@ def disclaimer() -> str:
 def answer_source(app: App) -> None:
     app.press("选择服务商", "provider", dur=0.9)
     time.sleep(1.3)
-    app.press("DeepSeek", "deepseek", dur=0.9)
+    app.press("通义千问（阿里云百炼）", "service", dur=0.9)
     time.sleep(1.0)
     app.press("在服务商的网站创建*", "api-key", dur=0.9)
     time.sleep(0.5)
     app.cmd("paste sk-7f3a9c2e5b8d41f6a0c4e9b2d7f1a3c8")     # keys are pasted (made up; nothing is sent)
     time.sleep(2.4)
-    app.press("deepseek-chat", "model", dur=0.8)
-    time.sleep(0.9)
+    app.press("qwen-plus", "model", dur=0.8)
+    time.sleep(0.7)
+    app.glide((1000, 700), 0.4)         # off the list, which would take the wheel
+    app.wheel(4)
+    time.sleep(0.6)
     app.press("测试一下", "test", dur=0.8)
     time.sleep(2.4)
+
+
+def add_models(app: App, dur: float, mark: str = "") -> None:
+    """The model list: the chosen one first, two more added to it."""
+    app.find("首选", timeout=15)                 # the list has come
+    for _ in range(2):
+        # (the bigger 添加 below is for 备用服务商)
+        app.press("添加", mark, dur=dur, where=lambda r: r[0] > 1500 and r[3] < 30)
+        time.sleep(0.6)
 
 
 def setup() -> None:
     """The installer, into D:\\Programs\\Lumi (no user name on screen), test Uninstall key."""
     if INSTALL_DIR.exists():
         raise SystemExit(f"{INSTALL_DIR} already exists; not touching it")
-    box = Sandbox("light")
+    box = Sandbox("dark")
     env = dict(box.env, LOCALAPPDATA="D:\\")
     payload = next((ROOT / "dist").glob("Lumi-Setup-*.exe"))
     app = App(BIN / "xxt-desktop.exe", env, ["--setup", "--payload", str(payload)])
     try:
         time.sleep(1.5)
+        app.ui("theme=dark")
+        time.sleep(0.6)
         app.glide((app.size[0] * 0.6, app.size[1] * 0.8), 0.01)
         app.rec("setup")
         time.sleep(1.6)
@@ -484,10 +541,10 @@ def remove_install() -> None:
             pass
 
 
-def shots() -> None:
+def shots(themes: tuple = ("light", "dark")) -> None:
     """README / site screenshots, light and dark: running panel (video, quiz) and settings pages."""
     out = SHOTS / "desktop"
-    for theme in ("light", "dark"):
+    for theme in themes:
         box = Sandbox(theme)
         app = desktop(box)
         try:
@@ -509,6 +566,19 @@ def shots() -> None:
                 app.press(label, dur=0.01, where=lambda r: r[0] < 700)
                 time.sleep(0.8)
                 app.snap(out / f"{theme}-settings-{name}.png")
+                if name == "tiku":              # three models are chosen, 多 AI 审题 can be turned on
+                    add_models(app, 0.01)
+                    time.sleep(0.8)
+                    app.snap(out / f"{theme}-settings-models.png")
+            app.press("外观与动画", dur=0.01, where=lambda r: r[0] < 700)
+            time.sleep(0.8)
+            app.snap(out / f"{theme}-settings-look.png")
+            app.press("屏幕读题", dur=0.01, where=lambda r: r[1] > 1100)
+            app.ui("screen-demo=answering")
+            time.sleep(2.5)
+            app.snap(out / f"{theme}-screen.png")
+            app.ui(f"snap-panel={theme}-panel.png")
+            time.sleep(0.8)
         finally:
             app.quit()
             box.close()
@@ -533,13 +603,15 @@ def main() -> None:
     if mode == "build":
         build()
     elif mode == "demo":
-        demo(arg or "light")
+        demo(arg or "dark")
+    elif mode == "features":
+        features(arg or "dark")
     elif mode == "tutorial":
         tutorial()
     elif mode == "setup":
         setup()
     elif mode == "shots":
-        shots()
+        shots((arg,) if arg else ("light", "dark"))
     elif mode == "splash":
         splash(arg or "light")
     elif mode == "probe":

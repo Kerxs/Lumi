@@ -104,7 +104,7 @@ android {
         // a test build "1.1.0-Beta<n>" (shown "1.1.0 Beta<n>"): the release's code - 10 + n, so the
         // release of the same number installs over it (Beta10 has its code, which a phone also accepts; no Beta11)
         versionCode = 110200
-        versionName = "1.2.0-Beta10"
+        versionName = "1.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
