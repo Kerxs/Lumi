@@ -1,7 +1,9 @@
 import { BACK, CARDS, GAP, PAD, RADIUS, theme } from './Theme';
 import { Bar, Btn, Card, Cell, Hint } from './Components';
 import { GroupCard } from './Fields';
+import { LookCards, LookPicture } from './Look';
 import { BrandRow } from './Splash';
+import { Fireworks } from './Fireworks';
 import { AccountFields, TelemetrySwitch } from './SettingsPage';
 import { iconOf, nav } from './Nav';
 import { askNotifications } from '../core/Background';
@@ -11,17 +13,25 @@ import { settings } from '../core/Settings';
 import { Typed } from '../core/Types';
 
 const TITLES: Record<string, string> = {
-  'statement': '欢迎与声明', 'account': '账号', 'tiku': '答题来源', 'ready': '开始使用'
+  'statement': '欢迎与声明', 'look': '选一个喜欢的外观', 'account': '账号', 'tiku': '答题来源', 'ready': '开始使用'
 };
 
-/** 开始引导: the statement, the account, where answers come from, and what to expect. */
+function today(): string {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1).toString().padStart(2, '0') + '-' + d.getDate().toString().padStart(2, '0');
+}
+
+/** 开始引导: the statement, the look, the account, where answers come from, and what to expect. */
 @ComponentV2
 export struct Guide {
   @Local at: number = 0;
   @Local side: number = 0; // none until a button is pressed
   @Local typed: Typed = JSON.parse(core.call('disclaimerTyped', [''])) as Typed;
-  private pages: string[] = prefs.statement < STATEMENT ? ['statement', 'account', 'tiku', 'ready'] : ['account', 'tiku', 'ready'];
+  private pages: string[] = prefs.statement < STATEMENT ?
+    ['statement', 'look', 'account', 'tiku', 'ready'] : ['look', 'account', 'tiku', 'ready'];
   private statement: string = core.call('disclaimer');
+  /** 新年快乐 on its days, by the device's own date. */
+  private greeting: string = core.call('greeting', [today()]);
 
   private page(): string {
     return this.pages[this.at];
@@ -53,42 +63,62 @@ export struct Guide {
   }
 
   build() {
-    Column({ space: GAP }) {
-      BrandRow()
-      Steps({ count: this.pages.length, at: this.at })
-      Column({ space: 2 }) {
-        Text(TITLES[this.page()]).fontSize(22).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
-        Text('开始引导 · 第 ' + (this.at + 1) + ' / ' + this.pages.length + ' 步').fontSize(12).fontColor(theme.c.muted)
-      }.width('100%').alignItems(HorizontalAlign.Start)
-
-      // another page is another scroll, which slides in from its side
-      ForEach([this.at], () => {
-        this.content()
-      }, (at: number) => at.toString())
-
-      Row({ space: 8 }) {
-        if (this.at > 0) {
-          Btn({
-            text: '上一步', bare: true, press: () => {
-              this.side = -1;
-              this.at -= 1;
+    Stack() {
+      Column({ space: GAP }) {
+        Stack({ alignContent: Alignment.End }) {
+          Row() {
+            BrandRow()
+          }.width('100%')
+          if (this.greeting.length > 0) {
+            Row({ space: 5 }) {
+              SymbolGlyph($r('sys.symbol.star_fill')).fontSize(14).fontColor([theme.c.accentText])
+              Text(this.greeting).fontSize(13).fontWeight(FontWeight.Medium).fontColor(theme.c.accentText)
             }
+            .height(28)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(14)
+            .backgroundColor(theme.c.accent)
+          }
+        }.width('100%')
+        Steps({ count: this.pages.length, at: this.at })
+        Column({ space: 2 }) {
+          Text(TITLES[this.page()]).fontSize(22).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
+          Text('开始引导 · 第 ' + (this.at + 1) + ' / ' + this.pages.length + ' 步').fontSize(12).fontColor(theme.c.muted)
+        }.width('100%').alignItems(HorizontalAlign.Start)
+
+        // another page is another scroll, which slides in from its side
+        ForEach([this.at], () => {
+          this.content()
+        }, (at: number) => at.toString())
+
+        Row({ space: 8 }) {
+          if (this.at > 0) {
+            Btn({
+              text: '上一步', bare: true, press: () => {
+                this.side = -1;
+                this.at -= 1;
+              }
+            })
+          }
+          Blank()
+          if (this.page() === 'account' || this.page() === 'tiku') {
+            Btn({ text: '稍后配置', kind: 'ghost', press: () => this.next() })
+          }
+          Btn({
+            text: this.at < this.pages.length - 1 ? '下一步' : '开始使用', kind: 'primary', bare: true, on: this.canNext(),
+            press: () => this.next()
           })
-        }
-        Blank()
-        if (this.page() === 'account' || this.page() === 'tiku') {
-          Btn({ text: '稍后配置', kind: 'ghost', press: () => this.next() })
-        }
-        Btn({
-          text: this.at < this.pages.length - 1 ? '下一步' : '开始使用', kind: 'primary', bare: true, on: this.canNext(),
-          press: () => this.next()
-        })
-      }.width('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .constraintSize({ maxWidth: 760 })
-    .padding(PAD)
+        }.width('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .constraintSize({ maxWidth: 760 })
+      .padding(PAD)
+
+      if (this.greeting.length > 0) {
+        Fireworks()
+      }
+    }.width('100%').height('100%')
   }
 
   @Builder
@@ -96,7 +126,7 @@ export struct Guide {
     Scroll() {
       Column({ space: this.page() === 'statement' ? GAP : CARDS }) {
         if (this.page() === 'statement') {
-          Hint({ text: '欢迎使用 Lumi 课光。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源，就可以开始了。' })
+          Hint({ text: 'Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并照着输入一遍，再选外观、填账号、选答题来源，就可以开始了。' })
           Card() {
             Cell() {
               Text(this.statement).fontSize(13).fontColor(theme.c.text).copyOption(CopyOptions.LocalDevice)
@@ -117,6 +147,15 @@ export struct Guide {
             })
           Bar({ percent: this.typed.done * 100 / this.typed.total, color: this.typed.ok ? theme.c.success : theme.c.accent, bare: true })
           Hint({ text: this.typed.done + ' / ' + this.typed.total })
+        } else if (this.page() === 'look') {
+          Hint({ text: '点一下马上生效，之后也能在“设置 → 外观与动画”里修改。' })
+          // what is picked below, at once
+          Row() {
+            LookPicture({
+              u: 3.2, dark: theme.dark, black: prefs.black, glass: prefs.glass === 'ultra' ? 2 : prefs.glass === 'standard' ? 1 : 0
+            })
+          }.width('100%').justifyContent(FlexAlign.Center)
+          LookCards()
         } else if (this.page() === 'account') {
           Card({
             title: '超星账号', subtitle: '课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选', icon: iconOf('account')
@@ -141,6 +180,7 @@ export struct Guide {
               Text(core.computer ? '最小化窗口后任务继续运行；关闭窗口会结束任务。' :
                 '开始运行后，系统会显示一条长时任务通知，切到后台或息屏时任务继续。划掉这条通知、或系统因省电结束它，任务会暂停，回到应用后自动继续。')
                 .fontSize(14).fontColor(theme.c.text)
+              Text('进入“课程任务”页，点“识别课程”选好要学的课程，再点“开始运行”。').fontSize(14).fontColor(theme.c.text)
               Hint({ text: '点“开始使用”后会询问是否允许通知：任务结束、出错或需要你处理时提醒。' })
             }
           }

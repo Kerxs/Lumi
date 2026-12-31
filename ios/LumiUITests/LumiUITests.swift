@@ -3,14 +3,14 @@ import XCTest
 /// Against rust/crates/xxt-core/examples/mock_server.rs on this Mac (build_ios.sh --test).
 final class LumiUITests: XCTestCase {
     /// `ownGlass`: the glass that systems before iOS 26 get (Glass.swift).
-    private func app(guide: Bool, splash: Bool = false, glass: String = "none", ownGlass: Bool = false, theme: String = "dark") -> XCUIApplication {
+    private func app(guide: Bool, accepted: Bool = false, splash: Bool = false, glass: String = "none", ownGlass: Bool = false, theme: String = "dark") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["LUMI_TEST_ORIGIN"] = ProcessInfo.processInfo.environment["LUMI_TEST_ORIGIN"] ?? "http://127.0.0.1:9"
         app.launchEnvironment["XXTPLUS_TELEMETRY_URL"] = "off"
         app.launchEnvironment["LUMI_PROMO"] = ProcessInfo.processInfo.environment["LUMI_PROMO"]
         // the launch arguments are read before the saved preferences
-        app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide ? "0" : "1", "-autoUpdate", "NO",
+        app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide && !accepted ? "0" : "1", "-autoUpdate", "NO",
                                "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass]
         if ownGlass { app.launchEnvironment["LUMI_OWN_GLASS"] = "1" }
         app.launch()
@@ -42,6 +42,16 @@ final class LumiUITests: XCTestCase {
         sleep(5) // the splash goes away by itself
         XCTAssertTrue(title.isHittable)
         picture("guide")
+    }
+
+    /// After the statement: the look, which changes at once, then the account.
+    func testTheGuideLetsTheLookBeChosen() {
+        let app = app(guide: true, accepted: true)
+        XCTAssertTrue(app.staticTexts["选一个喜欢的外观"].waitForExistence(timeout: 30))
+        picture("guide-look")
+        app.buttons["下一步"].tap()
+        XCTAssertTrue(app.staticTexts["超星账号"].waitForExistence(timeout: 10))
+        picture("guide-account")
     }
 
     /// A whole course, with a pause and a trip to the home screen on the way.

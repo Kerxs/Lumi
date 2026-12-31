@@ -20,6 +20,7 @@ pub mod event;
 pub mod feedback;
 pub mod font;
 pub mod glasspane;
+pub mod greeting;
 pub mod homework;
 pub mod hotpatch;
 pub mod http;

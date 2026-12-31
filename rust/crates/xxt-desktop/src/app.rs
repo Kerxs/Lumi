@@ -27,25 +27,27 @@ pub const RESTART_RESET: Duration = Duration::from_secs(30 * 60);
 pub const HANG: Duration = Duration::from_secs(20 * 60);
 pub const EXIT_STOPPED: i32 = 2;
 pub const AUTOSAVE: Duration = Duration::from_millis(600);
-/// 6 (1.1.0): + Lumi 1.1.0 新功能; 7 (1.2.0): + 屏幕读题; 8 (1.2.0): + 1.2.0 新功能 and 外观. The phone's guide
-/// (`MainActivity.kt` `Guide.VERSION`) uses the same number.
-pub const ONBOARDING_VERSION: i64 = 8;
-pub const ONBOARDING_STEPS: [(&str, i64); 12] = [
+/// 9 (1.2.0): both guides made anew; 外观 is a step of each, the pages of 1.1.0 and 1.2.0 are one set (新内容,
+/// 答题, 屏幕读题). The phone's guide (`MainActivity.kt` `Guide.VERSION`) uses the same number.
+pub const ONBOARDING_VERSION: i64 = 9;
+pub const ONBOARDING_STEPS: [(&str, i64); 11] = [
     ("welcome", 1),
     ("disclaimer", 1),
+    ("news", 9),
+    ("look", 8),
     ("account", 1),
     ("auto", 4),
     ("advanced", 1),
+    ("answers", 9),
+    ("screen", 9),
     ("telemetry", 5),
-    ("upgrade", 6),
-    ("upgrade_settings", 6),
-    ("upgrade_120", 8),
-    ("upgrade_look", 8),
-    ("upgrade_screen", 7),
     ("start", 1),
 ];
-/// The setting rows on the page after 1.1.0 新功能 (the answer mode is picked from three cards).
-pub const UPGRADE_FIELDS: [&str; 1] = ["tiku.ai_review"];
+/// Only for people updating: a new install sets these on the other pages (答题来源, 开始使用).
+const UPDATE_STEPS: [&str; 5] = ["news", "auto", "answers", "screen", "telemetry"];
+/// The setting rows on 答题 (the answer mode is picked from three cards) and on 屏幕读题.
+const ANSWERS_FIELDS: [&str; 1] = ["tiku.ai_review"];
+const SCREEN_FIELDS: [&str; 2] = ["screen.enabled", "screen.auto"];
 pub const DISCLAIMER_VERSION: i64 = 1;
 pub const LOG_LIMIT: usize = 1200;
 pub const WORKS_KEPT: usize = 6;
@@ -156,7 +158,7 @@ fn parse_int(v: &str) -> i64 {
 /// (step ids to show, new_only) — controller.onboarding_plan.
 pub fn onboarding_plan(done: &str, version: i64, disclaimer: &str) -> (Vec<&'static str>, bool) {
     let (mut steps, new_only) = every_onboarding_step(done, version, disclaimer);
-    steps.retain(|s| *s != "upgrade_screen" || crate::screenread::AVAILABLE);
+    steps.retain(|s| *s != "screen" || crate::screenread::AVAILABLE);
     (steps, new_only)
 }
 
@@ -184,6 +186,34 @@ fn every_onboarding_step(done: &str, version: i64, disclaimer: &str) -> (Vec<&'s
         .map(|(s, _)| *s)
         .collect();
     (steps, true)
+}
+
+/// The computer's date; tests of the debug build can say another one.
+fn today() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(day) = std::env::var("XXTPLUS_TODAY") {
+            return day;
+        }
+    }
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// The pages to show for the steps of `onboarding_plan`.
+fn guide_order(ids: Vec<&'static str>, new_only: bool) -> Vec<&'static str> {
+    let mut order: Vec<&'static str> = Vec::new();
+    for id in ids {
+        let id = if id == "disclaimer" { "welcome" } else { id };
+        if !new_only && UPDATE_STEPS.contains(&id) {
+            continue;
+        }
+        if !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    if order.is_empty() {
+        order = vec!["welcome", "look", "account", "advanced", "start"];
+    }
+    order
 }
 
 fn normalize_ws(s: &str) -> Vec<char> {
@@ -2414,26 +2444,14 @@ impl App {
 
     fn open_guide(&mut self, ids: Vec<&'static str>, new_only: bool) {
         let need_disclaimer = ids.contains(&"disclaimer");
-        let mut order: Vec<&'static str> = Vec::new();
-        for id in ids {
-            let id = if id == "disclaimer" { "welcome" } else { id };
-            // a new user sets these on the other pages (自动完成, 答题来源, 开始使用)
-            if !new_only && (id == "auto" || id == "telemetry" || id.starts_with("upgrade")) {
-                continue;
-            }
-            if !order.contains(&id) {
-                order.push(id);
-            }
-        }
-        if order.is_empty() {
-            order = vec!["welcome", "account", "advanced", "start"];
-        }
+        let order = guide_order(ids, new_only);
         self.guide_order = order;
         self.guide_pos = 0;
         self.account_skipped = false;
         self.guide_typed.clear();
         let c = self.ctl();
         c.set_guide_new_only(new_only);
+        c.set_guide_greeting(ss(xxt_core::greeting::on(&today())));
         c.set_need_disclaimer(need_disclaimer);
         c.set_agreed(false);
         c.set_typed_count(0);
@@ -2454,11 +2472,10 @@ impl App {
                     "auto" => "自动完成",
                     "advanced" => "答题来源",
                     "telemetry" => "匿名统计",
-                    "upgrade" => "1.1.0 新功能",
-                    "upgrade_settings" => "答题设置",
-                    "upgrade_120" => "1.2.0 新功能",
-                    "upgrade_look" => "外观",
-                    "upgrade_screen" => "屏幕读题",
+                    "news" => "1.2.0 新内容",
+                    "look" => "外观",
+                    "answers" => "答题",
+                    "screen" => "屏幕读题",
                     _ => "开始使用",
                 })
             })
@@ -2474,6 +2491,11 @@ impl App {
         c.set_guide_index(self.guide_pos as i32);
         c.set_guide_step(ss(step));
         c.set_guide_account_skipped(self.account_skipped);
+        let only = |groups: &[&str], ids: &[&str]| -> Vec<SettingField> {
+            let mut rows = fields::rows(groups, &self.values, true);
+            rows.retain(|f| ids.contains(&f.id.as_str()));
+            rows
+        };
         let rows = match step {
             "auto" => fields::rows(&["auto"], &self.values, false),
             "advanced" => {
@@ -2481,7 +2503,7 @@ impl App {
                 let refs: Vec<&str> = others.iter().map(String::as_str).collect();
                 fields::rows(&refs, &self.values, c.get_more_open())
             }
-            "upgrade_settings" => {
+            "answers" => {
                 c.set_guide_ai_mode(ss(xxt_core::answer::AiMode::parse(
                     self.values.get("tiku.ai_mode").map(String::as_str).unwrap_or(""),
                 )
@@ -2493,13 +2515,9 @@ impl App {
                         .filter(|p| !p.endpoint.trim().is_empty())
                         .count() as i32,
                 );
-                let groups = fields::group_ids();
-                let refs: Vec<&str> = groups.iter().map(String::as_str).collect();
-                fields::rows(&refs, &self.values, true)
-                    .into_iter()
-                    .filter(|f| UPGRADE_FIELDS.contains(&f.id.as_str()))
-                    .collect()
+                only(&["tiku"], &ANSWERS_FIELDS)
             }
+            "screen" => only(&["screen"], &SCREEN_FIELDS),
             "start" if !c.get_guide_new_only() => fields::rows(&["auto"], &self.values, false),
             _ => vec![],
         };
@@ -2536,7 +2554,7 @@ impl App {
         if step == "account" {
             self.account_skipped = false;
         }
-        if ["account", "auto", "advanced", "upgrade_settings"].contains(&step) && !self.save_config(true) {
+        if ["account", "auto", "advanced", "answers", "screen"].contains(&step) && !self.save_config(true) {
             return;
         }
         if step == "welcome" && self.ctl().get_need_disclaimer() {
@@ -2919,53 +2937,15 @@ mod tests {
     #[test]
     fn plan_matches_python() {
         let (s, n) = onboarding_plan("false", 0, "");
-        assert_eq!(
-            s,
-            vec![
-                "welcome",
-                "disclaimer",
-                "account",
-                "auto",
-                "advanced",
-                "telemetry",
-                "upgrade",
-                "upgrade_settings",
-                "upgrade_120",
-                "upgrade_look",
-                "upgrade_screen",
-                "start"
-            ]
-        );
+        assert_eq!(s, ONBOARDING_STEPS.map(|(s, _)| s), "open_guide takes the pages for updating out");
         assert!(!n);
         let (s, n) = onboarding_plan("true", ONBOARDING_VERSION, "1");
         assert!(s.is_empty() && n);
         let (s, n) = onboarding_plan("true", 4, "1.2.9");
-        assert_eq!(
-            s,
-            vec![
-                "telemetry",
-                "upgrade",
-                "upgrade_settings",
-                "upgrade_120",
-                "upgrade_look",
-                "upgrade_screen"
-            ]
-        );
+        assert_eq!(s, vec!["news", "look", "answers", "screen", "telemetry"]);
         assert!(n);
         let (s, _) = onboarding_plan("true", 3, "");
-        assert_eq!(
-            s,
-            vec![
-                "disclaimer",
-                "auto",
-                "telemetry",
-                "upgrade",
-                "upgrade_settings",
-                "upgrade_120",
-                "upgrade_look",
-                "upgrade_screen"
-            ]
-        );
+        assert_eq!(s, vec!["disclaimer", "news", "look", "auto", "answers", "screen", "telemetry"]);
         let (s, _) = onboarding_plan("false", 5, "1");
         assert!(!s.contains(&"disclaimer"));
     }
@@ -3136,75 +3116,41 @@ mod tests {
         assert!(pending.iter().all(|r| r.answer.is_empty() && r.source.is_empty()), "still looking");
     }
 
-    /// Who sees what after updating. A new install's full guide has no 新功能 pages (open_guide
-    /// drops them when not new_only); 1.0.x users (5) see 1.1.0's and 1.2.0's, 1.1.0 users only 1.2.0's.
+    /// Who sees what after updating: one set of pages, from whatever version one comes.
     #[test]
     fn guide_after_updating_to_1_2_0() {
+        let all = vec!["news", "look", "auto", "answers", "screen", "telemetry"];
         for (seen, want) in [
-            (
-                1,
-                vec![
-                    "auto",
-                    "telemetry",
-                    "upgrade",
-                    "upgrade_settings",
-                    "upgrade_120",
-                    "upgrade_look",
-                    "upgrade_screen",
-                ],
-            ),
-            (
-                2,
-                vec![
-                    "auto",
-                    "telemetry",
-                    "upgrade",
-                    "upgrade_settings",
-                    "upgrade_120",
-                    "upgrade_look",
-                    "upgrade_screen",
-                ],
-            ),
-            (
-                3,
-                vec![
-                    "auto",
-                    "telemetry",
-                    "upgrade",
-                    "upgrade_settings",
-                    "upgrade_120",
-                    "upgrade_look",
-                    "upgrade_screen",
-                ],
-            ),
-            (
-                4,
-                vec![
-                    "telemetry",
-                    "upgrade",
-                    "upgrade_settings",
-                    "upgrade_120",
-                    "upgrade_look",
-                    "upgrade_screen",
-                ],
-            ),
-            (
-                5,
-                vec!["upgrade", "upgrade_settings", "upgrade_120", "upgrade_look", "upgrade_screen"],
-            ),
-            (6, vec!["upgrade_120", "upgrade_look", "upgrade_screen"]),
-            // someone who tried 1.2.0 Beta1 to Beta7
-            (7, vec!["upgrade_120", "upgrade_look"]),
-            (8, vec![]),
+            (1, all.clone()),
+            (2, all.clone()),
+            (3, all),
+            (4, vec!["news", "look", "answers", "screen", "telemetry"]),
+            // 1.0.x, 1.1.x
+            (5, vec!["news", "look", "answers", "screen"]),
+            (6, vec!["news", "look", "answers", "screen"]),
+            // 1.2.0 Beta1 to Beta7, Beta8 to Beta10 (these have chosen a look)
+            (7, vec!["news", "look", "answers", "screen"]),
+            (8, vec!["news", "answers", "screen"]),
+            (9, vec![]),
         ] {
             assert_eq!(onboarding_plan("true", seen, "1"), (want, true), "seen {seen}");
         }
-        let (full, new_only) = onboarding_plan("false", 0, "");
-        assert!(
-            !new_only && full.contains(&"upgrade_screen"),
-            "open_guide drops it from the full guide"
+        assert_eq!(ONBOARDING_VERSION, 9);
+    }
+
+    /// A new install: 欢迎与声明 → 外观 → 账号 → 答题来源 → 开始使用, and nothing about what is new.
+    #[test]
+    fn a_new_install_has_no_update_page() {
+        let (full, new_only) = onboarding_plan("false", 0, "1");
+        assert!(!new_only);
+        assert_eq!(guide_order(full, new_only), vec!["welcome", "look", "account", "advanced", "start"]);
+        let (full, _) = onboarding_plan("false", 0, "");
+        assert_eq!(
+            guide_order(full, false),
+            vec!["welcome", "look", "account", "advanced", "start"],
+            "the statement is on the first page"
         );
-        assert_eq!(ONBOARDING_VERSION, 8);
+        assert_eq!(guide_order(vec!["disclaimer"], true), vec!["welcome"], "a changed statement");
     }
 
     #[test]
@@ -3212,18 +3158,7 @@ mod tests {
         let (s, n) = onboarding_plan("true", 3, "1.2.7");
         assert_eq!(
             (s, n),
-            (
-                vec![
-                    "auto",
-                    "telemetry",
-                    "upgrade",
-                    "upgrade_settings",
-                    "upgrade_120",
-                    "upgrade_look",
-                    "upgrade_screen"
-                ],
-                true
-            ),
+            (vec!["news", "look", "auto", "answers", "screen", "telemetry"], true),
             "accepted before: not written out again"
         );
         assert_eq!(

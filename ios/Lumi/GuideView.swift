@@ -1,15 +1,37 @@
 import SwiftUI
 
-/// 开始引导: the statement, the account, where answers come from, and what to expect.
+/// 开始引导: the statement, the look, the account, where answers come from, and what to expect.
 struct GuideView: View {
-    private enum Page: String { case statement = "欢迎与声明", account = "账号", tiku = "答题来源", ready = "开始使用" }
+    private enum Page: String { case statement = "欢迎与声明", look = "选一个喜欢的外观", account = "账号", tiku = "答题来源", ready = "开始使用" }
 
     @State private var at = 0
     @State private var typed = Core.read(Typed.self, Core.call("disclaimerTyped", [""])) ?? Typed()
     @State private var text = ""
     @State private var pages: [Page] = Prefs.shared.statement < GuideVersion.statement
-        ? [.statement, .account, .tiku, .ready] : [.account, .tiku, .ready]
+        ? [.statement, .look, .account, .tiku, .ready] : [.look, .account, .tiku, .ready]
+    @Environment(\.colorScheme) private var scheme
     private let statement = Core.call("disclaimer")
+    /// 新年快乐 on its days, by the device's own date.
+    private let greeting = Core.call("greeting", [GuideView.today])
+
+    private static var today: String {
+        let d = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)
+    }
+
+    @ViewBuilder private var greetingPill: some View {
+        if !greeting.isEmpty {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles")
+                Text(greeting)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.accentText)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.accent, in: .capsule)
+        }
+    }
 
     private var page: Page { pages[at] }
     private var problem: String { page == .tiku ? Core.call("guideProblem", [Settings.shared.json]) : "" }
@@ -28,7 +50,7 @@ struct GuideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            BrandRow()
+            BrandRow().leading().overlay(alignment: .trailing) { greetingPill }
             Steps(count: pages.count, at: at)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.rawValue).font(.title2.bold()).foregroundStyle(Theme.text)
@@ -39,6 +61,7 @@ struct GuideView: View {
             GuidePages {
                 switch page {
                 case .statement: statementPage
+                case .look: lookPage
                 case .account:
                     Card(title: "超星账号", subtitle: "课程可以在“课程任务”页“识别课程”后选择，或开始运行时再选", icon: "person") {
                         AccountFields()
@@ -67,10 +90,11 @@ struct GuideView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
+        .overlay { if !greeting.isEmpty { Fireworks().ignoresSafeArea() } }
     }
 
     @ViewBuilder private var statementPage: some View {
-        Hint("欢迎使用 Lumi 课光。先读一遍下面的声明并照着输入一遍，然后填账号、选答题来源，就可以开始了。").padding(.horizontal, 8)
+        Hint("Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并照着输入一遍，再选外观、填账号、选答题来源，就可以开始了。").padding(.horizontal, 8)
         Card { Cell { Text(statement).font(.footnote).foregroundStyle(Theme.text) } }
         VStack(alignment: .leading, spacing: 9) {
             Hint("请在下面完整输入一遍上面的声明（空格和换行不计）：").padding(.horizontal, 8)
@@ -87,12 +111,21 @@ struct GuideView: View {
         }
     }
 
+    @ViewBuilder private var lookPage: some View {
+        Hint("点一下马上生效，之后也能在“设置 → 外观与动画”里修改。").padding(.horizontal, 8)
+        // what is picked below, at once
+        LookPicture(dark: scheme == .dark, black: Prefs.shared.black, glass: GlassCard.levels[Prefs.shared.glass] ?? 0, unit: 3.2)
+            .frame(maxWidth: .infinity)
+        LookCards()
+    }
+
     private var readyPage: some View {
         Card(title: "开始之前", icon: "info.circle") {
             Cell {
                 Group {
                     Text("自动化不能保证 100% 成功：视频可能因验证码、网络或平台规则中断，章节检测和作业可能答错；随堂练习、阅读、问卷、讨论等内容需要你手动完成。")
                     Text("iPhone 和 iPad 上切到后台可能暂停：请让 Lumi 课光 留在屏幕上并接上电源，运行时屏幕会保持常亮。iOS 26 起会向系统申请在后台继续，但系统随时可能结束它，锁屏后也可能停下。暂停的时间不算观看时长，回到应用后自动继续。")
+                    Text("进入“课程任务”页，点“识别课程”选好要学的课程，再点“开始运行”。")
                 }
                 .font(.subheadline)
                 .foregroundStyle(Theme.text)

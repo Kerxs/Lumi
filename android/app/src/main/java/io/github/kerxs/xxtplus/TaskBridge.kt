@@ -14,6 +14,8 @@ object NativeBridge {
     @JvmStatic external fun settingsSchema(): String
     /** 主题颜色: the shades of a colour for both looks (xxt_core::palette::theme). */
     @JvmStatic external fun palette(color: String): String
+    /** 新年快乐 on its days, else empty (xxt_core::greeting); [day] is yyyy-MM-dd. */
+    @JvmStatic external fun greeting(day: String): String
     @JvmStatic external fun loadSettings(config: String, template: String): String
     /** "" when saved, else the error. */
     @JvmStatic external fun saveSettings(config: String, template: String, values: String): String
@@ -116,6 +118,10 @@ object TaskBridge {
     fun settingsSchema(ctx: Context): String = ready(ctx).settingsSchema()
     /** A colour as the user writes it ("#3B82F6", "38f"), "" (黑白) or "hue=210". */
     fun palette(ctx: Context, color: String): String = ready(ctx).palette(color)
+
+    /** What the guide wishes today, by the phone's own date. */
+    fun greeting(ctx: Context): String =
+        ready(ctx).greeting(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()))
     /** 屏幕读题 once (ScreenReadService): the summary JSON or {"error"}. Off the main thread. */
     fun screenRun(ctx: Context, screen: Any): String = ready(ctx).screenRun(configFile(ctx).absolutePath, screen)
     fun screenNewExam(ctx: Context, screen: Any): Boolean = ready(ctx).screenNewExam(screen)

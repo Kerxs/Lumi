@@ -194,7 +194,7 @@ fun SettingsScreen(snackbar: SnackbarHostState, reopenGuide: () -> Unit) {
 
 /** 屏幕读题 also needs its accessibility service, which only the user can turn on, in the system's settings. */
 @Composable
-private fun ScreenServiceCard(on: Boolean) {
+internal fun ScreenServiceCard(on: Boolean) {
     val ctx = LocalContext.current
     val c = X.colors
     XCard(Modifier.fillMaxWidth(), title = "无障碍服务",

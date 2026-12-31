@@ -106,38 +106,37 @@ private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_P
  * disclaimer is asked again only when its text changes.
  */
 object Guide {
-    // 2: + 自动完成 step · 3: + 匿名统计 · 6 (1.1.0): + Lumi 1.1.0 新功能 · 7 (1.2.0): + 屏幕读题 ·
-    // 8 (1.2.0): + 1.2.0 新功能 and 外观. From 6 on the same number as the desktop guide (app.rs
-    // ONBOARDING_VERSION); 4 and 5 were never used here.
-    const val VERSION = 8
-    const val TELEMETRY_PAGE = 5
+    // 2: + 自动完成 step · 3: + 匿名统计 · 9 (1.2.0): both guides made anew, one set of pages for what is new.
+    // From 6 on the same number as the desktop guide (app.rs ONBOARDING_VERSION).
+    const val VERSION = 9
+    const val DISCLAIMER_PAGE = 1
+    const val ACCOUNT_PAGE = 2
     const val AUTO_PAGE = 3
-    const val UPGRADE_PAGE = 6            // what is new (no settings)
-    const val UPGRADE_SETTINGS_PAGE = 7   // its settings
-    const val UPGRADE_120_PAGE = 8        // 1.2.0: what is new
-    const val UPGRADE_LOOK_PAGE = 9       // 1.2.0: the look to choose
-    const val UPGRADE_SCREEN_PAGE = 10    // 1.2.0: 屏幕读题
-    /** The setting rows on the page after 1.1.0 新功能 (desktop UPGRADE_FIELDS); the mode is picked from cards. */
-    val UPGRADE_FIELDS = listOf("tiku.ai_review")
+    const val SOURCE_PAGE = 4
+    const val TELEMETRY_PAGE = 5
+    const val NEWS_PAGE = 6
+    const val LOOK_PAGE = 7
+    const val ANSWERS_PAGE = 8
+    const val SCREEN_PAGE = 9
+    const val PERMISSIONS_PAGE = 10
     /** Bump when the DISCLAIMER text changes: everyone has to accept it once more. */
     const val DISCLAIMER_VERSION = 1
-    const val DISCLAIMER_PAGE = 1
-    /** Page index (as in OnboardingScreen) to the guide version that added or last changed it. */
-    private val since = listOf(1, 1, 1, 2, 1, 3, 6, 6, 8, 8, 7, 1)   // 欢迎, 免责声明, 账号, 自动完成, 答题来源, 匿名统计, 1.1.0 新功能, 答题设置, 1.2.0 新功能, 外观, 屏幕读题, 权限设置
+    /** The pages in their order, each with the guide version that added or last changed it. */
+    private val since = listOf(DISCLAIMER_PAGE to 1, NEWS_PAGE to 9, LOOK_PAGE to 8, ACCOUNT_PAGE to 1, AUTO_PAGE to 2,
+        SOURCE_PAGE to 1, ANSWERS_PAGE to 9, SCREEN_PAGE to 9, TELEMETRY_PAGE to 3, PERMISSIONS_PAGE to 1)
+    /** Only for people updating: a new install has the switches of 自动完成 and 匿名统计 at the end of 答题来源. */
+    private val updateOnly = setOf(NEWS_PAGE, AUTO_PAGE, ANSWERS_PAGE, SCREEN_PAGE, TELEMETRY_PAGE)
 
     fun plan(seen: Int, disclaimer: Int): Pair<List<Int>, Boolean> {
         val needDisclaimer = disclaimer < DISCLAIMER_VERSION
-        // The complete guide is four pages: 欢迎与声明 → 账号 → 答题来源 → 权限设置. The welcome text is
-        // on the disclaimer page, and the 自动完成 / 匿名统计 switches (which have defaults) are at
-        // the end of the 答题来源 page instead of a page each; so are the 1.1.0 settings (新功能 is
-        // only for people updating).
-        if (seen <= 0) return since.indices.filter {
-            it != 0 && it != AUTO_PAGE && it != TELEMETRY_PAGE && it !in UPGRADE_PAGE..UPGRADE_SCREEN_PAGE &&
-                (it != DISCLAIMER_PAGE || needDisclaimer)
-        } to false
-        return since.indices.filter { i ->
-            if (i == DISCLAIMER_PAGE) needDisclaimer else i != 0 && i != since.lastIndex && since[i] > seen
-        } to true
+        // The complete guide: 欢迎与声明 → 外观 → 账号 → 答题来源 → 权限设置.
+        return since.filter { (page, version) ->
+            when {
+                page == DISCLAIMER_PAGE -> needDisclaimer
+                seen <= 0 -> page !in updateOnly
+                else -> page != PERMISSIONS_PAGE && version > seen
+            }
+        }.map { it.first } to (seen > 0)
     }
 
     fun plan(ctx: Context): Pair<List<Int>, Boolean> {

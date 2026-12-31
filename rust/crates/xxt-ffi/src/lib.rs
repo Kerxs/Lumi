@@ -53,6 +53,7 @@ pub fn call(name: &str, args: &[String]) -> String {
         "form" => form::form(a(0)),
         "disclaimer" => form::DISCLAIMER.into(),
         "palette" => xxt_core::palette::theme(a(0)).to_string(),
+        "greeting" => xxt_core::greeting::on(a(0)).into(),
         "disclaimerTyped" => form::disclaimer_typed(a(0)),
         "answerMode" => xxt_core::schema::apply_answer_mode(a(0), a(1)),
         "toggleProvider" => form::toggle_provider(a(0), a(1)),

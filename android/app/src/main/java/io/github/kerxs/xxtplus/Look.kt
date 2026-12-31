@@ -175,7 +175,7 @@ private fun LookRow(title: String, current: Boolean, dark: Boolean, black: Boole
 
 /** The app in small, 60 by 42 of [unit], in the look [one]; with [other] (跟随系统) the right half is in that. */
 @Composable
-private fun LookPicture(unit: Dp, one: XColors, other: XColors? = null, glass: Int = glassLevel(UiPrefs.glass)) {
+internal fun LookPicture(unit: Dp, one: XColors, other: XColors? = null, glass: Int = glassLevel(UiPrefs.glass)) {
     val shape = RoundedCornerShape(unit * 7)
     Canvas(Modifier.size(unit * 60, unit * 42).clip(shape).border(1.dp, X.colors.borderStrong, shape)) {
         window(one, glass)

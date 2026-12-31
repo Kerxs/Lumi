@@ -83,12 +83,7 @@ struct LooksPage: View {
         @Bindable var prefs = Prefs.shared
         PageBody {
             LookNow()
-            ModeCard()
-            BlackCard()
-            Card(title: "主题颜色", subtitle: "用在按钮、进度条和选中的地方", icon: "paintpalette") {
-                Cell { AccentPicker() }
-            }
-            GlassCard()
+            LookCards()
             Card(title: "动画", icon: "play") {
                 SwitchRow(label: "界面动画", hint: "页面和卡片的过渡；关掉后立即切换", on: $prefs.motion)
                 Rule()
@@ -99,6 +94,18 @@ struct LooksPage: View {
             }
         }
         .navigationTitle("外观与动画")
+    }
+}
+
+/// What there is to choose, on the page above and in the guide.
+struct LookCards: View {
+    var body: some View {
+        ModeCard()
+        BlackCard()
+        Card(title: "主题颜色", subtitle: "用在按钮、进度条和选中的地方", icon: "paintpalette") {
+            Cell { AccentPicker() }
+        }
+        GlassCard()
     }
 }
 
@@ -184,7 +191,7 @@ private struct BlackCard: View {
     }
 }
 
-private struct GlassCard: View {
+struct GlassCard: View {
     static let levels = ["standard": 1, "ultra": 2]
     @Environment(\.colorScheme) private var scheme
     private var prefs: Prefs { .shared }

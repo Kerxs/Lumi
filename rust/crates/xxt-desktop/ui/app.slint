@@ -300,7 +300,7 @@ export component AppWindow inherits Window {
             guide-requested => { Ctl.restart-guide(); }
             update-requested => { Ctl.show-update(); }
         }
-        if Ctl.guide-open: Onboarding { y: 48px; height: parent.height - 48px; }
+        if Ctl.guide-open: Onboarding { ready: root.splash-done; y: 48px; height: parent.height - 48px; }
     }
     // before the title bar: on macOS 26 the frame is parted at the last pane (rust/patches), and what is drawn after
     // that one is only kept where it lies

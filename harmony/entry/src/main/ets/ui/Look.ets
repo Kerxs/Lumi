@@ -106,7 +106,7 @@ struct LookSide {
 
 /** `split`: the left half light, the right half dark (跟随系统). */
 @ComponentV2
-struct LookPicture {
+export struct LookPicture {
   @Param dark: boolean = true;
   @Param black: boolean = false;
   @Param split: boolean = false;
@@ -330,8 +330,9 @@ export function lookName(): string {
   return theme.dark ? prefs.black ? '纯黑' : '深色' : '浅色';
 }
 
+/** What there is to choose, on the page below and in the guide. */
 @ComponentV2
-export struct LooksPage {
+export struct LookCards {
   private mode(value: string): void {
     theme.change(() => {
       prefs.theme = value;
@@ -354,17 +355,6 @@ export struct LooksPage {
 
   build() {
     Column({ space: CARDS }) {
-      Row({ space: 16 }) {
-        LookPicture({ u: 2.2, dark: theme.dark, black: prefs.black, glass: 0 })
-        Column({ space: 8 }) {
-          Text('外观').fontSize(24).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
-          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
-            LookChip({ text: lookName() + (prefs.theme === 'system' ? ' · 跟随系统' : '') })
-            LookChip({ text: theme.palette.name, dot: theme.c.accent })
-          }
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      }.width('100%').padding({ left: 4 })
-
       Card({ title: '明暗', icon: $r('sys.symbol.eye') }) {
         Options() {
           OptionRow({ title: '跟随系统', current: prefs.theme === 'system', press: () => this.mode('system') }) {
@@ -412,6 +402,26 @@ export struct LooksPage {
           }
         }
       }
+    }.width('100%')
+  }
+}
+
+@ComponentV2
+export struct LooksPage {
+  build() {
+    Column({ space: CARDS }) {
+      Row({ space: 16 }) {
+        LookPicture({ u: 2.2, dark: theme.dark, black: prefs.black, glass: 0 })
+        Column({ space: 8 }) {
+          Text('外观').fontSize(24).fontWeight(FontWeight.Bold).fontColor(theme.c.text)
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+            LookChip({ text: lookName() + (prefs.theme === 'system' ? ' · 跟随系统' : '') })
+            LookChip({ text: theme.palette.name, dot: theme.c.accent })
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.width('100%').padding({ left: 4 })
+
+      LookCards()
       Card({ title: '动画', icon: $r('sys.symbol.play') }) {
         SwitchRow({
           label: '界面动画', hint: '页面和卡片的过渡；关掉后立即切换', value: prefs.motion, change: (on: boolean) => {
