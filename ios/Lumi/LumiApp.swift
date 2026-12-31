@@ -113,7 +113,7 @@ private struct MainView: View {
         // what is under the glass changes without a finger: another page, another look
         .onChange(of: nav.tab) { GlassLook.shared.moving() }
         .onChange(of: nav.pages) { GlassLook.shared.moving() }
-        .onChange(of: [prefs.theme, prefs.black ? "black" : "", prefs.accent.color, prefs.glass, prefs.glassPanes ? "panes" : ""]) { GlassLook.shared.moving() }
+        .onChange(of: [prefs.theme, prefs.black ? "black" : "", prefs.accent.color, prefs.glass]) { GlassLook.shared.moving() }
         .alert("有新版本 " + (updates.found?.version ?? ""), isPresented: $updates.asking) {
             Button("打开下载页面") { if let u = updates.found.flatMap({ URL(string: $0.url) }) { open(u) } }
             Button("取消", role: .cancel) {}

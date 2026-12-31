@@ -135,15 +135,11 @@ fun LookCards() {
         }
     }
     XCard(Modifier.fillMaxWidth(), "主题颜色", "用在按钮、进度条和选中的地方", Icons.Filled.Palette, padding = 12.dp, gap = 0.dp) { AccentPicker() }
-    RowsCard("液态玻璃", "按钮等可以点的地方变成玻璃，边缘有一圈细亮光", Icons.Filled.BlurOn) {
+    RowsCard("液态玻璃", "只用在底部悬浮的导航栏", Icons.Filled.BlurOn) {
         Options {
             LookRow("关闭", UiPrefs.glass == "none", dark = c.dark) { set { UiPrefs.glass = "none" } }
-            LookRow("标准", UiPrefs.glass == "standard", dark = c.dark, hint = "更柔和，玻璃上的字更清楚") { set { UiPrefs.glass = "standard" } }
-            LookRow("极致", UiPrefs.glass == "ultra", dark = c.dark, hint = "更透") { set { UiPrefs.glass = "ultra" } }
-        }
-        if (UiPrefs.glass != "none") {
-            RowDivider()
-            SwitchRow("底板也用液态玻璃", "底栏和标题栏变成透明玻璃，弹窗和读题卡变成磨砂玻璃，透出下面的内容。关闭时底板是实色", UiPrefs.glassPanes) { set { UiPrefs.glassPanes = it } }
+            LookRow("标准", UiPrefs.glass == "standard", dark = c.dark, hint = "更柔和，栏上的字更清楚", glass = 1) { set { UiPrefs.glass = "standard" } }
+            LookRow("极致", UiPrefs.glass == "ultra", dark = c.dark, hint = "更透", glass = 2) { set { UiPrefs.glass = "ultra" } }
         }
         val limits = glassLimits()
         if (UiPrefs.glass != "none" && limits.isNotEmpty()) Cell { Text(limits, color = c.warning, fontSize = 12.sp, lineHeight = 17.sp) }

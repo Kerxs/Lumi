@@ -60,7 +60,6 @@ pub(crate) fn do_step(a: &mut App, step: &str) {
                 c.invoke_field_changed(ss(id), ss(value));
             }
         }
-        "screen-under" => crate::screenread::demo_under(v),
         "guide-close" => c.set_guide_open(false),
         "more" => c.invoke_toggle_more(),
         // a tab of 选择服务商 (cn / intl / custom / local)

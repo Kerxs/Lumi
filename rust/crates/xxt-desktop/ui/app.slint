@@ -76,17 +76,17 @@ component NavBar inherits Rectangle {
     height: 56px;
     Rectangle {
         border-radius: 28px;
-        background: Theme.panes > 0 ? transparent : Theme.surface;
-        border-width: Theme.panes > 0 ? 0px : 1px;
+        background: Theme.glass > 0 ? transparent : Theme.surface;
+        border-width: Theme.glass > 0 ? 0px : 1px;
         border-color: Theme.border;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 6px;
         drop-shadow-color: Theme.dark ? #00000066 : #00000029;
         // clear: what goes on under it stays sharp (glass.rs of the patched renderer)
-        backdrop-blur: Theme.panes > 0 ? 0.75px : 0px;
+        backdrop-blur: Theme.glass > 0 ? 0.75px : 0px;
     }
-    if Theme.panes > 0 && Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: Theme.rim; opacity: 0.6; }
-    if Theme.panes > 0 && !Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: #0000001a; }
+    if Theme.glass > 0 && !Theme.glass-native && Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: Theme.rim; opacity: 0.6; }
+    if Theme.glass > 0 && !Theme.glass-native && !Theme.dark: Rectangle { border-radius: 28px; border-width: 1px; border-color: #0000001a; }
     Rectangle {
         x: root.gap + root.one * root.at;
         y: root.gap;
@@ -261,7 +261,7 @@ export component AppWindow inherits Window {
             duration: !Theme.motion ? 0ms : Ctl.leaving ? 170ms : Ctl.max-dip ? 90ms : 220ms;
             easing: Curves.ease;
         }
-    // the pages: what scrolls goes on under the tabs, with 液态玻璃 the settings also under the title bar
+    // the pages: what scrolls goes on under the tabs
     Rectangle {
         y: 0;
         height: parent.height;
@@ -291,11 +291,10 @@ export component AppWindow inherits Window {
         }
         SettingsPage {
             x: Theme.edge + (Ctl.page == "settings" ? root.page-x : 0px);
-            y: 60px - self.under;
-            under: Theme.panes > 0 ? 60px : 0px;
+            y: 60px;
             opacity: Ctl.page == "settings" ? root.page-e : 1;
             width: parent.width - 2 * Theme.edge;
-            height: parent.height - 60px + self.under;
+            height: parent.height - 60px;
             below: root.nav-room;
             visible: Ctl.page == "settings";
             guide-requested => { Ctl.restart-guide(); }
@@ -313,8 +312,7 @@ export component AppWindow inherits Window {
     Rectangle {
         y: 0;
         height: 48px;
-        background: Theme.panes > 0 ? Theme.over : Theme.pane;
-        backdrop-blur: Theme.blur-over;
+        background: Theme.pane;
         TouchArea {
             pointer-event(e) => {
                 if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {

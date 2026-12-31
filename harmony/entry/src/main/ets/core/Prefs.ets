@@ -35,8 +35,6 @@ export class Prefs {
   shades: string = '';
   /** 液态玻璃: none | standard | ultra */
   @Trace glass: string = 'none';
-  /** 底板也用液态玻璃 */
-  @Trace glassPanes: boolean = false;
   @Trace motion: boolean = true;
   @Trace splash: boolean = true;
   @Trace alertOnFinish: boolean = true;
@@ -59,7 +57,6 @@ export class Prefs {
       this.shades = text(p, 'shades', '');
       const glass = text(p, 'glass', 'none');
       this.glass = ['standard', 'ultra'].includes(glass) ? glass : 'none';
-      this.glassPanes = flag(p, 'glassPanes', false);
       this.motion = flag(p, 'motion', true);
       this.splash = flag(p, 'splash', true);
       this.alertOnFinish = flag(p, 'alertOnFinish', true);
@@ -90,7 +87,6 @@ export class Prefs {
       p.putSync('accent', this.accent);
       p.putSync('shades', this.shades);
       p.putSync('glass', this.glass);
-      p.putSync('glassPanes', this.glassPanes);
       p.putSync('motion', this.motion);
       p.putSync('splash', this.splash);
       p.putSync('alertOnFinish', this.alertOnFinish);

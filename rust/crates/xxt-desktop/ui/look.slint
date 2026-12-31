@@ -169,15 +169,9 @@ export component GlassRows inherits VerticalLayout {
         padding: 8px;
         Muted { text: "没有可用的显卡加速，画不出液态玻璃"; color: Theme.warning; }
     }
-    if Ctl.glass != "none" && !Ctl.glass-failed: SwitchRow {
-        label: "底板也用液态玻璃";
-        hint: root.narrow ? "底栏、标题栏变透明，弹窗变成磨砂玻璃" : "底栏和标题栏变成透明玻璃，弹窗和读题窗变成磨砂玻璃，透出下面的内容。关闭时底板是实色";
-        checked: Ctl.glass-panes;
-        toggled(v) => { Ctl.set-pref("ui/glassPanes", v ? "true" : "false"); }
-    }
-    if Platform.os == OperatingSystemType.macos && Theme.panes > 0: HorizontalLayout {
+    if Platform.os == OperatingSystemType.macos && Theme.glass > 0: HorizontalLayout {
         padding: 8px;
-        Muted { text: Ctl.glass-native ? "标题栏和弹窗正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
+        Muted { text: Ctl.glass-native ? "底栏正在使用系统自带的液态玻璃" : "系统没有自带的液态玻璃，正在使用应用内置的"; }
     }
 }
 

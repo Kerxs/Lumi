@@ -391,29 +391,22 @@ export struct LooksPage {
       Card({ title: '主题颜色', subtitle: '用在按钮、进度条和选中的地方', icon: iconOf('ui') }) {
         AccentPicker()
       }
-      Card({ title: '液态玻璃', subtitle: '按钮等可以点的地方变成玻璃', icon: $r('sys.symbol.circle') }) {
+      Card({ title: '液态玻璃', subtitle: '只用在底部悬浮的导航栏', icon: $r('sys.symbol.circle') }) {
         Options() {
           OptionRow({ title: '关闭', current: prefs.glass === 'none', press: () => this.pane('none') }) {
             LookPicture({ dark: theme.dark, black: prefs.black })
           }
           OptionRow({ title: '标准', hint: '更柔和，字更清楚', current: prefs.glass === 'standard', press: () => this.pane('standard') }) {
-            LookPicture({ dark: theme.dark, black: prefs.black })
+            LookPicture({ dark: theme.dark, black: prefs.black, glass: 1 })
           }
           OptionRow({ title: '极致', hint: '更透', current: prefs.glass === 'ultra', press: () => this.pane('ultra') }) {
-            LookPicture({ dark: theme.dark, black: prefs.black })
+            LookPicture({ dark: theme.dark, black: prefs.black, glass: 2 })
           }
         }
         if (glass.on) {
-          SwitchRow({
-            label: '底板也用液态玻璃', hint: '底栏变成透明玻璃，弹窗变成磨砂玻璃；关闭时是实色', value: prefs.glassPanes, change: (on: boolean) => {
-              prefs.glassPanes = on;
-              prefs.save();
-              glass.moving();
-            }
-          })
           Cell() {
             Hint({
-              text: glass.native ? '正在使用系统自带的沉浸材质' : glass.works ? '系统没有沉浸材质，正在使用应用内置的玻璃' : '系统版本太低，按钮保持实色',
+              text: glass.native ? '正在使用系统自带的沉浸材质' : glass.works ? '系统没有沉浸材质，正在使用应用内置的玻璃' : '系统版本太低，底栏保持实色',
               color: glass.works ? theme.c.muted : theme.c.warning
             })
           }

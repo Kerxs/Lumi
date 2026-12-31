@@ -6,12 +6,10 @@ import lumi from 'liblumi.so';
 import { prefs } from '../core/Prefs';
 import { RADIUS_DIALOG, theme } from './Theme';
 
-// 液态玻璃: the bar with the tabs, the dialogs and the buttons. Where the system has a material of its own for
-// that (HarmonyOS 26, on devices that support it) it is that one, and how it bends and colours what is under
-// it is the system's matter. Elsewhere the app draws it: ArkUI can blur what is under a component but not bend
-// it, so a picture of it goes to the core, which draws the pane as the other apps do (glasspane.rs).
-// What is pressed is of glass, and with 底板也用液态玻璃 also the grounds of the bar and the dialogs, which are solid at
-// first. Cards never are.
+// 液态玻璃: only the bar with the tabs that floats over the pages; buttons, dialogs and cards are flat. Where the system
+// has a material of its own for that (HarmonyOS 26, on devices that support it) it is that one, and how it bends and
+// colours what is under it is the system's matter. Elsewhere the app draws it: ArkUI can blur what is under a component
+// but not bend it, so a picture of it goes to the core, which draws the pane as the other apps do (glasspane.rs).
 
 /** The id of what lies under everything that floats. */
 export const PAGE = 'lumi-page';
@@ -49,14 +47,9 @@ class Glass {
     return this.works && prefs.glass !== 'none';
   }
 
-  /** What floats is of glass too. */
-  get floats(): boolean {
-    return prefs.glassPanes && this.on;
-  }
-
   /** Also once more when it has come to rest: the last picture may be of the frame before. */
   moved(): void {
-    if (!this.floats || this.native) {
+    if (!this.on || this.native) {
       return;
     }
     this.turn = this.turn + 1;
@@ -68,7 +61,7 @@ class Glass {
 
   /** The page moves by itself for a while: another tab, another look. */
   moving(ms: number = 480): void {
-    if (!this.floats || this.native) {
+    if (!this.on || this.native) {
       return;
     }
     clearInterval(this.timer);
@@ -155,15 +148,15 @@ class Material implements AttributeModifier<CommonAttribute> {
 
   applyNormalAttribute(it: CommonAttribute): void {
     it.systemMaterial(new uiMaterial.ImmersiveMaterial({
-      // not ULTRA_THIN: the words under a dialog would mix with its own
+      // not ULTRA_THIN: the words under it would mix with its own
       style: this.thin ? uiMaterial.ImmersiveStyle.THIN : uiMaterial.ImmersiveStyle.REGULAR
     }));
   }
 }
 
-/** The ground of a plain button of glass: the text's colour at 7 % (dark 15 %), so that the pane or the card under it is seen. */
-export function clearGround(pressed: boolean): string {
-  return theme.dark ? (pressed ? '#3DF5F5F5' : '#26F5F5F5') : pressed ? '#1D111111' : '#12111111';
+/** On the drop of glass around the open tab. */
+export function clearGround(): string {
+  return theme.dark ? '#26F5F5F5' : '#12111111';
 }
 
 /** Around the open tab at rest: calm and dark, or in a colour its soft shade. */
@@ -171,51 +164,20 @@ export function openTab(): string {
   return prefs.accent.length > 0 ? theme.c.accentSoft : theme.dark ? '#8C000000' : '#1C111111';
 }
 
-/** The light on the edge of the drop around the open tab; nothing without 液态玻璃. */
-export function shine(): LinearGradientOptions {
+/** The light on the edge of the drop around the open tab. Held, it is a dome: darker where it falls off toward its edge. */
+export function shine(held: boolean): LinearGradientOptions {
+  const fall = !held ? CLEAR_EDGE : theme.dark ? '#59000000' : '#24000000';
+  const half = !held ? CLEAR_EDGE : theme.dark ? '#26000000' : '#0F000000';
+  // black without weight: white would leave a pale band between
+  const flat = held ? '#00000000' : CLEAR_EDGE;
   return {
     direction: GradientDirection.Bottom,
-    colors: !glass.on ? [[CLEAR_EDGE, 0], [CLEAR_EDGE, 1]] : [['#8CFFFFFF', 0], ['#59FFFFFF', 0.03], ['#0DFFFFFF', 0.09],
-      [CLEAR_EDGE, 0.5], ['#0AFFFFFF', 0.91], ['#59FFFFFF', 0.97], ['#8CFFFFFF', 1]]
+    colors: [['#80FFFFFF', 0], ['#26FFFFFF', 0.014], [fall, 0.03], [half, 0.12], [flat, 0.34], [flat, 0.7], [half, 0.89],
+      [fall, 0.97], ['#26FFFFFF', 0.986], ['#80FFFFFF', 1]]
   };
 }
 
 const CLEAR_EDGE: string = '#00FFFFFF';
-
-/** The ground of a button: `color`, with 液态玻璃 in the system's material or with a little light on it. */
-export class Pressable implements AttributeModifier<ButtonAttribute> {
-  private glass: boolean = glass.on;
-  private color: string;
-  private bright: boolean;
-  private plain: boolean;
-
-  constructor(color: string, plain: boolean) {
-    this.color = color;
-    // a bright ground cannot get brighter, and shade makes it look dirty; on a dark one much light looks like dust
-    this.bright = color.length > 7 ? !theme.dark : parseInt(color.substring(1), 16) > 0x808080;
-    this.plain = plain;
-  }
-
-  applyNormalAttribute(it: ButtonAttribute): void {
-    if (!this.glass || this.plain) {
-      it.backgroundColor(this.color);
-    } else if (glass.native) {
-      it.systemMaterial(new uiMaterial.ImmersiveMaterial({
-        style: uiMaterial.ImmersiveStyle.THIN,
-        // an opaque colour would hide the material
-        materialColor: this.color.length === 7 ? '#B3' + this.color.substring(1) : this.color,
-        applyShadow: false, interactive: true, lightEffect: {}
-      }));
-    } else {
-      it.backgroundColor(this.color).linearGradient({
-        direction: GradientDirection.Bottom,
-        // the fine light above and below (measured on a phone's control centre); a border can only have one colour
-        colors: [['#8CFFFFFF', 0], ['#66FFFFFF', 0.018], [this.bright ? '#4DFFFFFF' : '#1AFFFFFF', 0.045], ['#00FFFFFF', 0.5], ['#00FFFFFF', 0.95],
-          ['#66FFFFFF', 0.982], ['#8CFFFFFF', 1]]
-      }).border({ width: 0.7, color: '#14FFFFFF', radius: 100 });
-    }
-  }
-}
 
 @Builder
 function nothing() {
@@ -234,7 +196,7 @@ export struct Pane {
   private busy: boolean = false;
   private again: boolean = false;
 
-  @Monitor('page.turn', 'page.floats')
+  @Monitor('page.turn', 'page.on')
   moved(): void {
     if (glass.native) {
       return;
@@ -251,7 +213,7 @@ export struct Pane {
     this.busy = true;
     do {
       this.again = false;
-      this.picture = this.area === undefined || !glass.floats || glass.native ? undefined
+      this.picture = this.area === undefined || !glass.on || glass.native ? undefined
         : await glass.draw(this.getUIContext(), this.kind, this.area, this.radius);
     } while (this.again);
     this.busy = false;
@@ -259,7 +221,7 @@ export struct Pane {
 
   /** Neither drawn by the app nor by the system. */
   private solid(): boolean {
-    return this.picture === undefined && !(glass.floats && glass.native);
+    return this.picture === undefined && !(glass.on && glass.native);
   }
 
   build() {
@@ -274,7 +236,7 @@ export struct Pane {
           .hitTestBehavior(HitTestMode.Transparent)
           .accessibilityLevel('no')
       }
-      if (glass.floats && glass.native) {
+      if (glass.on && glass.native) {
         Column() {
           this.content()
         }

@@ -638,7 +638,7 @@ impl App {
         prefs::set(key, value);
         let c = self.ctl();
         match key {
-            "ui/theme" | "ui/black" | "ui/glass" | "ui/glassPanes" => self.apply_theme(),
+            "ui/theme" | "ui/black" | "ui/glass" => self.apply_theme(),
             "ui/accent" => {
                 c.set_accent_wrong(false);
                 self.apply_theme();

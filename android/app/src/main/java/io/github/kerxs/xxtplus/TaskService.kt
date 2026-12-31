@@ -1,5 +1,6 @@
 package io.github.kerxs.xxtplus
 
+import androidx.core.content.ContextCompat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -74,11 +75,17 @@ class TaskService : Service() {
             if (action == ACTION_START) {
                 // Read here (UI process): SharedPreferences are not shared live with the :worker process.
                 intent.putExtra(EXTRA_ALERT, UiPrefs.alertOnFinish)
-                ctx.startForegroundService(intent)
+                ContextCompat.startForegroundService(ctx, intent)
             } else ctx.startService(intent)
         }
 
+        /** Android 7 has no channels. */
+        @Suppress("DEPRECATION")
+        private fun notice(ctx: Context, channel: String) =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, channel) else Notification.Builder(ctx)
+
         fun createChannels(ctx: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(
                 CHANNEL_TASK, ctx.getString(R.string.channel_task), NotificationManager.IMPORTANCE_LOW,
@@ -392,7 +399,7 @@ class TaskService : Service() {
         } else {
             Notification.Action.Builder(null, "暂停", servicePending(ACTION_PAUSE, 1)).build()
         }
-        return Notification.Builder(this, CHANNEL_TASK)
+        return notice(this, CHANNEL_TASK)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(notice.title(paused))
             .setContentText(notice.line)
@@ -413,7 +420,7 @@ class TaskService : Service() {
         val text = raw.removePrefix("chaoxing :").trim()
         val firstLine = text.lineSequence().firstOrNull().orEmpty()
         lastPush = System.currentTimeMillis()
-        val n = Notification.Builder(this, CHANNEL_ALERT)
+        val n = notice(this, CHANNEL_ALERT)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Lumi 课光")
             .setContentText(firstLine)
@@ -425,7 +432,7 @@ class TaskService : Service() {
     }
 
     private fun alert(title: String, text: String) {
-        val n = Notification.Builder(this, CHANNEL_ALERT)
+        val n = notice(this, CHANNEL_ALERT)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(text)

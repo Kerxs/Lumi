@@ -229,9 +229,8 @@ fun AppRoot(splash: Boolean) {
         }
     }
 
-    val page = rememberPage()
-    CompositionLocalProvider(LocalPage provides page) { Box(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxSize().shownAs(page)) { when {
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxSize()) { when {
             loadError.isNotEmpty() -> LoadErrorScreen(loadError) { attempt++ }
             !SettingsModel.loaded || phase == SplashPhase.Splash -> if (phase == SplashPhase.Done) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在加载运行组件", color = c.muted) }
@@ -271,7 +270,7 @@ fun AppRoot(splash: Boolean) {
             Courses.showPicker = false
             if (ids != null) Courses.choose(ctx, ids)
         }
-    } }
+    }
 }
 
 @Composable
@@ -365,25 +364,24 @@ private fun MainShell(brandHidden: Boolean, reopenGuide: () -> Unit) {
         NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, colors = itemColors,
             icon = { Icon(Icons.Filled.BatteryChargingFull, null) }, label = { Text("权限") })
     }
-    // 液态玻璃: the bars float, and the pages go on under them
+    // 液态玻璃: the bar floats, and the pages go on under it
     val page = rememberPage()
     Scaffold(
         containerColor = if (page == null) c.bg else Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            BrandRow(brandHidden, (if (page == null) Modifier else Modifier.fillMaxWidth().floating(RoundedCornerShape(0.dp), page, kind = Floats.Strip))
+            BrandRow(brandHidden, (if (page == null) Modifier else Modifier.fillMaxWidth().background(c.bg))
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = Dimens.pad, end = Dimens.pad, top = 10.dp, bottom = if (page == null) 2.dp else 8.dp))
+                .padding(start = Dimens.pad, end = Dimens.pad, top = 10.dp, bottom = 2.dp))
         },
         bottomBar = {
             val drops = listOf(GlassTab("课程任务", Icons.Filled.PlayCircle),
                 GlassTab("设置", Icons.Filled.Settings, SettingsModel.alerts.isNotEmpty()), GlassTab("权限", Icons.Filled.BatteryChargingFull))
             if (page != null) Box(Modifier.graphicsLayer { alpha = shell.value }.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
-                GlassTabs(drops, tab, { tab = it }, Modifier.floating(Pill, page, kind = Floats.Bar), page)
+                GlassTabs(drops, tab, { tab = it }, Modifier.glassBar(Pill, page), page)
             } else Column(Modifier.graphicsLayer { alpha = shell.value }.background(c.pane)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-                if (UiPrefs.glass == "none") NavigationBar(containerColor = c.pane, content = tabs)
-                else GlassTabs(drops, tab, { tab = it }, Modifier.background(c.pane), null, Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp))
+                NavigationBar(containerColor = c.pane, content = tabs)
             }
         },
     ) { padding ->

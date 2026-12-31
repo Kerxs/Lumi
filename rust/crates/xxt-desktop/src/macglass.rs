@@ -1,7 +1,7 @@
-//! 液态玻璃 with the glass of macOS itself (macOS 26 and later). The renderer parts each frame at its topmost
-//! pane (`glass::set_host` in rust/patches); here that pane is a view of the system over the window's
+//! 液态玻璃 with the glass of macOS itself (macOS 26 and later). The renderer parts each frame at its last
+//! pane, the bar with the tabs (`glass::set_host` in rust/patches); here that pane is a view of the system over the window's
 //! picture, and what stands on the pane is a picture over that view. Older systems keep the app's own glass,
-//! and so do the panes under the topmost one and the buttons.
+//! and so does the drop in the bar.
 
 use i_slint_renderer_femtovg::glass::{self, Above};
 use objc2::rc::Retained;
@@ -51,7 +51,7 @@ impl Pane {
     fn new(mtm: MainThreadMarker, window: &NSView, level: i32, dark: bool) -> Self {
         let cover = Cover::new(mtm, window.bounds());
         let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), window.bounds());
-        // not Clear: it only bends what is under it, and the words there mix with the dialog's
+        // not Clear: it only bends what is under it, and the words there mix with those on the bar
         glass.setStyle(NSGlassEffectViewStyle::Regular);
         // left alone it is darker than a light page; 标准 has more of the pane's own colour
         let own = match (dark, level > 1) {

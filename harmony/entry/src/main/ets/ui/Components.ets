@@ -1,6 +1,6 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { EASE, GAP, PAD, RADIUS, RADIUS_DIALOG, RADIUS_LARGE, theme } from './Theme';
-import { clearGround, glass, Pane, Pressable } from './Glass';
+import { Pane } from './Glass';
 import { prefs } from '../core/Prefs';
 import { run } from '../core/Run';
 import { Option } from '../core/Types';
@@ -366,7 +366,7 @@ export struct Btn {
       case 'ghost':
         return this.down ? theme.c.fill : CLEAR;
       default:
-        return glass.on ? clearGround(this.down) : this.down ? theme.c.borderStrong : this.bare ? theme.onPage : theme.c.fill;
+        return this.down ? theme.c.borderStrong : this.bare ? theme.onPage : theme.c.fill;
     }
   }
 
@@ -392,9 +392,9 @@ export struct Btn {
     .height(44)
     .width(this.full ? '100%' : 'auto')
     .borderRadius(22)
-    .attributeModifier(new Pressable(this.back(), this.kind === 'ghost' || !this.on))
+    .backgroundColor(this.back())
     .enabled(this.on) // the system itself dims a disabled button, to 40 %
-    .scale({ x: this.down ? this.swell() : 1, y: this.down ? this.swell() : 1 })
+    .scale({ x: this.down ? 0.97 : 1, y: this.down ? 0.97 : 1 })
     .animation(theme.own(140))
     .onTouch((e: TouchEvent) => {
       if (e.type !== TouchType.Move) {
@@ -402,11 +402,6 @@ export struct Btn {
       }
     })
     .onClick(() => this.press())
-  }
-
-  /** Glass swells under the finger (the system's does so by itself), a solid button goes down. */
-  private swell(): number {
-    return !glass.on || this.kind === 'ghost' ? 0.97 : glass.native ? 1 : 1.03;
   }
 }
 

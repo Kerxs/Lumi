@@ -127,9 +127,6 @@ class ReadState {
     var stopping by mutableStateOf(false)
     /** The card is open; false while it goes back into the button. */
     var open by mutableStateOf(false)
-    /** The page as the reading last saw it, for the frosted ground of the card; null when it is not known (any more). */
-    var under by mutableStateOf<Under?>(null)
-
     val filled get() = items.count { it.state == "filled" || it.state == "unconfirmed" }
     val unsure get() = items.count { it.state == "unsure" }
     val failed get() = items.count { it.state == "failed" }
@@ -240,10 +237,7 @@ private fun ButtonFace(s: ReadState) {
 /** The button over the page. */
 @Composable
 fun ReadButton(s: ReadState) {
-    // glass has to know what is under it, and nothing is pictured before a tap: the colour it would have over a page
-    val glass = UiPrefs.glass != "none" && UiPrefs.glassPanes
-    Box(Modifier.padding(PANEL_ROOM).then(if (glass) Modifier.shadow(8.dp, CircleShape).background(if (X.colors.dark) Color(0xF04A4A50) else X.colors.surface, CircleShape).thick(CircleShape, X.colors.dark)
-        else Modifier.shadow(10.dp, CircleShape).background(X.colors.surface, CircleShape))
+    Box(Modifier.padding(PANEL_ROOM).shadow(10.dp, CircleShape).background(X.colors.surface, CircleShape)
         .semantics { contentDescription = "Lumi 课光 屏幕读题" }) { ButtonFace(s) }
 }
 
@@ -285,13 +279,8 @@ fun ReadPanel(s: ReadState, aside: Float, fromTop: Boolean, onArea: ((Rect) -> U
     val small = with(density) { 23.dp.toPx() }
     val corner = mix(small, big, t.value)
     Layout({
-        // the ground: frosted glass over the page with a fine light on its edge; the button's own colour goes over into it
         val shape = RoundedCornerShape(CornerSize(corner))
-        val under = remember(s.under, c.dark) { s.under?.seen(c.dark) }
-        if (under == null || UiPrefs.glass == "none" || !UiPrefs.glassPanes) Box(Modifier.shadow(10.dp, shape).background(c.surface, shape))
-        else Box(Modifier.pane(shape, under)) {
-            if (t.value < 1f) Box(Modifier.fillMaxSize().clip(shape).background(c.surface.copy(alpha = 1f - t.value)))
-        }
+        Box(Modifier.shadow(10.dp, shape).background(c.surface, shape))
         Box { Card(s, onRead, onStop) { s.open = false } }
         Box { ButtonFace(s) }
     }, Modifier.fillMaxWidth().then(if (onArea != null) Modifier.fillMaxHeight() else Modifier).padding(PANEL_ROOM)
@@ -347,10 +336,6 @@ private class CardHeight {
     }
 }
 
-/** Words of less weight; on glass, whose ground is not always the same, nearer to the others. */
-@Composable
-private fun quiet() = X.colors.run { if (UiPrefs.glass == "none") muted else text.copy(alpha = 0.72f) }
-
 /** One question at a time, its answer large. */
 @Composable
 private fun Card(s: ReadState, onRead: () -> Unit, onStop: () -> Unit, onFold: () -> Unit) {
@@ -371,7 +356,7 @@ private fun Card(s: ReadState, onRead: () -> Unit, onStop: () -> Unit, onFold: (
                 if (s.busy) Box(Modifier.padding(end = 12.dp).size(24.dp).ring(0f, c.accent, c.fill, 3.dp, true))
                 Changing(s.status, Modifier.weight(1f), c.text, 17.sp, FontWeight.SemiBold)
             } else {
-                Text("第 ${item.no} 题", color = quiet(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("第 ${item.no} 题", color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val (word, tone) = item.word(s.busy)
                 Changing(word, Modifier.weight(1f).padding(start = 10.dp), stateColor(tone, item.state), 13.sp)
             }
@@ -393,8 +378,8 @@ private fun Card(s: ReadState, onRead: () -> Unit, onStop: () -> Unit, onFold: (
             Box(Modifier.padding(top = 14.dp)) { Steps(s.items, at) }
             Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (s.busy) Box(Modifier.padding(end = 7.dp).size(14.dp).ring(s.part, c.accent, c.fill, 2.dp, s.waiting))
-                Changing(s.status, Modifier.weight(1f), quiet(), 12.sp)
-                Text(if (s.busy) "${s.done} / ${s.items.size}" else "填好 ${s.filled} / ${s.items.size}", color = quiet(), fontSize = 12.sp)
+                Changing(s.status, Modifier.weight(1f), c.muted, 12.sp)
+                Text(if (s.busy) "${s.done} / ${s.items.size}" else "填好 ${s.filled} / ${s.items.size}", color = c.muted, fontSize = 12.sp)
             }
         }
         // how it ended, or why it did not work
@@ -402,10 +387,10 @@ private fun Card(s: ReadState, onRead: () -> Unit, onStop: () -> Unit, onFold: (
         if ((!s.busy || item == null || s.phase == "submitting") && more.isNotEmpty()) Text(more, Modifier.padding(top = if (item == null) 0.dp else 8.dp),
             color = if (s.phase == "error") c.danger else c.muted, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            if (item != null) Key(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一题", 48.dp, at > 0, s.under) { to(at - 1) }
-            if (s.busy) Key(Icons.Filled.Stop, if (s.stopping) "正在停止" else "停止", 60.dp, !s.stopping, s.under, main = true, onStop)
-            else Key(Icons.Filled.Refresh, "重新读题", 60.dp, true, s.under, main = true, onRead)
-            if (item != null) Key(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一题", 48.dp, at < last, s.under) { to(at + 1) }
+            if (item != null) Key(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一题", 48.dp, at > 0) { to(at - 1) }
+            if (s.busy) Key(Icons.Filled.Stop, if (s.stopping) "正在停止" else "停止", 60.dp, !s.stopping, main = true, onStop)
+            else Key(Icons.Filled.Refresh, "重新读题", 60.dp, true, main = true, onRead)
+            if (item != null) Key(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一题", 48.dp, at < last) { to(at + 1) }
         }
     }
 }
@@ -458,7 +443,7 @@ private fun Question(it: ReadItem, busy: Boolean) {
     // a long answer is scrolled: the card stays a card
     val room = (LocalConfiguration.current.screenHeightDp * 0.3f).dp
     Column(Modifier.fillMaxWidth().heightIn(max = room).verticalScroll(rememberScrollState())) {
-        Text(it.title, color = quiet(), fontSize = 13.sp, lineHeight = 19.sp, minLines = 2, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(it.title, color = c.muted, fontSize = 13.sp, lineHeight = 19.sp, minLines = 2, maxLines = 4, overflow = TextOverflow.Ellipsis)
         // null: on the way
         val answer = if (it.answer.isEmpty() && it.state == "read" && busy) null else it.answer.ifEmpty { "请自己作答" }
         val m = X.motion
@@ -475,32 +460,23 @@ private fun Question(it: ReadItem, busy: Boolean) {
     }
 }
 
-/** A round key: a drop of glass, or solid without 液态玻璃; [main]: in the accent, the one that is meant. */
+/** A round key; [main]: in the accent, the one that is meant. */
 @Composable
-private fun Key(icon: ImageVector, label: String, size: Dp, on: Boolean, under: Under?, main: Boolean = false, onClick: () -> Unit) {
+private fun Key(icon: ImageVector, label: String, size: Dp, on: Boolean, main: Boolean = false, onClick: () -> Unit) {
     val c = X.colors
     val m = X.motion
-    val glass = UiPrefs.glass != "none"
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (!pressed) 1f else if (glass) 1.06f else 0.94f, m.fastSpec(), label = "keyScale")
-    val light by animateFloatAsState(if (glass && pressed) 1f else 0f, if (pressed) m.fastSpec() else m.slowSpec(), label = "keyLight")
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, m.fastSpec(), label = "keyScale")
     val alpha by animateFloatAsState(if (on) 1f else 0.38f, m.normalSpec(), label = "keyOn")
-    val ground = if (main) c.accent else if (glass) c.text.copy(alpha = if (pressed) 0.22f else 0.13f) else c.fill
+    val ground = if (main) c.accent else c.fill
     Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
         .clickable(source, null, enabled = on, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        // on the glass of the card the key is a piece of its own: it bends the page once more and is a little brighter
-        val pane = glass && UiPrefs.glassPanes && under != null
-        if (pane && under != null)
-            Box(Modifier.matchParentSize().pane(CircleShape, remember(under, c.dark) { under.seen(c.dark) }, kind = Floats.Bar, lifted = false)
-                .drawBehind { if (light > 0f) glassGround(Color.Transparent, c.dark, center, light) })
-        else if (glass) Box(Modifier.matchParentSize().underGlass(CircleShape).drawBehind { glassGround(ground, c.dark, center, light) }
-            .thick(CircleShape, c.dark && !main))
-        else Box(Modifier.matchParentSize().background(ground, CircleShape))
+        Box(Modifier.matchParentSize().background(ground, CircleShape))
         AnimatedContent(icon to label, transitionSpec = {
             fadeIn(tween(m.normal)) + scaleIn(tween(m.normal, easing = Glide), 0.6f) togetherWith fadeOut(tween(m.fast)) + scaleOut(tween(m.fast), 0.6f)
         }, contentKey = { it.first.name }, label = "key") { (i, l) ->
-            Icon(i, l, Modifier.size(size * 0.5f), tint = if (main && !pane) c.accentText else c.text)
+            Icon(i, l, Modifier.size(size * 0.5f), tint = if (main) c.accentText else c.text)
         }
     }
 }

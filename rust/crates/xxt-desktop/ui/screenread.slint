@@ -4,7 +4,7 @@
 
 import { ScrollView } from "scroll.slint";
 import { Theme, Icons, Curves } from "theme.slint";
-import { Label, Muted, Glyph, AppButton, StatusPill, Card, GlassButton } from "widgets.slint";
+import { Label, Muted, Glyph, AppButton, StatusPill, Card } from "widgets.slint";
 import { Ctl, ScreenItem, ScreenCount } from "ctl.slint";
 import { FieldRow } from "settings.slint";
 
@@ -269,7 +269,7 @@ component PanelButton inherits Rectangle {
     }
 }
 
-// A round key of the panel, as in the phone app: a drop of glass, or solid without 液态玻璃.
+// A round key of the panel, as in the phone app.
 component RoundKey inherits Rectangle {
     in property <string> glyph;
     in property <string> tip;
@@ -277,17 +277,14 @@ component RoundKey inherits Rectangle {
     in property <bool> main;
     in property <bool> enabled: true;
     callback clicked();
-    // on a ground of glass the main key is of glass too: larger, not white
-    property <bool> solid: main && Theme.panes == 0;
-    property <bool> glass: Theme.glass > 0;
-    property <color> ground: solid ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
-        : glass ? (ta.has-hover ? Theme.clear-hover : Theme.clear) : ta.has-hover ? Theme.border : Theme.fill;
+    property <color> ground: main ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : ta.has-hover ? Theme.border : Theme.fill;
     width: size;
     height: size;
     border-radius: size / 2;
     background: ground;
     opacity: enabled ? 1 : 0.38;
-    transform-scale: ta.pressed && enabled ? (glass ? 1.06 : 0.94) : 1;
+    transform-scale: ta.pressed && enabled ? 0.94 : 1;
     animate background { duration: Theme.fast; }
     animate opacity { duration: Theme.normal; }
     animate transform-scale { duration: Theme.fast; easing: Curves.pop; }
@@ -295,8 +292,7 @@ component RoundKey inherits Rectangle {
     accessible-label: tip;
     accessible-enabled: enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    if root.glass: GlassButton { radius: root.size / 2; ground: root.ground; lit: ta.pressed; light-x: ta.mouse-x; light-y: ta.mouse-y; }
-    Glyph { text: root.glyph; font-size: root.size * 0.36; color: root.solid ? Theme.accent-text : Theme.text; }
+    Glyph { text: root.glyph; font-size: root.size * 0.36; color: root.main ? Theme.accent-text : Theme.text; }
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
@@ -445,34 +441,6 @@ export component ScreenPanel inherits Window {
     callback close-panel();
     callback fold(bool);
     callback drag();
-
-    // 底板也用液态玻璃: a picture of the page's window as the reading last saw it, where that is under the panel, and
-    // how much it is dimmed (dark glass stands on dimmed ground, as in a phone's control centre)
-    in property <image> under;
-    in property <length> under-x;
-    in property <length> under-y;
-    in property <length> under-width;
-    in property <length> under-height;
-    in property <float> under-dim: 1;
-    if Theme.panes > 0 && root.under.width > 0: Rectangle {
-        clip: true;
-        Image {
-            source: root.under;
-            x: root.under-x;
-            y: root.under-y;
-            width: root.under-width;
-            height: root.under-height;
-            image-fit: fill;
-        }
-        Rectangle { background: #000000.with-alpha(Theme.dark ? 1 - root.under-dim : 0); }
-    }
-    if Theme.panes > 0 && root.under.width > 0: Rectangle {
-        border-radius: 8px;
-        background: Theme.over;
-        backdrop-blur: Theme.blur-over;
-        border-width: 1px;
-        border-color: Theme.rim-pane;
-    }
 
     // the question the user turned to; -1: the one the reading is at
     property <int> chosen: -1;

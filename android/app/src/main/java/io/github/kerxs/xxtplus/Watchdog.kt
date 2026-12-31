@@ -1,5 +1,6 @@
 package io.github.kerxs.xxtplus
 
+import androidx.core.content.ContextCompat
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -22,7 +23,7 @@ class Watchdog : BroadcastReceiver() {
         schedule(ctx)
         if (TaskService.alive) return                     // this is the task's process and it is running
         try {
-            ctx.startForegroundService(Intent(ctx, TaskService::class.java).setAction(TaskService.ACTION_REVIVE))
+            ContextCompat.startForegroundService(ctx, Intent(ctx, TaskService::class.java).setAction(TaskService.ACTION_REVIVE))
         } catch (e: Exception) {
             // Android 12+: not allowed from the background unless the app is exempt from battery
             // optimisation. run.json stays: the app offers to continue when it is opened.

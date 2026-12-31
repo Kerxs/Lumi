@@ -143,6 +143,6 @@ fun GlassTabs(tabs: List<GlassTab>, current: Int, onPick: (Int) -> Unit, ground:
                 }
             }
         }
-        Box(place.graphicsLayer { alpha = drop.value }.loupe(Pill, listOfNotNull(page, bar), clearGround(c, false), { drop.value * (1f - swell.value) }) { swell.value })
+        Box(place.graphicsLayer { alpha = drop.value }.loupe(Pill, listOfNotNull(page, bar), clearGround(c), { drop.value * (1f - swell.value) }) { swell.value })
     }
 }

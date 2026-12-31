@@ -523,15 +523,13 @@ private fun ProviderPicker(
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Service?>(null) }
 
-    // a window of its own: its dialogs lie on it, not on the app's page
-    val page = rememberPage()
     fun back() { if (category.isEmpty()) onClose() else category = "" }
     // onPick: 备用服务商 — the address goes to that dialog, the primary service stays as it is
     fun pick(e: String) { if (onPick != null) onPick(e) else values["tiku.endpoint"] = e; onClose() }
 
     Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BarsInTheLook((LocalView.current.parent as? DialogWindowProvider)?.window, c.dark)
-        Column(Modifier.fillMaxSize().shownAs(page).background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Dimens.pad),
+        Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Dimens.pad),
             verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
             Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
                 IconTap(Icons.AutoMirrored.Filled.ArrowBack, "返回", { back() }, tint = c.text)
@@ -582,57 +580,55 @@ private fun ProviderPicker(
         Shade(adding || removing != null)
     }
 
-    CompositionLocalProvider(LocalPage provides page) {
-        if (adding) {
-            var name by remember { mutableStateOf("") }
-            var url by remember { mutableStateOf("") }
-            var error by remember { mutableStateOf("") }
-            XDialog("添加自定义服务", { adding = false },
-                confirm = {
-                    XButton("保存并使用", {
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                JSONObject(TaskBridge.addCustomProvider(ctx, saved, name, url))
-                            }
-                            if (result.optBoolean("ok")) {
-                                values[CUSTOM_PROVIDERS] = result.optString("value")
-                                adding = false
-                                pick(result.optString("endpoint"))
-                            } else {
-                                error = result.optString("error")
-                            }
+    if (adding) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf("") }
+        XDialog("添加自定义服务", { adding = false },
+            confirm = {
+                XButton("保存并使用", {
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            JSONObject(TaskBridge.addCustomProvider(ctx, saved, name, url))
                         }
-                    }, kind = Kind.Primary)
-                },
-                dismiss = { XButton("取消", { adding = false }, kind = Kind.Ghost) },
-            ) {
-                OutlinedTextField(name, { name = it.take(24) }, label = { Text("名称") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
-                OutlinedTextField(url, { url = it.trim() }, label = { Text("接口地址") }, singleLine = true,
-                    placeholder = { Text("https://api.example.com/v1 或 http://192.168.1.10:8080/v1") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
-                Text(error.ifEmpty { "地址填到 /v1，不要带 /chat/completions" },
-                    color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
-            }
+                        if (result.optBoolean("ok")) {
+                            values[CUSTOM_PROVIDERS] = result.optString("value")
+                            adding = false
+                            pick(result.optString("endpoint"))
+                        } else {
+                            error = result.optString("error")
+                        }
+                    }
+                }, kind = Kind.Primary)
+            },
+            dismiss = { XButton("取消", { adding = false }, kind = Kind.Ghost) },
+        ) {
+            OutlinedTextField(name, { name = it.take(24) }, label = { Text("名称") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
+            OutlinedTextField(url, { url = it.trim() }, label = { Text("接口地址") }, singleLine = true,
+                placeholder = { Text("https://api.example.com/v1 或 http://192.168.1.10:8080/v1") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Dimens.radius), colors = fieldColors())
+            Text(error.ifEmpty { "地址填到 /v1，不要带 /chat/completions" },
+                color = if (error.isEmpty()) c.muted else c.danger, fontSize = 12.sp)
         }
+    }
 
-        removing?.let { s ->
-            XDialog("删除自定义服务", { removing = null },
-                confirm = {
-                    XButton("删除", {
-                        scope.launch {
-                            values[CUSTOM_PROVIDERS] = withContext(Dispatchers.IO) {
-                                TaskBridge.removeCustomProvider(ctx, saved, s.endpoint)
-                            }
-                            if (onPick == null && endpoint == s.endpoint) values["tiku.endpoint"] = ""
-                            removing = null
+    removing?.let { s ->
+        XDialog("删除自定义服务", { removing = null },
+            confirm = {
+                XButton("删除", {
+                    scope.launch {
+                        values[CUSTOM_PROVIDERS] = withContext(Dispatchers.IO) {
+                            TaskBridge.removeCustomProvider(ctx, saved, s.endpoint)
                         }
-                    }, kind = Kind.Danger)
-                },
-                dismiss = { XButton("取消", { removing = null }, kind = Kind.Ghost) },
-            ) { Text("删除“${s.name}”（${s.endpoint}）？") }
-        }
+                        if (onPick == null && endpoint == s.endpoint) values["tiku.endpoint"] = ""
+                        removing = null
+                    }
+                }, kind = Kind.Danger)
+            },
+            dismiss = { XButton("取消", { removing = null }, kind = Kind.Ghost) },
+        ) { Text("删除“${s.name}”（${s.endpoint}）？") }
     }
 }
 

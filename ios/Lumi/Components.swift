@@ -268,17 +268,10 @@ struct Btn: ButtonStyle {
             }
         }
 
-        /// Glass swells under the finger (the system's does so by itself), a solid button goes down.
-        private var swell: CGFloat {
-            if kind == .ghost || !GlassLook.shared.on { return 0.97 }
-            return GlassLook.native ? 1 : 1.03
-        }
-
         private var back: Color {
             switch kind {
             case .primary: pressed ? Theme.accentPressed : Theme.accent
-            case .secondary:
-                GlassLook.shared.on ? Theme.clear(pressed: pressed) : pressed ? Theme.borderStrong : Theme.fill
+            case .secondary: pressed ? Theme.borderStrong : Theme.fill
             case .danger: Theme.dangerSoft
             case .warning: Theme.warningSoft
             case .ghost: pressed ? Theme.fill : Color.clear
@@ -293,10 +286,10 @@ struct Btn: ButtonStyle {
                 .foregroundStyle(front)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: full ? .infinity : nil, minHeight: 44)
-                .pressable(back, plain: kind == .ghost || !on)
+                .background(back, in: .capsule)
                 .contentShape(.capsule)
                 .opacity(on ? 1 : 0.45)
-                .scaleEffect(pressed ? swell : 1)
+                .scaleEffect(pressed ? 0.97 : 1)
                 .animation(Theme.motion(0.14), value: pressed)
                 .animation(Theme.motion(0.14), value: on)
         }

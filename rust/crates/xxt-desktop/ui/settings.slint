@@ -373,8 +373,6 @@ export component FieldRow inherits Rectangle {
 export component SettingsPage inherits Rectangle {
     callback guide-requested();
     callback update-requested();
-    // how much of the top the title bar covers
-    in property <length> under: 0px;
     // how much of the end the tabs cover
     in property <length> below;
     property <bool> locked: Ctl.running;
@@ -420,7 +418,6 @@ export component SettingsPage inherits Rectangle {
             animate y, height { duration: root.mark-placed ? Theme.normal : 0ms; easing: Curves.glide; }
         }
         VerticalLayout {
-            padding-top: root.under;
             spacing: 2px;
             Label {
                 text: "设置";
@@ -443,10 +440,9 @@ export component SettingsPage inherits Rectangle {
         }
         ScrollView {
             horizontal-stretch: 1;
-            under: root.under;
             VerticalLayout {
                 opacity: root.pick-e;
-                padding-top: root.under + 8px * (1 - root.pick-e);
+                padding-top: 8px * (1 - root.pick-e);
                 padding-right: 12px;
                 padding-bottom: 12px + root.below;
                 spacing: Theme.gap;
@@ -603,7 +599,7 @@ export component SettingsPage inherits Rectangle {
                 }
                 if Ctl.section == "look": Card {
                     title: "液态玻璃";
-                    subtitle: "按钮等可以点的地方变成玻璃，边缘有一圈细亮光";
+                    subtitle: "只用在底部悬浮的导航栏";
                     icon: Icons.restore;
                     spacing: 2px;
                     inset: 6px;

@@ -19,7 +19,7 @@ private struct Modal<Content: View>: View {
                 content
             }
             .padding(20)
-            .floating(radius: Theme.radiusDialog)
+            .panel(border: Theme.border, radius: Theme.radiusDialog)
             .frame(maxWidth: 460)
             .padding(20)
             .scaleEffect(shown ? 1 : 0.96)

@@ -121,49 +121,6 @@ fn fold(small: bool) {
     });
 }
 
-/// Where the pictured window is on the screen, in pixels.
-#[cfg(windows)]
-static UNDER_AT: parking_lot::Mutex<[f64; 4]> = parking_lot::Mutex::new([0.0; 4]);
-/// The panel's ground is of glass: pictures of the page are wanted.
-static PANES: AtomicBool = AtomicBool::new(false);
-
-/// The page under the panel's glass stays where it is while the panel is moved.
-fn follow() {
-    #[cfg(windows)]
-    with_panel(|w| {
-        let win = w.window();
-        if w.global::<Theme>().get_panes() == 0 || !win.is_visible() {
-            return;
-        }
-        let (at, scale, [x, y, uw, uh]) = (win.position(), win.scale_factor(), *UNDER_AT.lock());
-        if uw <= 0.0 {
-            return;
-        }
-        let px = |v: f64| v as f32 / scale;
-        w.set_under_x(px(x - f64::from(at.x)));
-        w.set_under_y(px(y - f64::from(at.y)));
-        w.set_under_width(px(uw));
-        w.set_under_height(px(uh));
-    });
-}
-
-/// A new picture of the page's window for the panel's glass; from the reading's thread.
-#[cfg(windows)]
-fn picture_under(screen: &crate::screenread_win::WinScreen) {
-    let Some((w, h, rgb, at, light)) = screen.small_picture() else {
-        return;
-    };
-    app::ui(move |_| {
-        *UNDER_AT.lock() = at;
-        let buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(&rgb, w, h);
-        with_panel(|p| {
-            p.set_under(slint::Image::from_rgb8(buffer));
-            p.set_under_dim((0.14 / light.max(0.01)).clamp(0.14, 1.0));
-        });
-        follow();
-    });
-}
-
 fn panel(a: &App) -> Option<ScreenPanel> {
     PANEL.with(|p| {
         if p.borrow().is_none() {
@@ -192,9 +149,6 @@ fn panel(a: &App) -> Option<ScreenPanel> {
         let t = a.w.global::<Theme>();
         crate::look::apply(&w.global::<Theme>());
         w.global::<Theme>().set_motion(t.get_motion());
-        w.global::<Theme>().set_glass(t.get_glass());
-        w.global::<Theme>().set_glass_panes(t.get_glass_panes());
-        PANES.store(t.get_panes() > 0, Ordering::SeqCst);
         w.set_hotkey(a.w.global::<Ctl>().get_screen_hotkey());
         Some(w)
     })
@@ -231,10 +185,6 @@ fn open(w: &ScreenPanel) {
         w.window().set_position(at);
     }
     let _ = w.show();
-    thread_local! {
-        static FOLLOW: slint::Timer = slint::Timer::default();
-    }
-    FOLLOW.with(|t| t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(40), follow));
     // its window exists only now
     slint::Timer::single_shot(std::time::Duration::from_millis(0), || {
         with_panel(|w| {
@@ -355,19 +305,6 @@ pub fn demo(a: &App, how: &str) {
     open(&w);
     if w.get_small() != (how == "small") {
         fold(how == "small");
-    }
-}
-
-/// The interface script's `screen-under=<png>`: this picture as the page under the panel's glass.
-pub fn demo_under(path: &str) {
-    if let Ok(image) = slint::Image::load_from_path(std::path::Path::new(path)) {
-        let size = image.size();
-        with_panel(|w| {
-            w.set_under(image);
-            w.set_under_width(size.width as f32);
-            w.set_under_height(size.height as f32);
-            w.set_under_dim(0.16);
-        });
     }
 }
 
@@ -557,16 +494,7 @@ fn begin(a: &mut App, auto: Option<isize>) {
 
 fn read(target: isize, tiku: &xxt_core::answer::Tiku, opts: Options) -> Result<(), String> {
     let mut said = String::new();
-    #[cfg(windows)]
-    let (glass, mut pictured) = (crate::screenread_win::WinScreen::new(target).ok(), None::<std::time::Instant>);
     let mut report = |v: serde_json::Value| {
-        #[cfg(windows)]
-        if let Some(s) = glass.as_ref().filter(|_| PANES.load(Ordering::SeqCst)) {
-            if pictured.is_none_or(|t| t.elapsed().as_millis() > 600) {
-                picture_under(s);
-                pictured = Some(std::time::Instant::now());
-            }
-        }
         // the stages, not the questions
         let stage = format!(
             "屏幕读题：{} {}",

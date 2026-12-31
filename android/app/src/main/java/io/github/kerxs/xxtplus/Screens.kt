@@ -415,7 +415,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
                             Options {
                                 NewRow(Icons.Filled.AutoAwesome, "全新外观", "新图标、新的卡片和设置页，“运行”页改名“课程任务”。默认深色，也可以选浅色；以前选过的不变。")
                                 NewRow(Icons.Filled.Palette, "主题颜色", "默认黑白，另有 7 种颜色，也可以自己调。")
-                                NewRow(Icons.Filled.BlurOn, "液态玻璃", "按钮等可以点的地方变成玻璃，底板也可以选。默认关闭。")
+                                NewRow(Icons.Filled.BlurOn, "液态玻璃", "底部的导航栏变成透明玻璃，按住时鼓成水滴。默认关闭。")
                                 NewRow(Icons.Filled.PlayArrow, "动画更连贯", "换页、卡片、弹窗和按钮用同一套节奏，不喜欢可以关掉。")
                                 NewRow(Icons.Filled.Quiz, "屏幕读题", "随堂练习、课堂活动和考试，也能帮你读题、作答、填写。默认关闭。")
                             }

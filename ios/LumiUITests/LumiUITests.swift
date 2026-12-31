@@ -11,9 +11,7 @@ final class LumiUITests: XCTestCase {
         app.launchEnvironment["LUMI_PROMO"] = ProcessInfo.processInfo.environment["LUMI_PROMO"]
         // the launch arguments are read before the saved preferences
         app.launchArguments = ["-guide", guide ? "0" : "1", "-statement", guide ? "0" : "1", "-autoUpdate", "NO",
-                               "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass,
-                               // the app's own bar only takes the place of the system's when the grounds are of glass too
-                               "-glassPanes", glass == "none" ? "NO" : "YES"]
+                               "-splash", splash ? "YES" : "NO", "-theme", theme, "-black", "NO", "-shades", "none", "-glass", glass]
         if ownGlass { app.launchEnvironment["LUMI_OWN_GLASS"] = "1" }
         app.launch()
         return app

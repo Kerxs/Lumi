@@ -51,9 +51,9 @@ struct Index {
 
   // 液态玻璃: the pages go on under the bar. What is under the glass changes without a finger: another page,
   // another look, a dialog
-  @Monitor('place.tab', 'place.pages', 'place.wide', 'look.glass', 'look.glassPanes', 'paint.c')
+  @Monitor('place.tab', 'place.pages', 'place.wide', 'look.glass', 'paint.c')
   room(): void {
-    nav.under = glass.floats && !nav.wide ? BAR : 0;
+    nav.under = glass.on && !nav.wide ? BAR : 0;
     glass.moving();
   }
 
@@ -91,7 +91,7 @@ struct Index {
       Stack() {
         Stack({ alignContent: Alignment.TopEnd }) {
           // a system symbol: characters like ▶ and ⚙ come out as coloured emoji
-          SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : (glass.floats && !nav.wide ? theme.c.muted : theme.c.faint)]).margin({ left: 4, right: 4 })
+          SymbolGlyph(sign).fontSize(22).fontColor([nav.tab === id ? theme.c.accent : (glass.on && !nav.wide ? theme.c.muted : theme.c.faint)]).margin({ left: 4, right: 4 })
           if (id === 'settings' && settings.alerts.length > 0) {
             Circle({ width: 7, height: 7 }).fill(theme.c.danger)
           }
@@ -100,10 +100,13 @@ struct Index {
       Text(label).fontSize(12).fontColor(nav.tab === id ? theme.c.accent : theme.c.muted)
     }
     .justifyContent(FlexAlign.Center)
+    // the open tab is seen through the dome that lies on it: closer
+    .scale(this.held && !this.sliding && prefs.motion && nav.tab === id ? { x: 1.13, y: 1.13 } : { x: 1, y: 1 })
+    .animation(theme.motion(240))
     .width(nav.wide ? 76 : '50%')
     .height(nav.wide ? 68 : 56)
     .borderRadius(RADIUS)
-    .backgroundColor(nav.wide && nav.tab === id ? (glass.on ? clearGround(true) : theme.c.accentSoft) : '#00000000')
+    .backgroundColor(nav.wide && nav.tab === id ? theme.c.accentSoft : '#00000000')
     .focusable(true)
     .accessibilityGroup(true)
     .accessibilityText(label)
@@ -160,8 +163,9 @@ struct Index {
       .width(this.across / 2 - 8)
       .height(56)
       .borderRadius(28)
-      .backgroundColor(this.held || this.away || this.sliding ? clearGround(false) : openTab())
-      .linearGradient(this.held || this.away || this.sliding ? shine() : undefined)
+      .backgroundColor(this.held || this.away || this.sliding ? clearGround() : openTab())
+      .linearGradient(this.held || this.away || this.sliding ? shine(this.held && !this.sliding) : undefined)
+      .border({ width: 0.7, color: this.held || this.away || this.sliding ? (theme.dark ? '#2EFFFFFF' : '#1F000000') : '#00000000', radius: 28 })
       .scale(this.held && !this.sliding && prefs.motion ? { x: 1.08, y: 1.36 } : { x: 1, y: 1 })
       .animation(theme.motion(240))
       .translate({ x: 4 + this.at * this.across / 2 })
@@ -181,7 +185,7 @@ struct Index {
       .width('100%')
     }
     .width('100%')
-    .height(glass.floats ? 68 : glass.on ? 64 : 'auto')
+    .height(glass.on ? 68 : 'auto')
     .onAreaChange((_: Area, now: Area) => {
       this.across = Number(now.width);
       this.at = nav.tab === 'settings' ? 1 : 0;
@@ -205,9 +209,9 @@ struct Index {
           this.at = Math.min(1, Math.max(0, this.from + e.offsetX / (this.across / 2)));
         }
       }))
-    .backgroundColor(glass.floats ? '#00000000' : theme.c.surface)
-    .border({ width: { top: glass.floats ? 0 : 1 }, color: theme.c.border })
-    .expandSafeArea(glass.floats ? [] : [SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    .backgroundColor(glass.on ? '#00000000' : theme.c.surface)
+    .border({ width: { top: glass.on ? 0 : 1 }, color: theme.c.border })
+    .expandSafeArea(glass.on ? [] : [SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -257,12 +261,12 @@ struct Index {
           Column() {
             BrandRow().padding({ left: PAD, right: PAD, top: 10, bottom: 2 })
             this.body()
-            if (!glass.floats) {
+            if (!glass.on) {
               this.tabs()
             }
           }.width('100%').height('100%').id(PAGE).backgroundColor(theme.c.bg)
 
-          if (glass.floats) {
+          if (glass.on) {
             // 液态玻璃: the bar floats, and the page goes on under it
             Column() {
               Pane({ kind: 'bar', radius: 34 }) {

@@ -12,15 +12,10 @@ export global Theme {
     in-out property <Shades> light-shades: { accent: #111111, hover: #2a2a2a, pressed: #000000, text: #ffffff, soft: #ebebeb };
     in-out property <Shades> dark-shades: { accent: #f5f5f5, hover: #ffffff, pressed: #d9d9d9, text: #111111, soft: #2c2c2c };
     out property <Shades> shades: dark ? dark-shades : light-shades;
-    // 液态玻璃 (glass.rs): 0 none, 1 标准, 2 极致. What floats over the pages is glass; cards are not.
+    // 液态玻璃 (glass.rs): 0 none, 1 标准, 2 极致. Only the bar with the tabs is of glass.
     in-out property <int> glass: 0;
-    // 底板也用液态玻璃: the grounds of what floats are of glass too, not only what is pressed
-    in-out property <bool> glass-panes: false;
-    out property <int> panes: glass-panes ? glass : 0;
-    // the topmost pane is the system's own (macOS 26), to which the renderer adds no colour
+    // the bar is the system's own (macOS 26), to which the renderer adds no colour
     in-out property <bool> glass-native: false;
-    // how soft the edge of a pane shows what is under it; its middle is much softer (glass.rs)
-    out property <length> blur-over: panes == 0 ? 0px : 11px;
     // around the open tab at rest: calm and dark, or in a colour its soft shade
     out property <color> open-tab: accent != text ? accent-soft : dark ? #0000008c : #0000001c;
     // 界面动画 off: every transition is instant
@@ -36,21 +31,14 @@ export global Theme {
     out property <color> surface-alt: dark ? (black ? #191919 : #242424) : #f7f7f7;
     // buttons, number fields and other controls on a card
     out property <color> fill: dark ? (black ? #1f1f1f : #2a2a2a) : #f0f0f0;
-    // the same made of glass: the pane or the card under it is seen
-    out property <color> clear: text.with-alpha(glass > 0 ? (dark ? 0.15 : 0.07) : dark ? 0.085 : 0.06);
-    out property <color> clear-hover: text.with-alpha(glass > 0 ? (dark ? 0.2 : 0.11) : dark ? 0.13 : 0.1);
+    // the drop of glass around the open tab
+    out property <color> clear: text.with-alpha(dark ? 0.15 : 0.07);
     out property <color> sunken: dark ? (black ? #000000 : #0c0c0c) : #f0f0f0;
     out property <color> border: dark ? (black ? #242424 : #2a2a2a) : #e5e5e5;
     out property <color> border-strong: dark ? #3a3a3a : #d4d4d4;
-    // what floats over the pages: solid, or a pane of glass, whose own colour the renderer adds (glass.rs);
-    // glass has no border
-    out property <color> over: panes == 0 ? surface : !glass-native ? transparent
-        : (dark ? (black ? #252525 : #303030) : #ffffff).with-alpha(panes > 1 ? 0.30 : 0.44);
-    out property <brush> over-border: panes == 0 ? border : glass-native ? transparent : rim-pane;
-    // the fine light along the edge of glass, strong where the edge lies level: of a button (round ends), of a pane
+    // the fine light along the edge of glass, strong where the edge lies level
     out property <brush> rim: @linear-gradient(180deg, #ffffff8c 0%, #ffffff66 7%, #ffffff26 20%, #ffffff0f 36%, #ffffff0f 64%, #ffffff26 80%, #ffffff66 93%, #ffffff8c 100%);
-    out property <brush> rim-pane: @linear-gradient(180deg, #ffffff8c 0%, #ffffff4d 1.5%, #ffffff1a 6%, #ffffff0f 12%, #ffffff0f 88%, #ffffff1a 94%, #ffffff4d 98.5%, #ffffff8c 100%);
-    // what dims the window around a dialog: a light one hardly, or it turns grey (glass.rs counts with these)
+    // what dims the window around a dialog: a light one hardly, or it turns grey
     out property <color> dim: dark ? #00000060 : #0000001f;
 
     out property <color> text: dark ? #f5f5f5 : #111111;

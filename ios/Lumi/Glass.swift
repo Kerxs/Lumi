@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// 液态玻璃: what is pressed is of glass, and with 底板也用液态玻璃 also the grounds of the bar and the dialogs, which
-/// are solid at first. Cards never are. From iOS 26 on it is the system's own, and
-/// how it bends and colours what is under it is the system's matter. Before that the app draws it: SwiftUI
+/// 液态玻璃: only the bar with the tabs that floats over the pages; buttons, dialogs and cards are flat. From iOS 26 on
+/// it is the system's own bar, and how it bends and colours what is under it is the system's matter. Before that the app draws it: SwiftUI
 /// can blur what is under a view but not bend it, so a picture of it goes to the core, which draws the pane
 /// as the other apps do (glasspane.rs).
 @MainActor @Observable
@@ -28,9 +27,7 @@ final class GlassLook {
 
     var on: Bool { Prefs.shared.glass != "none" }
     /// The app draws the glass itself; its own bar then floats over the page in place of the system's.
-    var drawn: Bool { panes && !Self.native }
-    /// The grounds of what floats are of glass too.
-    var panes: Bool { on && Prefs.shared.glassPanes }
+    var drawn: Bool { on && !Self.native }
 
     func moved() {
         guard drawn else { return }
@@ -172,9 +169,11 @@ private struct DrawnPane: View {
     }
 }
 
-/// The ground of a button of glass that the app draws: `color` with a little more light above than below.
+/// The drop of glass around the open tab: `color` with a little more light above than below. Held, it is a dome: darker
+/// where it falls off toward its edge.
 private struct Lit: View {
     let color: Color
+    let dome: Bool
     @Environment(\.self) private var look
 
     /// A bright ground cannot get brighter, and shade makes it look dirty; on a dark one much light looks
@@ -195,6 +194,8 @@ private struct Lit: View {
                 ],
                 startPoint: .top, endPoint: .bottom
             ))
+            Capsule().strokeBorder(.black.opacity(look.colorScheme == .dark ? 0.45 : 0.16), lineWidth: 9).blur(radius: 5)
+                .clipShape(.capsule).opacity(dome ? 1 : 0)
             // the fine light along its edge, strong above and below (measured on a phone's control centre)
             Capsule().strokeBorder(LinearGradient(
                 stops: [
@@ -210,35 +211,6 @@ private struct Lit: View {
 }
 
 extension View {
-    /// The ground of a dialog: solid with a thin border, or glass.
-    @MainActor @ViewBuilder
-    func floating(radius: CGFloat) -> some View {
-        if !GlassLook.shared.panes {
-            panel(border: Theme.border, radius: radius)
-        } else if #available(iOS 26.0, *), GlassLook.native {
-            // not `.clear`: it only bends what is under it, and the words there mix with the dialog's
-            glassEffect(
-                Prefs.shared.glass == "ultra" ? .regular : .regular.tint(Theme.surface.opacity(0.5)),
-                in: .rect(cornerRadius: radius)
-            )
-        } else {
-            background { DrawnPane(kind: "dialog", radius: radius) }
-        }
-    }
-
-    /// The ground of a button: `color`, with 液态玻璃 in the system's glass or with a little light on it.
-    /// `plain`: a button without a ground of its own, or one that cannot be pressed.
-    @MainActor @ViewBuilder
-    func pressable(_ color: Color, plain: Bool) -> some View {
-        if plain || !GlassLook.shared.on {
-            background(color, in: .capsule)
-        } else if #available(iOS 26.0, *), GlassLook.native {
-            glassEffect(.regular.tint(color).interactive(), in: .capsule)
-        } else {
-            background { Lit(color: color) }
-        }
-    }
-
     /// The content of a scrolling page: the glass over it follows, and its end stays above the app's own bar.
     @MainActor
     func underGlass() -> some View {
@@ -285,7 +257,7 @@ struct FloatingBar: View {
         let swells = held && pulled == nil && Prefs.shared.motion
         return ZStack {
             Capsule().fill(rest).opacity(glass ? 0 : 1)
-            Lit(color: Theme.clear(pressed: false)).opacity(glass ? 1 : 0)
+            Lit(color: Theme.clear, dome: swells).opacity(glass ? 1 : 0)
         }
         .frame(width: max(across / 2, 0), height: 56)
         .scaleEffect(x: swells ? 1.08 : 1, y: swells ? 1.36 : 1)
@@ -334,12 +306,19 @@ struct FloatingBar: View {
                 Text(name).font(.caption2.weight(on ? .semibold : .regular))
             }
             .foregroundStyle(on ? Theme.accent : Theme.muted)
+            .scaleEffect(near(mine))
+            .animation(Theme.motion(0.24), value: near(mine))
             .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityValue(dot ? "需要设置" : "")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The open tab is seen through the dome that lies on it: closer.
+    private func near(_ mine: Nav.Tab) -> CGFloat {
+        held && pulled == nil && tab == mine && Prefs.shared.motion ? 1.13 : 1
     }
 
     var body: some View {

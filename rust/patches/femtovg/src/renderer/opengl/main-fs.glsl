@@ -469,27 +469,32 @@ vec4 renderLens(vec2 pos) {
         // bright light is taken down first: white under white words would swallow them
         ground = max(mix(lively * (1.0 - lensCalm * grey), vec3(lensTint), lensOwn) - rim * lensShown(light), vec3(0.0));
     }
+    // a held drop is a dome: it brings its middle closer, and toward its edge more and more of what is outside
+    float push = drop ? -lensGain - 1.0 : 0.0;
+    vec2 near = pos - at * (0.13 * push / lensBand);
     if (depth >= lensBand) {
-        return vec4(lensFrosted > 0.5 ? ground : light, flat_.a);
+        return drop ? blurTap(near) : vec4(lensFrosted > 0.5 ? ground : light, flat_.a);
     }
     // a quarter circle: flat inside, steep at the very edge
     float x = 1.0 - depth / lensBand;
     float bend = (1.0 - sqrt(max(1.0 - x * x, 0.0))) * lensBend;
     vec2 outward = lensGradient(at, lensRadius);
-    if (drop) bend = bend * (1.0 - 0.8 * abs(outward.y)) + (lensGain + 1.0) * (1.0 - smoothstep(0.6 * lensBand, lensBand, depth));
+    if (drop) bend = bend * (1.0 - 0.8 * abs(outward.y)) - push * x * x * (3.0 - 2.0 * x);
     vec3 seen = vec3(0.0);
     vec3 sum = vec3(0.0);
     float alpha = 0.0;
     for (int i = 0; i < 15; i++) {
         float k = float(i) / 7.0 - 1.0; // red .. violet, which bends most
         vec3 tone = max(1.0 - abs(vec3(k) - vec3(-0.6, 0.0, 0.6)) / vec3(0.75, 0.7, 0.75), vec3(0.0));
-        vec4 tap = lensTap(pos - outward * (bend * (1.0 + lensSpread * k)));
+        vec4 tap = lensTap(near - outward * (bend * (1.0 + lensSpread * k)));
         seen += tap.rgb * tone;
         sum += tone;
         alpha += tap.a;
     }
     seen = min(seen / sum * gain, vec3(1.0));
     if (lensFrosted > 0.5) seen = min(ground + rim * lensShown(seen), vec3(1.0));
+    // the way the dome falls off: it gets darker, less where the light comes from and over bright things
+    if (drop) seen *= 1.0 - x * x * (0.26 + 0.14 * outward.y) * (1.0 - 0.6 * seen.g);
     return vec4(seen, alpha / 15.0);
 }
 

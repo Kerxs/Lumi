@@ -30,7 +30,7 @@ look() { # <picture> <steps after the page is open>
     grep -qi "panic" "$W/$1.log" && fail "panic in the window"
     return 0
 }
-look glass-title "pref=ui/glass:ultra;pref=ui/glassPanes:true"
+look glass-bar "pref=ui/glass:ultra"
 # the level that was saved, and round corners, from the first frame on
 look glass-saved "wait=1000"
 look glass-dialog "dialog=close"

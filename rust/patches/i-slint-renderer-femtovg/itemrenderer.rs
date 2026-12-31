@@ -1484,7 +1484,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let radius = backdrop_blur.logical_border_radius() * self.scale_factor;
         let radius = radius.top_left.max(radius.bottom_right);
         let sigma = (backdrop_blur.blur() * self.scale_factor).get();
-        if !crate::glass::is_pane(sigma, radius, scale) {
+        if !crate::glass::is_pane(sigma, scale) {
             return false;
         }
         self.panes += 1;

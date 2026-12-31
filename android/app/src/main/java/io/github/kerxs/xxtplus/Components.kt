@@ -361,25 +361,19 @@ fun XButton(
         Kind.Warning -> c.warning
         else -> c.text
     }
-    val glass = kind != Kind.Ghost && UiPrefs.glass != "none"
-    // glass swells under the finger, and its light goes out slowly
-    val scale by animateFloatAsState(if (!pressed) 1f else if (glass) 1.03f else 0.97f, m.fastSpec(), label = "btnScale")
-    val light by animateFloatAsState(if (glass && pressed) 1f else 0f, if (pressed) m.fastSpec() else m.slowSpec(), label = "btnLight")
-    var finger by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(source) { source.interactions.collect { if (it is PressInteraction.Press) finger = it.pressPosition } }
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, m.fastSpec(), label = "btnScale")
     val alpha by animateFloatAsState(if (enabled) 1f else 0.55f, m.fastSpec(), label = "btnAlpha")
-    val ground = stateColor(if (glass && kind == Kind.Secondary) clearGround(c, pressed) else if (pressed && !glass) press else base, Triple(kind, pressed, glass))
+    val ground = stateColor(if (pressed) press else base, kind to pressed)
     Box(
         modifier
             .scale(scale)
             .alpha(alpha)
             .defaultMinSize(minWidth = 64.dp, minHeight = 44.dp)
             .clip(Pill)
-            .then(if (glass) Modifier else Modifier.background(ground))
+            .background(ground)
             .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (glass) Box(Modifier.matchParentSize().underGlass(Pill).drawBehind { glassGround(ground, c.dark, finger, light) }.thick(Pill, c.dark))
         Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = stateColor(fg, kind), fontSize = 14.sp,
             fontWeight = if (kind == Kind.Primary) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -481,12 +475,10 @@ fun Segmented(options: List<Pair<String, String>>, current: String, onPick: (Str
     val c = X.colors
     val index = options.indexOfFirst { it.first == current }
     val at by animateFloatAsState(index.toFloat(), X.motion.normalSpec(), label = "segment")
-    val glass = UiPrefs.glass != "none"
     BoxWithConstraints(modifier.fillMaxWidth().height(44.dp).clip(Pill).background(c.fill)) {
         val w = maxWidth / options.size
-        // the highlight, with 液态玻璃 a drop of glass; the words lie on it
         if (index >= 0) Box(Modifier.offset { IntOffset((w * at).roundToPx(), 0) }.width(w).fillMaxHeight().padding(3.dp)
-            .underGlass(Pill).drawBehind { if (glass) glassGround(c.accent, c.dark, Offset.Zero, 0f) else drawRect(c.accent) })
+            .clip(Pill).background(c.accent))
         Row(Modifier.matchParentSize().selectableGroup()) {
             options.forEachIndexed { i, (value, label) ->
                 Box(

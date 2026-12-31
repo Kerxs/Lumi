@@ -98,8 +98,6 @@ class ScreenReadService : AccessibilityService() {
         // another app came to the front: the card is about a page that is not there any more
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pageOf.isNotEmpty() &&
             rootInActiveWindow?.packageName?.let { it.toString() != pageOf && it != packageName } == true) state.open = false
-        // the picture under the glass is of a page that looks different now
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) state.under = null
     }
     override fun onInterrupt() {}
 
@@ -272,7 +270,6 @@ class ScreenReadService : AccessibilityService() {
 
     private fun read(byItself: Boolean = false) {
         if (state.busy) return
-        state.under = null
         pageOf = rootInActiveWindow?.packageName?.toString() ?: ""
         if (!byItself) pageOf.takeIf { it.isNotEmpty() }?.let { app ->
             val known = readIn.getStringSet("apps", null) ?: setOf(OWN_PLATFORM)
@@ -377,11 +374,11 @@ class ScreenReadService : AccessibilityService() {
             if (role.isNotEmpty() && (text.isNotEmpty() || role != "text")) {
                 val r = Rect().also { n.getBoundsInScreen(it) }
                 val o = JSONObject().put("id", nodes.size.toString()).put("role", role)
-                    .put("text", if (role == "edit") (n.hintText?.toString() ?: "") else text)
+                    .put("text", if (role == "edit") hintOf(n) else text)
                     .put("rect", JSONArray(listOf(r.left, r.top, r.width(), r.height())))
                     .put("enabled", n.isEnabled)
                 if (role == "radio" || role == "checkbox") o.put("checked", n.isChecked)
-                if (role == "edit") o.put("value", if (n.isShowingHintText) "" else n.text?.toString() ?: "")
+                if (role == "edit") o.put("value", if (showsHint(n)) "" else n.text?.toString() ?: "")
                 nodes.add(n)
                 out.put(o)
                 // a radio's or a button's label is in its own text, a field's words are its value; the
@@ -479,7 +476,7 @@ class ScreenReadService : AccessibilityService() {
                 if (!n.performAction(AccessibilityNodeInfo.ACTION_FOCUS) && !n.isFocused) return false
                 Thread.sleep(80)
                 n.refresh()
-                val old = if (n.isShowingHintText) 0 else n.text?.length ?: 0
+                val old = if (showsHint(n)) 0 else n.text?.length ?: 0
                 if (old > 0) n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, old)
@@ -606,15 +603,13 @@ class ScreenReadService : AccessibilityService() {
             shotTime = SystemClock.uptimeMillis()
             if (alone || !bare) take() else aside(true, take)
             shot = got
-            // the page alone, without our windows: what the card's glass shows. No picture is taken for it
-            if (alone && UiPrefs.glass != "none" && UiPrefs.glassPanes) got?.let { g ->
-                val r = Rect().also { w.getBoundsInScreen(it) }
-                main.post { // a dialog's window is a small one: nothing of the page is in its picture
-                    if (panel != null && r.width() >= screenW * 0.9 && r.height() >= screenH * 0.7) state.under = Under(g, r.left, r.top) }
-            }
             return !secure
         }
     }
+
+    // Android 7 does not tell the hint from what was typed
+    private fun hintOf(n: AccessibilityNodeInfo) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) n.hintText?.toString() ?: "" else ""
+    private fun showsHint(n: AccessibilityNodeInfo) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && n.isShowingHintText
 
     companion object {
         private const val CELL = 8

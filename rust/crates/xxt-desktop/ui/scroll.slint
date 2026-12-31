@@ -129,8 +129,6 @@ export component ScrollView {
     in-out property <length> content-height <=> flickable.content-height;
     in-out property <length> content-x <=> flickable.content-x;
     in-out property <length> content-y <=> flickable.content-y;
-    // how much of the top is under the title bar: the content scrolls there, the scroll bar begins below
-    in property <length> under: 0px;
 
     min-height: 50px;
     min-width: 50px;
@@ -152,11 +150,11 @@ export component ScrollView {
     vertical-bar := ScrollBar {
         width: 14px;
         x: flickable.width + flickable.x - self.width;
-        y: flickable.y + root.under;
-        height: (horizontal-bar.visible ? parent.height - horizontal-bar.height : parent.height) - root.under;
+        y: flickable.y;
+        height: horizontal-bar.visible ? parent.height - horizontal-bar.height : parent.height;
         horizontal: false;
         maximum: flickable.content-height - flickable.height;
-        page-size: flickable.height - root.under;
+        page-size: flickable.height;
     }
 
     horizontal-bar := ScrollBar {
