@@ -319,6 +319,11 @@ export component ProviderPicker inherits DialogFrame {
                 border-radius: Theme.radius;
                 background: pt.has-hover ? Theme.surface-alt : transparent;
                 animate background { duration: Theme.fast; }
+                // under the row: over it, it would take the clicks of the delete button
+                pt := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Ctl.picker-choose(p.endpoint); }
+                }
                 HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 6px;
@@ -333,16 +338,15 @@ export component ProviderPicker inherits DialogFrame {
                             overflow: elide;
                         }
                     }
-                    if p.custom: IconButton {
-                        y: 8px;
-                        glyph: Icons.delete;
-                        glyph-color: Theme.danger;
-                        clicked => { Ctl.remove-custom(p.endpoint); }
+                    if p.custom: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Icons.delete;
+                            glyph-color: Theme.danger;
+                            tip: "删除";
+                            clicked => { Ctl.remove-custom(p.endpoint); }
+                        }
                     }
-                }
-                pt := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Ctl.picker-choose(p.endpoint); }
                 }
             }
         }

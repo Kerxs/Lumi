@@ -136,10 +136,15 @@ export component FieldRow inherits Rectangle {
     if f.kind == "modes": VerticalLayout {
         spacing: 4px;
         HorizontalLayout { padding: 10px; padding-left: root.inner; padding-bottom: 4px; Label { text: f.label; } }
-        ThreeModes {
-            pickable: !locked;
-            current: f.value == "" ? "balanced" : f.value;
-            picked(v) => { Ctl.field-changed(f.id, v); }
+        HorizontalLayout {
+            padding-left: root.inner;
+            padding-right: root.inner;
+            padding-bottom: root.inner;
+            ThreeModes {
+                pickable: !locked;
+                current: f.value == "" ? "balanced" : f.value;
+                picked(v) => { Ctl.field-changed(f.id, v); }
+            }
         }
     }
     if f.kind == "segmented": VerticalLayout {
@@ -238,28 +243,84 @@ export component FieldRow inherits Rectangle {
             edited(t) => { Ctl.field-changed(f.id, t); }
         }
         if Ctl.models.length > 0: Rectangle {
-            height: min(Ctl.models.length * 30px + 8px, 200px);
+            height: min(Ctl.models.length * 32px + 8px, 232px);
             border-radius: Theme.radius;
             background: Theme.surface-alt;
             ScrollView {
                 VerticalLayout {
                     padding: 4px;
                     for m in Ctl.models: Rectangle {
-                        height: 30px;
+                        height: 32px;
                         border-radius: 6px;
-                        background: m == f.value ? Theme.accent-soft : mt.has-hover ? Theme.surface : transparent;
-                        Label {
-                            x: 10px;
-                            text: m;
-                            font-size: 12px;
-                            color: m == f.value ? Theme.accent : Theme.text;
-                        }
+                        background: m.place > 0 ? Theme.accent-soft : mt.has-hover ? Theme.surface : transparent;
+                        accessible-role: list-item;
+                        accessible-label: m.name + (m.place > 0 ? "，第 " + m.place + " 个" : "");
                         mt := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { Ctl.pick-model(m); }
+                            clicked => { Ctl.pick-model(m.name); }
+                        }
+                        // over the row: the button takes its own clicks
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Label {
+                                horizontal-stretch: 1;
+                                text: m.name;
+                                font-size: 12px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: m.place > 0 ? Theme.accent : Theme.text;
+                            }
+                            if m.place > 0: Muted {
+                                text: m.place == 1 ? "首选" : "第 " + m.place + " 个";
+                                font-size: 11px;
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    property <bool> can: !locked && (m.place > 0 ? Ctl.models-picked > 1 : !Ctl.models-full);
+                                    width: 52px;
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    opacity: can ? 1 : 0.4;
+                                    background: at.pressed ? Theme.border-strong : at.has-hover && can ? Theme.border : Theme.fill;
+                                    animate background { duration: Theme.fast; }
+                                    accessible-role: button;
+                                    accessible-label: (m.place > 0 ? "移除 " : "添加 ") + m.name;
+                                    accessible-action-default => { if (self.can) { Ctl.toggle-model(m.name); } }
+                                    Label {
+                                        text: m.place > 0 ? "移除" : "添加";
+                                        font-size: 11px;
+                                        color: m.place > 0 ? Theme.danger : Theme.text;
+                                    }
+                                    at := TouchArea {
+                                        mouse-cursor: parent.can ? pointer : default;
+                                        clicked => { if (parent.can) { Ctl.toggle-model(m.name); } }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+        if Ctl.models.length > 0: HorizontalLayout {
+            padding-top: 4px;
+            spacing: 10px;
+            Muted {
+                horizontal-stretch: 1;
+                text: Ctl.models-note;
+                vertical-alignment: center;
+            }
+            if Ctl.models-can-review: AppButton {
+                text: "启用多 AI 审题";
+                glyph: Icons.sparkle;
+                kind: "primary";
+                enabled: !locked;
+                clicked => { Ctl.field-changed("tiku.ai_review", "true"); }
             }
         }
     }

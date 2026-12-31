@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -383,7 +386,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
                     Guide.UPGRADE_PAGE -> {
                         // Same content as the desktop UpgradePage: only what is new; the settings are the next page.
                         Text("这次更新让 AI 答题更准，也更好控制费用。下一步可以直接设置。", color = c.muted, fontSize = 13.sp)
-                        RowsCard("AI 答题模式", "三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。") { ModeRows(pickable = false) }
+                        RowsCard("AI 答题模式", "三档都保留完整的答题规则、都不开深度思考，只差在每道题想多少。") { ModeCards(pickable = false) }
                         RowsCard("多 AI 审题", appearDelay = 60) {
                             ReviewSteps("两个 AI 服务商分别作答", "答案一致就采用，不一致请第三个裁决", "仍没有多数：算没查到，不会靠猜提交")
                             RowDivider()
@@ -398,7 +401,7 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
                         Text("之后也能在“设置 → 答题来源”里修改。", color = c.muted, fontSize = 13.sp)
                         // the settings only show while AI answers questions (their `show` rule)
                         if (shownFields(Guide.UPGRADE_FIELDS).isNotEmpty()) {
-                            RowsCard("AI 答题模式") { ModeRows(pickable = true) }
+                            RowsCard("AI 答题模式") { ModeCards(pickable = true) }
                             RowsCard { FieldsById(Guide.UPGRADE_FIELDS) }
                             val n = aiServiceCount()
                             Text(when {
@@ -471,23 +474,46 @@ fun OnboardingScreen(brandHidden: Boolean, order: List<Int> = emptyList(), newOn
 
 // ---------------------------------------------------------------- the 1.1.0 update pages (desktop onboarding.slint)
 
-private data class Mode(val key: String, val name: String, val line: String)
+private data class Mode(val key: String, val name: String, val line: String, val cost: Int, val costText: String)
 
 private val MODES = listOf(
-    Mode("economy", "经济", "一次问 10 题，只要答案，最省 · 费用 ×1"),
-    Mode("balanced", "均衡", "一次问 5 题，每题先写一句依据 · 费用约 ×1.5"),
-    Mode("quality", "质量", "一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2"),
+    Mode("economy", "经济", "一次问 10 题，只要答案，最省", 1, "费用 ×1"),
+    Mode("balanced", "均衡", "一次问 5 题，每题先写一句依据", 2, "约 ×1.5"),
+    Mode("quality", "质量", "一次问 3 题，写清依据并复核，最准", 3, "约 ×2.2"),
 )
 
-/** The three answer modes (the update guide and 设置 → 答题来源); [pickable]: tapping one sets `tiku.ai_mode`. */
+/** The three answer modes as cards (the update guide and 设置 → 答题来源); [pickable]: tapping one sets `tiku.ai_mode`. */
 @Composable
-internal fun ModeRows(pickable: Boolean) {
+internal fun ModeCards(pickable: Boolean) {
+    val c = X.colors
+    val shape = RoundedCornerShape(Dimens.radius)
     val current = SettingsModel.values["tiku.ai_mode"]?.trim()?.lowercase()
         .takeIf { it in MODES.map { m -> m.key } } ?: "balanced"
-    Options {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.pad, vertical = 12.dp).selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MODES.forEach { m ->
-            OptionRow(m.name, pickable && m.key == current, if (pickable) ({ SettingsModel.values["tiku.ai_mode"] = m.key }) else null,
-                hint = m.line, tag = if (m.key == "balanced") "推荐" else "")
+            val on = pickable && m.key == current
+            Row(
+                Modifier.fillMaxWidth().clip(shape).background(c.surfaceAlt)
+                    .border(if (on) 2.dp else 1.dp, if (on) c.accent else c.borderStrong, shape)
+                    .then(if (pickable) Modifier.selectable(on, role = Role.RadioButton) { SettingsModel.values["tiku.ai_mode"] = m.key }
+                        else Modifier.semantics(mergeDescendants = true) { })
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(m.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        if (m.key == "balanced") Badge("推荐", c.accent, c.accentSoft)
+                    }
+                    Text(m.line, color = c.muted, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(3) { i -> Box(Modifier.size(8.dp).clip(CircleShape).background(if (i < m.cost) c.accent else c.borderStrong)) }
+                        Text(m.costText, Modifier.padding(start = 2.dp), color = c.muted, fontSize = 12.sp)
+                    }
+                }
+                if (pickable) Box(Modifier.size(18.dp).border(if (on) 5.dp else 1.5.dp, if (on) c.accent else c.borderStrong, CircleShape))
+            }
         }
     }
 }

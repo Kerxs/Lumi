@@ -155,6 +155,15 @@ export interface Form {
   canAddBackup: boolean;
 }
 
+/** The models chosen from the list in their order, and what to say about them (aiproviders::model_list). */
+export interface ModelList {
+  set: Record<string, string>;
+  models: string[];
+  note: string;
+  canEnable: boolean;
+  full: boolean;
+}
+
 export interface Models {
   ok: boolean;
   error?: string;

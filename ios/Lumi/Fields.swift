@@ -114,7 +114,7 @@ private struct FieldView: View {
             ServiceRow(label: f.label)
         case "model":
             Cell(top: Theme.row, bottom: Theme.row) {
-                ModelPicker(label: f.label, value: value, endpoint: settings["tiku.endpoint"], key: settings["tiku.key"])
+                ModelPicker(label: f.label, value: value, endpoint: settings["tiku.endpoint"], key: settings["tiku.key"], several: true)
             }
         case "backupproviders":
             Backups()
@@ -173,7 +173,7 @@ private struct Choices: View {
     }
 }
 
-/// 答题模式: how the AI is asked.
+/// 答题模式: how the AI is asked, a card each with its cost in dots.
 private struct Modes: View {
     let label: String
     @Binding var value: String
@@ -183,23 +183,56 @@ private struct Modes: View {
         let name: String
         var tag = ""
         let hint: String
+        let cost: Int
+        let price: String
     }
 
     private static let all = [
-        Mode(id: "economy", name: "经济", hint: "一次问 10 题，只要答案，最省 · 费用 ×1"),
-        Mode(id: "balanced", name: "均衡", tag: "推荐", hint: "一次问 5 题，每题先写一句依据 · 费用约 ×1.5"),
-        Mode(id: "quality", name: "质量", hint: "一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2"),
+        Mode(id: "economy", name: "经济", hint: "一次问 10 题，只要答案，最省", cost: 1, price: "费用 ×1"),
+        Mode(id: "balanced", name: "均衡", tag: "推荐", hint: "一次问 5 题，每题先写一句依据", cost: 2, price: "约 ×1.5"),
+        Mode(id: "quality", name: "质量", hint: "一次问 3 题，写清依据并复核，最准", cost: 3, price: "约 ×2.2"),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Heading(text: label)
-            Options {
-                ForEach(Self.all) { m in
-                    OptionRow(title: m.name, hint: m.hint, tag: m.tag, on: value == m.id) { value = m.id }
-                }
+            VStack(spacing: 8) {
+                ForEach(Self.all) { m in card(m) }
             }
+            .padding(.horizontal, Theme.pad).padding(.vertical, Theme.row)
         }
+    }
+
+    private func card(_ m: Mode) -> some View {
+        let on = (value.isEmpty ? "balanced" : value) == m.id
+        let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+        return Button { value = m.id } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(m.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        if !m.tag.isEmpty { Tag(text: m.tag, front: Theme.accent, back: Theme.accentSoft) }
+                    }
+                    Text(m.hint).font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
+                    HStack(spacing: 4) {
+                        ForEach(0..<3, id: \.self) { i in
+                            Circle().fill(i < m.cost ? Theme.accent : Theme.borderStrong).frame(width: 8, height: 8)
+                        }
+                        Text(m.price).font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Circle().strokeBorder(on ? Theme.accent : Theme.borderStrong, lineWidth: on ? 5 : 1.5)
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Theme.surfaceAlt, in: shape)
+            .overlay(shape.strokeBorder(on ? Theme.accent : Theme.borderStrong, lineWidth: on ? 2 : 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -258,6 +291,8 @@ struct ModelPicker: View {
     @Binding var value: String
     let endpoint: String
     let key: String
+    /// More than one can be chosen: the service of the run, not a backup.
+    var several = false
     @State private var busy = false
     @State private var error = ""
     @State private var hidden = 0
@@ -271,10 +306,29 @@ struct ModelPicker: View {
         return "\(models.count) 个能答题的模型，点一个即可使用" + (hidden > 0 ? "（已隐藏 \(hidden) 个向量、语音、绘图等模型）" : "")
     }
 
+    @ViewBuilder private func choices(_ now: ModelList) -> some View {
+        Flow {
+            ForEach(models.prefix(80), id: \.self) { m in
+                let place = (now.models.firstIndex(of: m) ?? -1) + 1
+                ModelChip(name: m, place: place, can: place > 0 ? now.models.count > 1 : !now.full) {
+                    Settings.shared.set(Settings.shared.modelList("pick", m).set)
+                } toggle: {
+                    Settings.shared.set(Settings.shared.modelList("toggle", m).set)
+                }
+            }
+        }
+        Hint(now.note)
+        if now.canEnable {
+            Button("启用多 AI 审题") { Settings.shared["tiku.ai_review"] = "true" }.buttonStyle(Btn(kind: .primary))
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Input(label: label, value: $value, hint: text)
-            if !models.isEmpty {
+            if !models.isEmpty && several {
+                choices(Settings.shared.modelList())
+            } else if !models.isEmpty {
                 Flow { ForEach(models.prefix(80), id: \.self) { m in Chip(text: m, on: m == value) { value = m } } }
             }
             if !busy && !endpoint.isEmpty {
@@ -297,6 +351,36 @@ struct ModelPicker: View {
             models = r?.models ?? []
             if r?.ok != true { error = r?.error ?? "没有回答" }
         }
+    }
+}
+
+/// A model: its name makes it the first choice, the mark behind it adds it to those chosen or takes it away.
+private struct ModelChip: View {
+    let name: String
+    let place: Int
+    let can: Bool
+    let pick: () -> Void
+    let toggle: () -> Void
+
+    var body: some View {
+        let front = place == 1 ? Theme.accentText : place > 1 ? Theme.accent : Theme.text
+        HStack(spacing: 0) {
+            Button(action: pick) {
+                Text(place > 1 ? "\(place) · \(name)" : name).font(.footnote.weight(place > 0 ? .semibold : .regular)).lineLimit(1)
+                    .padding(.leading, 14).frame(minHeight: 36).contentShape(.rect)
+            }
+            .accessibilityAddTraits(place == 1 ? .isSelected : [])
+            Button(action: toggle) {
+                Image(systemName: place > 0 ? "xmark" : "plus").font(.system(size: 12, weight: .semibold))
+                    .opacity(can ? 1 : 0.35).frame(width: 40, height: 36).contentShape(.rect)
+            }
+            .disabled(!can)
+            .accessibilityLabel((place > 0 ? "移除 " : "添加 ") + name)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(front)
+        .background(place == 1 ? Theme.accent : place > 1 ? Theme.accentSoft : Theme.fill, in: .capsule)
+        .padding(.vertical, 4)
     }
 }
 

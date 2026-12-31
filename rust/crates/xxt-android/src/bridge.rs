@@ -329,6 +329,12 @@ pub fn remove_custom_provider(saved: &str, endpoint: &str) -> String {
     cloudmodels::dump_custom(&cloudmodels::remove_custom(saved, endpoint))
 }
 
+/// The model list, where several can be chosen (aiproviders::model_list): what a tap changes, and what to show.
+pub fn model_list(values_json: &str, action: &str, arg: &str) -> String {
+    let values = parse_values(values_json);
+    xxt_core::aiproviders::model_list(|k| values.get(k).cloned().unwrap_or_default(), action, arg, true).to_string()
+}
+
 pub fn list_models(endpoint: &str, key: &str, proxy: &str) -> String {
     match cloudmodels::list_models(endpoint, key, proxy, 15.0) {
         Ok(all) => {

@@ -1,10 +1,10 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { CARDS, PAD, RADIUS, theme } from './Theme';
-import { Btn, Card, Cell, Chip, Hint, Input, OptionRow, Options, ROW, Rule, Segmented, SwitchRow, Tag } from './Components';
+import { Btn, Card, Cell, Chip, Hint, Input, OptionRow, Options, Role, ROW, Rule, Segmented, spoken, SwitchRow, Tag } from './Components';
 import { iconOf, nav } from './Nav';
 import { core } from '../core/Core';
 import { settings } from '../core/Settings';
-import { Backup, Field, Models, Option } from '../core/Types';
+import { Backup, Field, ModelList, Models, Option } from '../core/Types';
 
 const BLANK: Field = { id: '', type: '', label: '', hint: '', value: '' };
 const APART: FlexSpaceOptions = { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) };
@@ -222,33 +222,65 @@ interface Mode {
   name: string;
   tag: string;
   line: string;
+  cost: number;
+  price: string;
 }
 
 const MODES: Mode[] = [
-  { key: 'economy', name: '经济', tag: '', line: '一次问 10 题，只要答案，最省 · 费用 ×1' },
-  { key: 'balanced', name: '均衡', tag: '推荐', line: '一次问 5 题，每题先写一句依据 · 费用约 ×1.5' },
-  { key: 'quality', name: '质量', tag: '', line: '一次问 3 题，写清依据并复核，最准 · 费用约 ×2.2' }
+  { key: 'economy', name: '经济', tag: '', line: '一次问 10 题，只要答案，最省', cost: 1, price: '费用 ×1' },
+  { key: 'balanced', name: '均衡', tag: '推荐', line: '一次问 5 题，每题先写一句依据', cost: 2, price: '约 ×1.5' },
+  { key: 'quality', name: '质量', tag: '', line: '一次问 3 题，写清依据并复核，最准', cost: 3, price: '约 ×2.2' }
 ];
 
-/** 答题模式: how the AI is asked. */
+/** 答题模式: how the AI is asked, a card each with its cost in dots. */
 @ComponentV2
 struct Modes {
   @Param label: string = '';
   @Param value: string = '';
+
+  private on(m: Mode): boolean {
+    return (this.value.length > 0 ? this.value : 'balanced') === m.key;
+  }
 
   build() {
     Column() {
       Cell({ top: ROW, bottom: 0 }) {
         Text(this.label).fontSize(15).fontColor(theme.c.text)
       }
-      Options() {
+      Column({ space: 8 }) {
         ForEach(MODES, (m: Mode) => {
-          OptionRow({
-            title: m.name, tag: m.tag, hint: m.line, current: (this.value.length > 0 ? this.value : 'balanced') === m.key,
-            press: () => settings.set('tiku.ai_mode', m.key)
-          })
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
+              Row({ space: 8 }) {
+                Text(m.name).fontSize(15).fontWeight(600).fontColor(theme.c.text)
+                if (m.tag.length > 0) {
+                  Tag({ text: m.tag, front: theme.c.accent, back: theme.c.accentSoft })
+                }
+              }
+              Text(m.line).fontSize(13).fontColor(theme.c.muted)
+              Row({ space: 4 }) {
+                ForEach([0, 1, 2], (i: number) => {
+                  Circle().width(8).height(8).fill(i < m.cost ? theme.c.accent : theme.c.borderStrong)
+                }, (i: number) => i.toString())
+                Text(m.price).fontSize(12).fontColor(theme.c.muted)
+              }
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Column().width(18).height(18)
+              .border({ width: this.on(m) ? 5 : 1.5, color: this.on(m) ? theme.c.accent : theme.c.borderStrong, radius: 9 })
+              .animation(theme.own(140))
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+          .backgroundColor(theme.c.surfaceAlt)
+          .border({ width: this.on(m) ? 2 : 1, color: this.on(m) ? theme.c.accent : theme.c.borderStrong, radius: RADIUS })
+          .focusable(true)
+          .hoverEffect(HoverEffect.Highlight)
+          .accessibilityGroup(true)
+          .accessibilityText(spoken([m.name, m.tag, m.line, m.price], this.on(m) ? '已选中' : '未选中'))
+          .attributeModifier(new Role('one', this.on(m)))
+          .onClick(() => settings.set('tiku.ai_mode', m.key))
         }, (m: Mode) => m.key)
-      }
+      }.width('100%').padding({ left: PAD, right: PAD, top: ROW, bottom: ROW })
     }.width('100%')
   }
 }
@@ -341,12 +373,70 @@ struct ServiceRow {
 }
 
 /** Type a model's name, or pick one the service lists (fetched by itself once address and key are there). */
+/** The models of the service, several to choose: a name makes it the first choice, the mark behind it adds it
+ * to those chosen or takes it away. */
+@ComponentV2
+struct ModelChoices {
+  @Param names: string[] = [];
+
+  @Computed
+  get now(): ModelList {
+    return settings.modelList();
+  }
+
+  private place(m: string): number {
+    return this.now.models.indexOf(m) + 1;
+  }
+
+  private can(m: string): boolean {
+    return this.place(m) > 0 ? this.now.models.length > 1 : !this.now.full;
+  }
+
+  private front(m: string): string {
+    return this.place(m) === 1 ? theme.c.accentText : this.place(m) > 1 ? theme.c.accent : theme.c.text;
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      Flex({ wrap: FlexWrap.Wrap, space: APART }) {
+        Repeat<string>(this.names).each((m: RepeatItem<string>) => {
+          Row() {
+            Text((this.place(m.item) > 1 ? this.place(m.item) + ' · ' : '') + m.item).fontSize(13)
+              .fontWeight(this.place(m.item) > 0 ? 600 : 400).fontColor(this.front(m.item))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .height(36).padding({ left: 14 }).flexShrink(1)
+              .onClick(() => settings.choose('pick', m.item))
+            Row() {
+              SymbolGlyph(this.place(m.item) > 0 ? $r('sys.symbol.xmark') : $r('sys.symbol.plus')).fontSize(16)
+                .fontColor([this.front(m.item)]).opacity(this.can(m.item) ? 1 : 0.35)
+            }
+            .width(40).height(36).justifyContent(FlexAlign.Center).flexShrink(0)
+            .enabled(this.can(m.item))
+            .accessibilityGroup(true)
+            .accessibilityText((this.place(m.item) > 0 ? '移除 ' : '添加 ') + m.item)
+            .onClick(() => settings.choose('toggle', m.item))
+          }
+          .borderRadius(18)
+          .backgroundColor(this.place(m.item) === 1 ? theme.c.accent : this.place(m.item) > 1 ? theme.c.accentSoft : theme.c.fill)
+          .animation(theme.own(140))
+        }).key((m: string) => m)
+      }
+      Hint({ text: this.now.note })
+      if (this.now.canEnable) {
+        Btn({ text: '启用多 AI 审题', kind: 'primary', press: () => settings.set('tiku.ai_review', 'true') })
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+}
+
 @ComponentV2
 export struct ModelPicker {
   @Param label: string = '';
   @Param value: string = '';
   @Param endpoint: string = '';
   @Param apiKey: string = '';
+  /** More than one can be chosen: the service of the run, not a backup. */
+  @Param several: boolean = false;
   @Event change: (v: string) => void = () => {};
   @Local busy: boolean = false;
   @Local error: string = '';
@@ -412,7 +502,9 @@ export struct ModelPicker {
   build() {
     Column({ space: 10 }) {
       Input({ label: this.label, value: this.value, hint: this.text(), change: (v: string) => this.change(v) })
-      if (this.models.length > 0) {
+      if (this.models.length > 0 && this.several) {
+        ModelChoices({ names: this.models.slice(0, 80) })
+      } else if (this.models.length > 0) {
         Flex({ wrap: FlexWrap.Wrap, space: APART }) {
           Repeat<string>(this.models.slice(0, 80)).each((m: RepeatItem<string>) => {
             Chip({ text: m.item, chosen: m.item === this.value, press: () => this.change(m.item) })
@@ -437,7 +529,7 @@ struct ModelField {
 
   build() {
     ModelPicker({
-      label: this.label, value: this.value, endpoint: settings.get('tiku.endpoint'), apiKey: settings.get('tiku.key'),
+      label: this.label, value: this.value, endpoint: settings.get('tiku.endpoint'), apiKey: settings.get('tiku.key'), several: true,
       change: (v: string) => settings.set('tiku.model', v)
     })
   }

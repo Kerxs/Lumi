@@ -75,6 +75,7 @@ pub fn call(name: &str, args: &[String]) -> String {
         }
         "addCustomProvider" => bridge::add_custom_provider(a(0), a(1), a(2)),
         "removeCustomProvider" => bridge::remove_custom_provider(a(0), a(1)),
+        "modelList" => bridge::model_list(a(0), a(1), a(2)),
         "listModels" => bridge::list_models(a(0), a(1), a(2)),
         "testAi" => bridge::test_ai(a(0), a(1), a(2), a(3)),
         "detectLanModels" => bridge::detect_lan_models(a(0)),

@@ -3,6 +3,7 @@ package io.github.kerxs.xxtplus
 import android.content.Context
 import android.os.Build
 import java.io.File
+import org.json.JSONObject
 
 /** libxxtplus.so (rust/crates/xxt-android): the task core shared with the desktop app. */
 object NativeBridge {
@@ -26,6 +27,8 @@ object NativeBridge {
     @JvmStatic external fun clearStats()
     @JvmStatic external fun addCustomProvider(saved: String, name: String, endpoint: String): String
     @JvmStatic external fun removeCustomProvider(saved: String, endpoint: String): String
+    /** The model list, where several can be chosen: {"set", "models", "note", "canEnable", "full"}. */
+    @JvmStatic external fun modelList(values: String, action: String, arg: String): String
     @JvmStatic external fun listModels(endpoint: String, key: String, proxy: String): String
     @JvmStatic external fun testAi(endpoint: String, key: String, model: String, proxy: String): String
     @JvmStatic external fun detectLanModels(host: String): String
@@ -140,6 +143,9 @@ object TaskBridge {
 
     fun removeCustomProvider(ctx: Context, saved: String, endpoint: String): String =
         ready(ctx).removeCustomProvider(saved, endpoint)
+
+    fun modelList(ctx: Context, valuesJson: String, action: String = "", arg: String = ""): JSONObject =
+        JSONObject(ready(ctx).modelList(valuesJson, action, arg))
 
     fun listModels(ctx: Context, endpoint: String, key: String, proxy: String): String =
         ready(ctx).listModels(endpoint, key, proxy)

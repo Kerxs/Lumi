@@ -20,7 +20,7 @@ export const ROW = 12;
 const TELLS: boolean = deviceInfo.sdkApiVersion >= 20;
 
 /** A whole row is one control. kind: switch | one (of several) | many */
-class Role implements AttributeModifier<RowAttribute> {
+export class Role implements AttributeModifier<RowAttribute> {
   private kind: string;
   private on: boolean;
 
@@ -43,7 +43,7 @@ class Role implements AttributeModifier<RowAttribute> {
   }
 }
 
-function spoken(words: string[], state: string): string {
+export function spoken(words: string[], state: string): string {
   return words.concat(TELLS ? [] : [state]).filter((s: string) => s.length > 0).join('，');
 }
 

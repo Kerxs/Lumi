@@ -114,7 +114,17 @@ final class Settings {
         (try? JSONEncoder().encode(values)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
+    /// The model list, where several can be chosen: what the core says of it now.
+    func modelList(_ action: String = "", _ arg: String = "") -> ModelList {
+        Core.read(ModelList.self, Core.call("modelList", [json, action, arg])) ?? ModelList()
+    }
+
     func set(_ changes: [String: String]) {
+        var changes = changes
+        // the models added from the list are asked with the same key
+        if let key = changes["tiku.key"], changes["tiku.backup_providers"] == nil, changes["tiku.endpoint"] == nil {
+            changes.merge(modelList("key", key).set) { old, _ in old }
+        }
         values.merge(changes) { $1 }
         refresh()
         saving?.cancel()

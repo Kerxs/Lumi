@@ -178,9 +178,194 @@ pub fn promote(text: &str, index: i64, primary: &Profile) -> (Profile, Vec<Profi
     (chosen, entries)
 }
 
+/// 多 AI 审题 needs this many to settle a question on which the first two differ.
+pub const FOR_REVIEW: usize = 3;
+
+/// The model list, where several models of one service can be chosen: the first is the primary, the others
+/// are backups with the same address and key. `action`: "" (only look), "toggle" (`arg` is added or taken
+/// away), "pick" (`arg` becomes the first) or "key" (`arg` is the new API Key: it goes to those that had the
+/// old one). `get` takes the ids of the form ("tiku.model"). The answer is what holds after it: `set` the
+/// values to change, `models` those chosen in their order, and what to say under the list.
+pub fn model_list(get: impl Fn(&str) -> String, action: &str, arg: &str, cloud_only: bool) -> Value {
+    let own = |k: &str| get(&format!("tiku.{k}")).trim().to_string();
+    let old = Profile {
+        endpoint: own("endpoint").trim_end_matches('/').to_string(),
+        key: own("key"),
+        model: own("model"),
+    };
+    let before = parse(&own(CONFIG_KEY));
+    let (mut first, mut rest) = (old.clone(), before.clone());
+    let same = |p: &Profile| p.endpoint.eq_ignore_ascii_case(&old.endpoint);
+    let arg = arg.trim();
+    let at = rest.iter().position(|p| same(p) && p.model == arg);
+    match action {
+        "key" => {
+            for p in rest.iter_mut().filter(|p| same(p) && p.key == old.key) {
+                p.key = arg.into();
+            }
+            first.key = arg.into();
+        }
+        _ if arg.is_empty() || old.endpoint.is_empty() => {}
+        "pick" if arg != first.model => {
+            // one that was added changes places with the first
+            match at {
+                Some(i) if !first.model.is_empty() => std::mem::swap(&mut first, &mut rest[i]),
+                Some(i) => first = rest.remove(i),
+                None => first.model = arg.into(),
+            }
+        }
+        "toggle" if arg == first.model => {
+            // the next one of this service moves up; the only one stays
+            if let Some(i) = rest.iter().position(|p| same(p) && p.model != arg) {
+                first = rest.remove(i);
+            }
+        }
+        "toggle" => match at {
+            Some(i) => drop(rest.remove(i)),
+            None if first.model.is_empty() => first.model = arg.into(),
+            None if rest.len() < MAX_BACKUPS => rest.push(Profile {
+                model: arg.into(),
+                ..old.clone()
+            }),
+            None => {}
+        },
+        _ => {}
+    }
+    let mut set = serde_json::Map::new();
+    for (k, was, is) in [("key", &old.key, &first.key), ("model", &old.model, &first.model)] {
+        if was != is {
+            set.insert(format!("tiku.{k}"), json!(is));
+        }
+    }
+    if before != rest {
+        set.insert(FIELD.into(), json!(dump(&rest)));
+    }
+    let list = dump(&rest);
+    let all = profiles(|k| match k {
+        "endpoint" => first.endpoint.clone(),
+        "key" => first.key.clone(),
+        "model" => first.model.clone(),
+        _ => list.clone(),
+    });
+    let count = all
+        .iter()
+        .filter(|p| problem(&p.endpoint, &p.key, &p.model, cloud_only).is_empty())
+        .count();
+    let on = own("ai_review").eq_ignore_ascii_case("true");
+    let note = match (on, count) {
+        (true, FOR_REVIEW..) => "已启用多 AI 审题：前两个分别作答，不一致由第三个裁决".to_string(),
+        (true, 2) => "已启用多 AI 审题，再添加 1 个才能裁决答案不同的题".into(),
+        (true, _) => "多 AI 审题还没有生效：再添加 2 个模型".into(),
+        (false, FOR_REVIEW..) => format!("已选 {count} 个，可以启用多 AI 审题（AI 费用约 2～3 倍）"),
+        (false, 2) => "已选 2 个，再添加 1 个就可以启用多 AI 审题".into(),
+        (false, _) => "点“添加”可以多选几个模型，选满 3 个就可以启用多 AI 审题".into(),
+    };
+    let chosen: Vec<&str> = all
+        .iter()
+        .filter(|p| same(p) && !p.model.is_empty())
+        .map(|p| p.model.as_str())
+        .collect();
+    json!({
+        "set": set,
+        "models": chosen,
+        "note": note,
+        "canEnable": !on && count >= FOR_REVIEW,
+        "full": rest.len() >= MAX_BACKUPS,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    /// The form's values, and what a tap in the model list makes of them.
+    struct Form(HashMap<String, String>);
+    impl Form {
+        fn new(values: &[(&str, &str)]) -> Form {
+            Form(values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        }
+        fn act(&mut self, action: &str, arg: &str) -> Value {
+            let r = model_list(|k| self.0.get(k).cloned().unwrap_or_default(), action, arg, false);
+            for (k, v) in r["set"].as_object().unwrap() {
+                self.0.insert(k.clone(), v.as_str().unwrap().into());
+            }
+            r
+        }
+        fn backups(&self) -> Vec<Profile> {
+            parse(self.0.get(FIELD).map(String::as_str).unwrap_or(""))
+        }
+    }
+
+    #[test]
+    fn three_models_of_one_service_can_review() {
+        let mut f = Form::new(&[("tiku.endpoint", "https://a.example/v1/"), ("tiku.key", "k")]);
+        assert_eq!(f.act("toggle", "m1")["models"], json!(["m1"]), "the first one is the primary");
+        assert!(f.backups().is_empty());
+        let two = f.act("toggle", "m2");
+        assert_eq!(
+            (two["models"].clone(), two["canEnable"].clone()),
+            (json!(["m1", "m2"]), json!(false))
+        );
+        assert!(two["note"].as_str().unwrap().contains("再添加 1 个"));
+        let three = f.act("toggle", "m3");
+        assert_eq!(
+            (three["models"].clone(), three["canEnable"].clone()),
+            (json!(["m1", "m2", "m3"]), json!(true))
+        );
+        assert_eq!(
+            f.backups()[1],
+            p("https://a.example/v1", "k", "m3"),
+            "it is asked with the same address and key"
+        );
+        f.0.insert("tiku.ai_review".into(), "true".into());
+        assert_eq!(f.act("", "")["canEnable"], json!(false), "it is on");
+        assert!(f.act("", "")["set"].as_object().unwrap().is_empty(), "looking changes nothing");
+        // taken away again; the first one too, but not the last that is left
+        assert_eq!(f.act("toggle", "m2")["models"], json!(["m1", "m3"]));
+        assert_eq!(f.act("toggle", "m1")["models"], json!(["m3"]));
+        assert_eq!(f.act("toggle", "m3")["models"], json!(["m3"]));
+    }
+
+    #[test]
+    fn picking_and_a_new_key_keep_the_other_models() {
+        let other = p("https://b.example/v1", "k", "m-b");
+        let mut f = Form::new(&[
+            ("tiku.endpoint", "https://a.example/v1"),
+            ("tiku.key", "k"),
+            ("tiku.model", "m1"),
+            (FIELD, &dump(&[other.clone(), p("https://a.example/v1", "mine", "m9")])),
+        ]);
+        f.act("toggle", "m2");
+        assert_eq!(f.act("pick", "m2")["models"], json!(["m2", "m9", "m1"]), "they change places");
+        assert_eq!(
+            f.act("pick", "m5")["models"],
+            json!(["m5", "m9", "m1"]),
+            "another one replaces the first"
+        );
+        f.act("key", "new");
+        let b = f.backups();
+        assert_eq!(b[0], other, "another service keeps its key");
+        assert_eq!(
+            (b[1].key.as_str(), b[2].key.as_str()),
+            ("mine", "new"),
+            "and so does a key of its own"
+        );
+        // no more than the list can hold
+        for i in 0..20 {
+            f.act("toggle", &format!("x{i}"));
+        }
+        assert_eq!((f.backups().len(), f.act("", "")["full"].clone()), (MAX_BACKUPS, json!(true)));
+        assert_eq!(f.act("", "")["models"].as_array().unwrap()[0], "m5");
+    }
+
+    #[test]
+    fn a_model_list_without_a_service_changes_nothing() {
+        let mut f = Form::new(&[]);
+        for a in ["toggle", "pick"] {
+            assert!(f.act(a, "m")["set"].as_object().unwrap().is_empty());
+        }
+    }
 
     fn p(e: &str, k: &str, m: &str) -> Profile {
         Profile {

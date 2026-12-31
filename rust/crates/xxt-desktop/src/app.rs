@@ -760,7 +760,44 @@ impl App {
         self.apply_value(id, value);
     }
 
+    /// What a tap in the model list (or a new key) changes: the rules are the core's.
+    fn model_list(&self, action: &str, arg: &str) -> Value {
+        let get = |k: &str| self.values.get(k).cloned().unwrap_or_default();
+        xxt_core::aiproviders::model_list(get, action, arg, false)
+    }
+
+    fn models_action(&mut self, action: &str, model: &str) {
+        let r = self.model_list(action, model);
+        for (id, v) in r["set"].as_object().into_iter().flatten() {
+            self.set_value(id, v.as_str().unwrap_or(""));
+        }
+    }
+
+    /// The marks in the model list and the line under it. The rows stay: the list keeps its place.
+    fn show_models(&self) {
+        let r = self.model_list("", "");
+        let chosen: Vec<&str> = r["models"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let c = self.ctl();
+        let rows = c.get_models();
+        for (i, row) in rows.iter().enumerate() {
+            let place = chosen.iter().position(|m| *m == row.name.as_str()).map_or(0, |p| p as i32 + 1);
+            if row.place != place {
+                rows.set_row_data(i, ModelItem { place, ..row });
+            }
+        }
+        c.set_models_note(ss(r["note"].as_str().unwrap_or("")));
+        c.set_models_can_review(r["canEnable"] == true);
+        c.set_models_full(r["full"] == true);
+        c.set_models_picked(chosen.len() as i32);
+    }
+
     fn apply_value(&mut self, id: &str, value: &str) {
+        if id == "tiku.key" {
+            // the models added from the list are asked with the same key
+            if let Some(list) = self.model_list("key", value)["set"][xxt_core::aiproviders::FIELD].as_str() {
+                self.values.insert(xxt_core::aiproviders::FIELD.into(), list.into());
+            }
+        }
         self.values.insert(id.to_string(), value.to_string());
         self.mark_dirty();
         if id == "tiku.endpoint" || id == "tiku.key" {
@@ -864,6 +901,7 @@ impl App {
             })
             .collect();
         c.set_backups(ModelRc::new(VecModel::from(rows)));
+        self.show_models();
         if self.ctl().get_guide_open() {
             self.refresh_guide();
         }
@@ -956,8 +994,9 @@ impl App {
                         } else {
                             format!("{} 个模型", models.len())
                         };
-                        let list: Vec<SharedString> = models.iter().map(ss).collect();
+                        let list: Vec<ModelItem> = models.iter().map(|m| ModelItem { name: ss(m), place: 0 }).collect();
                         a.ctl().set_models(ModelRc::new(VecModel::from(list)));
+                        a.show_models();
                         a.ctl().set_models_status(ss(status));
                     }
                     Err(e) => a.ctl().set_models_status(ss(format!("获取失败：{e}"))),
@@ -1117,6 +1156,11 @@ impl App {
         let existing = self.values.get("tiku.custom_providers").cloned().unwrap_or_default();
         let list = cloudmodels::remove_custom(&existing, endpoint);
         self.set_value("tiku.custom_providers", &cloudmodels::dump_custom(&list));
+        // the one in use is gone too, as on the phone
+        let used = self.values.get("tiku.endpoint").cloned().unwrap_or_default();
+        if cloudmodels::normalize_endpoint(&used) == cloudmodels::normalize_endpoint(endpoint) {
+            self.set_value("tiku.endpoint", "");
+        }
         self.fill_picker();
     }
 
@@ -2742,7 +2786,8 @@ fn connect() {
 
         on!(on_toggle_provider, |v: SharedString| move |a: &mut App| a.toggle_provider(&v));
         on!(on_set_answer_mode, |m: SharedString| move |a: &mut App| a.set_answer_mode(&m));
-        on!(on_pick_model, |m: SharedString| move |a: &mut App| a.set_value("tiku.model", &m));
+        on!(on_pick_model, |m: SharedString| move |a: &mut App| a.models_action("pick", &m));
+        on!(on_toggle_model, |m: SharedString| move |a: &mut App| a.models_action("toggle", &m));
         on!(on_refresh_models, || |a: &mut App| a.refresh_models(true));
         on!(on_test_ai, || |a: &mut App| a.test_ai());
         on!(on_detect_local, || |a: &mut App| a.detect_local());

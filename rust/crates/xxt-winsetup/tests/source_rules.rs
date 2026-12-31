@@ -51,3 +51,18 @@ fn system_exe_is_in_system32() {
         assert!(p.contains(r"\system32\") && p.ends_with(".exe"), "{p}");
     }
 }
+
+/// What lies over a row takes its clicks: with the row's own area on top, the delete button of a saved
+/// service chose the service instead.
+#[test]
+fn the_buttons_of_a_row_lie_over_the_row() {
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("xxt-desktop/ui");
+    for (file, row, button) in [
+        ("dialogs.slint", "Ctl.picker-choose(", "Ctl.remove-custom("),
+        ("settings.slint", "Ctl.pick-model(", "Ctl.toggle-model("),
+    ] {
+        let text = std::fs::read_to_string(ui.join(file)).unwrap();
+        let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what} is not in {file}"));
+        assert!(at(row) < at(button), "{file}: {button} is under the row");
+    }
+}

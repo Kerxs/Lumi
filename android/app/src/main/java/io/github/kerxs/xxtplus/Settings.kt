@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -36,7 +37,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DocumentScanner
@@ -122,6 +125,12 @@ object SettingsModel {
     }
 
     internal fun json() = JSONObject(values.toMap()).toString()
+
+    /** A tap in the model list ("pick", "toggle") or a new API Key ("key"): the core says what changes. */
+    internal fun models(ctx: Context, action: String, arg: String) {
+        val set = TaskBridge.modelList(ctx, json(), action, arg).optJSONObject("set") ?: return
+        set.keys().forEach { values[it] = set.optString(it) }
+    }
 
     suspend fun save(ctx: Context) = withContext(Dispatchers.IO) {
         TaskBridge.saveSettings(ctx, json())
@@ -358,9 +367,9 @@ fun FieldView(f: JSONObject) {
         "choice" -> {
             val objects = f.optJSONArray("options").objects()
             if (id == "tiku.ai_mode") Column {
-                // the same three rows as the update guide
+                // the same three cards as the update guide
                 Text(label, Modifier.padding(start = Dimens.pad, end = Dimens.pad, top = 14.dp), color = c.text, fontSize = 15.sp)
-                ModeRows(pickable = true)
+                ModeCards(pickable = true)
             } else if (objects.size <= 3) Cell {
                 Text(label, color = c.text, fontSize = 15.sp)
                 Segmented(objects.map { it.optString("value") to it.optString("label") }, value, { values[id] = it })
@@ -376,8 +385,13 @@ fun FieldView(f: JSONObject) {
             }
         }
         "text", "secret" -> Cell {
+            val ctx = LocalContext.current
             OutlinedTextField(
-                value = value, onValueChange = { values[id] = it }, label = { Text(label) },
+                value = value, onValueChange = {
+                    // the models added from the list are asked with the same key
+                    if (id == "tiku.key") SettingsModel.models(ctx, "key", it)
+                    values[id] = it
+                }, label = { Text(label) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(Dimens.radius), colors = fieldColors(),
                 visualTransformation = if (f.optString("type") == "secret") PasswordVisualTransformation() else VisualTransformation.None,
@@ -686,8 +700,37 @@ private fun ModelPicker(label: String, model: String, set: (String) -> Unit) {
                 }, color = if (error.isNotEmpty() && !busy) c.danger else c.muted)
             },
         )
-        if (models.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            models.forEach { m -> Chip(m, model == m) { set(m) } }
+        if (models.isNotEmpty()) {
+            val state = remember(SettingsModel.json()) { TaskBridge.modelList(ctx, SettingsModel.json()) }
+            val chosen = state.optJSONArray("models").let { a -> List(a?.length() ?: 0) { a!!.getString(it) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                models.forEach { m ->
+                    val place = chosen.indexOf(m) + 1
+                    ModelChip(m, place, if (place > 0) chosen.size > 1 else !state.optBoolean("full"),
+                        { SettingsModel.models(ctx, "pick", m) }) { SettingsModel.models(ctx, "toggle", m) }
+                }
+            }
+            Hint(state.optString("note"))
+            if (state.optBoolean("canEnable")) XButton("启用多 AI 审题", { values["tiku.ai_review"] = "true" }, kind = Kind.Primary)
+        }
+    }
+}
+
+/** A model: its name makes it the first choice, the mark behind it adds it to those chosen or takes it away. */
+@Composable
+private fun ModelChip(name: String, place: Int, can: Boolean, pick: () -> Unit, toggle: () -> Unit) {
+    val c = X.colors
+    val on = place > 0
+    val front = if (place == 1) c.accentText else if (on) c.accent else c.text
+    Row(Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp))
+        .background(if (place == 1) c.accent else if (on) c.accentSoft else c.fill).heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (place > 1) "$place · $name" else name,
+            Modifier.weight(1f, fill = false).selectable(place == 1, role = Role.RadioButton, onClick = pick)
+                .padding(start = 14.dp, top = 8.dp, bottom = 8.dp), color = front, fontSize = 13.sp)
+        Box(Modifier.size(40.dp, 36.dp).clickable(can, role = Role.Button, onClick = toggle), contentAlignment = Alignment.Center) {
+            Icon(if (on) Icons.Filled.Close else Icons.Filled.Add, (if (on) "移除 " else "添加 ") + name, Modifier.size(16.dp),
+                tint = front.copy(alpha = if (can) 1f else 0.35f))
         }
     }
 }

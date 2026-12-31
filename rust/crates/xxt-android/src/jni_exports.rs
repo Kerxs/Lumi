@@ -92,6 +92,9 @@ export_str!(
     Java_io_github_kerxs_xxtplus_NativeBridge_removeCustomProvider,
     |env, saved, endpoint| bridge::remove_custom_provider(&saved, &endpoint)
 );
+export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_modelList, |env, values, action, arg| {
+    bridge::model_list(&values, &action, &arg)
+});
 export_str!(Java_io_github_kerxs_xxtplus_NativeBridge_listModels, |env, endpoint, key, proxy| {
     bridge::list_models(&endpoint, &key, &proxy)
 });

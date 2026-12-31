@@ -1,6 +1,6 @@
 import { core } from './Core';
 import { prefs } from './Prefs';
-import { CourseItem, CoursesAnswer, Field, Form, Group, Saved } from './Types';
+import { CourseItem, CoursesAnswer, Field, Form, Group, ModelList, Saved } from './Types';
 
 const EMPTY: Form = {
   basic: [],
@@ -50,7 +50,30 @@ class Settings {
     this.setAll([id], [value]);
   }
 
+  /** The model list, where several can be chosen: what the core says of it now. */
+  modelList(action: string = '', arg: string = ''): ModelList {
+    return JSON.parse(core.call('modelList', [this.json(), action, arg])) as ModelList;
+  }
+
+  /** A tap in the model list: 'pick' or 'toggle'. */
+  choose(action: string, model: string): void {
+    const set = this.modelList(action, model).set;
+    const ids = Object.keys(set);
+    if (ids.length > 0) {
+      this.setAll(ids, ids.map((id: string) => set[id]));
+    }
+  }
+
   setAll(ids: string[], values: string[]): void {
+    const key = ids.indexOf('tiku.key');
+    if (key >= 0 && !ids.includes('tiku.endpoint') && !ids.includes('tiku.backup_providers')) {
+      // the models added from the list are asked with the same key
+      const list: string | undefined = this.modelList('key', values[key]).set['tiku.backup_providers'];
+      if (list !== undefined) {
+        ids = ids.concat('tiku.backup_providers');
+        values = values.concat(list);
+      }
+    }
     const next: Record<string, string> = {};
     Object.keys(this.values).forEach((k: string) => {
       next[k] = this.values[k];

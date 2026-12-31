@@ -168,6 +168,15 @@ struct FormData: Decodable {
     var canAddBackup = true
 }
 
+/// The models chosen from the list in their order, and what to say about them (aiproviders::model_list).
+struct ModelList: Codable {
+    var set: [String: String] = [:]
+    var models: [String] = []
+    var note = ""
+    var canEnable = false
+    var full = false
+}
+
 struct ModelsAnswer: Decodable {
     var ok: Bool
     var error: String?

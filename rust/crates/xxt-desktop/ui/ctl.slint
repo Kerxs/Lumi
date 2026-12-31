@@ -119,6 +119,12 @@ export struct ProviderPick {
     order: int,
 }
 
+// a model of the service; place: 1 the first choice, 2… those added, 0 not chosen
+export struct ModelItem {
+    name: string,
+    place: int,
+}
+
 export struct BackupItem {
     name: string,
     model: string,
@@ -265,7 +271,12 @@ export global Ctl {
     // AI 服务商 rows
     in property <string> provider-name;
     in property <string> console-url;
-    in property <[string]> models;
+    in property <[ModelItem]> models;
+    // what to say about several models (多 AI 审题), and is there something to turn on
+    in property <string> models-note;
+    in property <bool> models-can-review;
+    in property <bool> models-full;
+    in property <int> models-picked;
     in property <string> models-status;
     in property <string> test-status;
     in property <string> test-kind;
@@ -275,6 +286,7 @@ export global Ctl {
     callback toggle-provider(string);
     callback set-answer-mode(string);
     callback pick-model(string);
+    callback toggle-model(string);
     callback refresh-models();
     callback test-ai();
     callback detect-local();
