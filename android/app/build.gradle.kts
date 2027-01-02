@@ -66,6 +66,19 @@ val cargoBuild by tasks.registering(Exec::class) {
     inputs.property("debugTools", debugTools)
     inputs.files(fileTree(rustDir.resolve("crates")) { exclude("**/target/**") }, rustDir.resolve("Cargo.toml"), rustDir.resolve("Cargo.lock"))
     outputs.dir(rustLibs)
+    // cargo-ndk leaves a library alone that is newer than the one it would copy: after a debug build
+    // the release APK got the core with 调试工具 in it
+    doFirst { rustLibs.get().asFile.deleteRecursively() }
+    doLast {
+        // a text of the standard library's own checks, compiled in only with debug assertions
+        val marker = "unsafe precondition(s) violated"
+        val libs = rustLibs.get().asFile.walk().filter { it.name == "libxxtplus.so" }.toList()
+        if (libs.size != 2) throw GradleException("应该有两个架构的 libxxtplus.so，实际 ${libs.size} 个")
+        for (lib in libs) {
+            val found = lib.readBytes().toString(Charsets.ISO_8859_1).contains(marker)
+            if (found != debugTools) throw GradleException("${lib.parentFile.name} 的核心${if (found) "带着调试工具" else "没有调试工具"}，与这次构建不符")
+        }
+    }
 }
 
 // Files the core opens by path, copied out of the APK at start (TaskBridge.kt): the config
