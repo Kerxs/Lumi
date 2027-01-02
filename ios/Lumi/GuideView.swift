@@ -94,10 +94,14 @@ struct GuideView: View {
     }
 
     @ViewBuilder private var statementPage: some View {
-        Hint("Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并照着输入一遍，再选外观、填账号、选答题来源，就可以开始了。").padding(.horizontal, 8)
+        Hint("Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并完整填写一遍，再选外观、填账号、选答题来源，就可以开始了。").padding(.horizontal, 8)
         Card { Cell { Text(statement).font(.footnote).foregroundStyle(Theme.text) } }
         VStack(alignment: .leading, spacing: 9) {
-            Hint("请在下面完整输入一遍上面的声明（空格和换行不计）：").padding(.horizontal, 8)
+            HStack(spacing: 12) {
+                Hint("请在下面完整输入一遍上面的声明（空格和换行不计），也可以一键填写：").padding(.leading, 8)
+                Spacer(minLength: 0)
+                Button("一键填写") { text = statement }.buttonStyle(Btn()).disabled(typed.ok).fixedSize()
+            }
             TextField("在这里输入免责声明全文", text: $text, axis: .vertical)
                 .lineLimit(6...12)
                 .font(.subheadline)

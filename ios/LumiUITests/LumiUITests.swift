@@ -42,6 +42,13 @@ final class LumiUITests: XCTestCase {
         sleep(5) // the splash goes away by itself
         XCTAssertTrue(title.isHittable)
         picture("guide")
+        // or filled in by one tap
+        app.buttons["一键填写"].tap()
+        XCTAssertTrue(app.buttons["下一步"].isEnabled)
+        XCTAssertFalse(app.buttons["一键填写"].isEnabled)
+        picture("guide-filled")
+        app.buttons["下一步"].tap()
+        XCTAssertTrue(app.staticTexts["选一个喜欢的外观"].waitForExistence(timeout: 10))
     }
 
     /// After the statement: the look, which changes at once, then the account.

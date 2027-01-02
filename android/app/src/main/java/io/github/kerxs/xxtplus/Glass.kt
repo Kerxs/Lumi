@@ -161,8 +161,8 @@ half4 main(float2 p) {
 
 /**
  * The drop of the tabs, the same as in the desktop's renderer (main-fs.glsl in rust/patches). "held": it has swollen
- * out of the bar, a dome: it brings its middle closer, shows toward its edge more and more of what is outside, the edge
- * of the bar bent inwards, its colours far apart, and gets darker where it falls off. "moved": it bends what it passes
+ * out of the bar, a dome: as a drop of water: it brings its middle closer and draws together toward its edge, where
+ * it shows just what lies there (more would be a hollow, less would push the pictures out of it), and gets darker where it falls off. "moved": it bends what it passes
  * at its sides; above and below hardly, for the words it lies around are close to there.
  */
 private const val LOUPE = "uniform shader content;\n" + SHAPE + """
@@ -178,20 +178,21 @@ half4 main(float2 p) {
     float depth = max(inside(c, h, r), 0.0);
     float t = 1.0 - min(depth / band, 1.0);
     float2 n = outward(c, h, r);
-    float2 near = p - c * (0.13 * held);
+    float2 near = p - c * (0.26 * held * (1.0 - t * t));
     if (t <= 0.0) return content.eval(near);
-    float by = (1.0 - sqrt(max(1.0 - t * t, 0.0))) * bend * (1.0 - 0.8 * abs(n.y)) - held * band * t * t * (3.0 - 2.0 * t);
+    float by = (1.0 - sqrt(max(1.0 - t * t, 0.0))) * bend * (1.0 - 0.8 * abs(n.y));
+    float part = held * band * 0.07 * t * t;
     float4 seen = float4(0.0);
     float4 sum = float4(0.0);
     for (int i = 0; i < 15; i++) {
         float k = float(i) / 7.0 - 1.0;
         float4 tone = max(1.0 - abs(float4(k) - float4(-0.6, 0.0, 0.6, 0.0)) / float4(0.75, 0.7, 0.75, 1.1), 0.0);
-        seen += float4(content.eval(near - n * (by * (1.0 + split * k)))) * tone;
+        seen += float4(content.eval(near - n * (by * (1.0 + split * k) + part * (1.0 + k)))) * tone;
         sum += tone;
     }
     float4 it = seen / sum;
     // less over bright things and where the light comes from
-    it.rgb *= 1.0 - t * t * (0.26 + 0.14 * n.y) * (1.0 - 0.6 * it.g);
+    it.rgb *= 1.0 - mix(t * t, t * t * t * t, held) * (0.26 + 0.14 * n.y) * (1.0 - 0.6 * it.g);
     return half4(half3(min(it.rgb, float3(it.a))), it.a);
 }"""
 
@@ -237,7 +238,8 @@ private class Loupe {
     /** [offset]: how much larger than the drop the picture is that the effect gets, on each side. */
     fun effect(shape: CornerBasedShape, size: Size, density: Density, offset: Float, moved: Float, held: Float) = with(density) {
         lens.shape(shape, size, this, offset)
-        lens.setFloatUniform("band", min(16.dp.toPx(), size.minDimension * 0.3f))
+        // held it is curved all over, or a picture under it would not be bent before the edge cuts it off
+        lens.setFloatUniform("band", min(16.dp.toPx(), size.minDimension * 0.3f) * (1f - held) + size.minDimension * 0.48f * held)
         lens.setFloatUniform("bend", 30.dp.toPx() * moved)
         lens.setFloatUniform("held", held)
         lens.setFloatUniform("split", 0.5f)

@@ -227,7 +227,7 @@ component WelcomePage inherits VerticalLayout {
     alignment: start;
     Heading {
         title: "欢迎使用 Lumi 课光";
-        text: Ctl.need-disclaimer ? "帮你自动完成超星里的视频、章节检测和作业。开始之前，请阅读并完整写一遍下面的声明。"
+        text: Ctl.need-disclaimer ? "帮你自动完成超星里的视频、章节检测和作业。开始之前，请阅读下面的声明并完整填写一遍。"
             : "帮你自动完成超星里的视频、章节检测和作业。";
     }
     if !Ctl.need-disclaimer: VerticalLayout {
@@ -260,18 +260,27 @@ component WelcomePage inherits VerticalLayout {
             }
         }
         HorizontalLayout {
+            spacing: 12px;
             Label {
                 horizontal-stretch: 1;
-                text: "请在下方完整写一遍上面的声明";
+                text: "请在下方完整写一遍上面的声明，也可以一键填写";
                 font-size: 12px;
             }
             Label {
-                text: Ctl.agreed ? "✓ 声明一致" : Ctl.typed-count + " / " + Ctl.target-count-chars + " 字";
+                text: Ctl.agreed ? "声明一致" : Ctl.typed-count + " / " + Ctl.target-count-chars + " 字";
                 color: Ctl.agreed ? Theme.success : Theme.muted;
                 font-size: 12px;
             }
+            AppButton {
+                text: "一键填写";
+                enabled: !Ctl.agreed;
+                clicked => {
+                    statement.text = Ctl.disclaimer;
+                    Ctl.disclaimer-typed(Ctl.disclaimer);
+                }
+            }
         }
-        AppTextField {
+        statement := AppTextField {
             multiline: true;
             min-height: 110px;
             placeholder: "在这里输入声明内容";

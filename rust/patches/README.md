@@ -23,7 +23,7 @@
 
 ## femtovg 0.28.0（GPU 绘制）
 
-- **改动一，透镜**：`Canvas::lens_path` 和 `Lens`（`src/filters.rs`、`src/renderer/params.rs`、`src/renderer/opengl/main-fs.glsl` 的 `renderLens`）：把背景按圆角玻璃的形状折射，边缘按颜色散开，不画亮边。带 `Frost` 时先把背景画成重模糊的柔光（中间），再在边缘换成清楚的折射；下面是纯色时两者一样亮，看不出边框。着色器移植自 [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)（Copyright 2025 Kyant，Apache-2.0），安卓版直接用这个库；`xxt-core/src/glasspane.rs` 是同一套公式的 CPU 版，给 iOS 26 以下和鸿蒙用。三处的参数要一起改。`Lens::drop` 是导航条里按住和移动的水滴：两侧弯折、上下几乎不弯，按住时是一个圆顶：中间放大，越靠边越多地看到外面，边缘变暗；程度由 `glass.rs` 从很小的模糊值（0.1～0.3 px）里读出，0.75 px 表示透明的底栏。
+- **改动一，透镜**：`Canvas::lens_path` 和 `Lens`（`src/filters.rs`、`src/renderer/params.rs`、`src/renderer/opengl/main-fs.glsl` 的 `renderLens`）：把背景按圆角玻璃的形状折射，边缘按颜色散开，不画亮边。带 `Frost` 时先把背景画成重模糊的柔光（中间），再在边缘换成清楚的折射；下面是纯色时两者一样亮，看不出边框。着色器移植自 [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)（Copyright 2025 Kyant，Apache-2.0），安卓版直接用这个库；`xxt-core/src/glasspane.rs` 是同一套公式的 CPU 版，给 iOS 26 以下和鸿蒙用。三处的参数要一起改。`Lens::drop` 是导航条里按住和移动的水滴：两侧弯折、上下几乎不弯，按住时是一个圆顶：整颗是弧面，中间放大，越靠边收得越紧，到边缘正好是那里本来的画面（看不到外面），边缘变暗；程度由 `glass.rs` 从很小的模糊值（0.1～0.3 px）里读出，0.75 px 表示透明的底栏。
 - **改动二，临时图片**：`src/transient.rs` 里一帧用过的临时图片留到下一帧，下一帧没用到才删除。原来每帧删掉重建，满屏玻璃时创建纹理和帧缓冲比全部绘制还慢（设置页约 40 帧，改后与不开玻璃一样约 230 帧）。内存上限不变，放不下新尺寸时先删上一帧留下的。
 - **改动三，Mac 的文字**：`src/text.rs` 在 macOS 上不做字形微调（hinting）。系统自己从不这样做；开着时冬青黑体的小号“4”会缺下面一横。其他系统不变。
 - **改动四，窗口缩放时的内存**：玻璃要读的那块屏幕画面原来复制到一张和窗口一样大的纹理里（`copy_screen`），窗口每变一次大小就重建一张，玻璃的临时图片也按精确像素申请；显卡驱动会攒着删掉的纹理，连续改窗口大小能涨到 1 GB 以上（核显算在内存里）。现在只复制用到的那一块，尺寸都按 64 像素取整、留几张轮换（`opengl.rs` 的 `copy_size`、`filters.rs` 的 `blur_fill`）。贴着屏幕右边或上边时仍用精确尺寸，否则边上会读到屏幕以外的内容。画面与原来相同。

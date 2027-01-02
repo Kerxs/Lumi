@@ -137,7 +137,8 @@ pub(crate) fn lens(width: f32, height: f32, radius: f32, sigma: f32, scale: f32)
         frost: None,
     };
     let lens = if let Some((moved, held)) = drop_state(sigma / scale) {
-        let band = (16. * scale).min(half * 0.6);
+        // held it is curved all over, or a picture under it would not be bent before the edge cuts it off
+        let band = (16. * scale).min(half * 0.6) * (1. - held) + half * 0.96 * held;
         femtovg::Lens {
             band,
             bend: (30. * scale).min(half * 1.1) * moved,

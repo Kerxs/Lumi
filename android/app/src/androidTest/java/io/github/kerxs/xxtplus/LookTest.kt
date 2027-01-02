@@ -155,6 +155,20 @@ class LookTest {
         }
     }
 
+    /** The statement may be typed out, or filled in by one tap. */
+    @Test
+    fun theStatementIsFilledInByOneTap() {
+        start("splash" to false, "autoUpdate" to false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            find(By.textContains("第 1 / "))
+            assertFalse(find(By.text("下一步")).parent.isEnabled)
+            scrollTo(By.text("一键填写")).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("仅供学习交流使用").clazz("android.widget.EditText")), 5_000))
+            find(By.text("下一步")).click()
+            find(By.textContains("第 2 / "))
+        }
+    }
+
     /** Its list of pages is empty at once when it ends, while it still slides away: that crashed. */
     @Test
     fun theGuideEndsInTheApp() {

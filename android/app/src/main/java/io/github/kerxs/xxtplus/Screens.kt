@@ -329,13 +329,16 @@ fun OnboardingScreen(brandHidden: Boolean, plan: Pair<List<Int>, Boolean>, onDon
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.gapCards)) {
                 when (s) {
                     Guide.DISCLAIMER_PAGE -> {
-                        Text("Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并照着输入一遍，再选外观、填账号、选答题来源、完成权限设置，就可以开始了。",
+                        Text("Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并完整填写一遍，再选外观、填账号、选答题来源、完成权限设置，就可以开始了。",
                             color = c.muted, fontSize = 13.sp)
                         XCard(Modifier.fillMaxWidth()) {
                             SelectionContainer { Text(DISCLAIMER, color = c.text, fontSize = 13.sp, lineHeight = 20.sp) }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("请在下面完整输入一遍上面的声明（空格和换行不计）：", color = c.muted, fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("请在下面完整输入一遍上面的声明（空格和换行不计），也可以一键填写：", Modifier.weight(1f), color = c.muted, fontSize = 12.sp)
+                                XButton("一键填写", { typed = DISCLAIMER }, enabled = !canNext)
+                            }
                             val done = normalize(typed).length
                             OutlinedTextField(value = typed, onValueChange = { typed = it },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), shape = RoundedCornerShape(Dimens.radius),

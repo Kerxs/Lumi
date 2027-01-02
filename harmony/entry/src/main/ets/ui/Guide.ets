@@ -26,6 +26,7 @@ function today(): string {
 export struct Guide {
   @Local at: number = 0;
   @Local side: number = 0; // none until a button is pressed
+  @Local written: string = '';
   @Local typed: Typed = JSON.parse(core.call('disclaimerTyped', [''])) as Typed;
   private pages: string[] = prefs.statement < STATEMENT ?
     ['statement', 'look', 'account', 'tiku', 'ready'] : ['look', 'account', 'tiku', 'ready'];
@@ -126,14 +127,23 @@ export struct Guide {
     Scroll() {
       Column({ space: this.page() === 'statement' ? GAP : CARDS }) {
         if (this.page() === 'statement') {
-          Hint({ text: 'Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并照着输入一遍，再选外观、填账号、选答题来源，就可以开始了。' })
+          Hint({ text: 'Lumi 课光 帮你自动完成超星里的视频、章节检测和作业。先读一遍下面的声明并完整填写一遍，再选外观、填账号、选答题来源，就可以开始了。' })
           Card() {
             Cell() {
               Text(this.statement).fontSize(13).fontColor(theme.c.text).copyOption(CopyOptions.LocalDevice)
             }
           }
-          Hint({ text: '请在下面完整输入一遍上面的声明（空格和换行不计）：' })
-          TextArea({ placeholder: '在这里输入免责声明全文' })
+          Row({ space: 12 }) {
+            Column() {
+              Hint({ text: '请在下面完整输入一遍上面的声明（空格和换行不计），也可以一键填写：' })
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Btn({
+              text: '一键填写', bare: true, on: !this.typed.ok, press: () => {
+                this.written = this.statement;
+              }
+            })
+          }.width('100%')
+          TextArea({ text: this.written, placeholder: '在这里输入免责声明全文' })
             .height(140)
             .fontSize(14)
             .fontColor(theme.c.text)
@@ -143,6 +153,7 @@ export struct Guide {
             .backgroundColor(theme.c.surface)
             .border({ width: 1, color: theme.c.border, radius: RADIUS })
             .onChange((v: string) => {
+              this.written = v;
               this.typed = JSON.parse(core.call('disclaimerTyped', [v])) as Typed;
             })
           Bar({ percent: this.typed.done * 100 / this.typed.total, color: this.typed.ok ? theme.c.success : theme.c.accent, bare: true })
