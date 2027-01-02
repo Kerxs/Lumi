@@ -1007,8 +1007,17 @@ where
         // draws need no clamp. Within one pass the y draw reads only the
         // region's columns, so the x scratch needs no reach beside them.
         let reach_x = if passes.len() == 1 { bent } else { reach };
-        let footprint_width = (width + 2 * reach_x) as usize;
-        let footprint_height = (height + 2 * reach) as usize;
+        // Lumi: rounded up like a layer's store (what is read there, on the
+        // right and below, is not drawn). A pane that is a pixel wider or
+        // narrower every frame, as while the window is resized, otherwise
+        // needs new images every frame, and drivers hold on to the deleted ones.
+        let limit = self.renderer.max_texture_size();
+        let round = |extent: u32| {
+            let rounded = crate::transient::round_up(extent as usize, crate::transient::LAYER_GRANULARITY);
+            if rounded > limit { extent as usize } else { rounded }
+        };
+        let footprint_width = round(width + 2 * reach_x);
+        let footprint_height = round(height + 2 * reach);
         let work = filter_work(&passes, footprint_width, footprint_height);
         if !self.reserve_filter_work(work) {
             return Err(ErrorKind::FilterWorkBudgetExceeded);
@@ -2307,13 +2316,14 @@ fn a_rect_blur_within_one_pass_reads_its_reach_and_draws_back() {
     );
     let fill = commands.fill.unwrap();
     let params = fill.params;
-    assert_eq!(params.extent, [64.0, 110.0]);
+    // Lumi: 110 rounded up.
+    assert_eq!(params.extent, [64.0, 128.0]);
     assert_eq!(
         sampled_at(&params, 4.0, 100.0),
-        (0.0, 101.0),
+        (0.0, 119.0),
         "the scratch is read the other way up"
     );
-    assert_eq!(sampled_at(&params, 68.0, 192.0), (64.0, 9.0));
+    assert_eq!(sampled_at(&params, 68.0, 192.0), (64.0, 27.0));
     assert_eq!((first_sigma, params.image_blur_filter_sigma), (3.0, 3.0));
     assert!(!fill.stencil && !fill.clip_active);
     assert_eq!(fill.draws.len(), 1, "a whole coverage takes no erase");
@@ -2519,7 +2529,8 @@ fn a_path_blur_reads_around_the_transformed_path() {
     // 128 and 96 ± 20√2 and the fringe's miter at a right corner, √2 half
     // pixels, rounded out, plus 9 of reach.
     assert_eq!(rotated.src, Some([90, 58, 76, 76]));
-    assert_eq!(rotated.fill.unwrap().params.extent, [58.0, 76.0]);
+    // Lumi: 58 by 76, rounded up.
+    assert_eq!(rotated.fill.unwrap().params.extent, [64.0, 128.0]);
 
     let scaled = path_blur_commands(
         |canvas| {
@@ -2552,10 +2563,11 @@ fn a_path_blur_samples_its_source_where_it_draws() {
     let path = rect_path(96.0, 72.0, 64.0, 48.0);
     let one_pass = path_blur_commands(|_| {}, &path, 3.0);
     let params = one_pass.fill.unwrap().params;
-    // The region is [95, 71, 66, 50], its footprint 9 rows taller each way.
-    assert_eq!(params.extent, [66.0, 68.0]);
-    assert_eq!(sampled_at(&params, 95.0, 71.0), (0.0, 59.0));
-    assert_eq!(sampled_at(&params, 161.0, 121.0), (66.0, 9.0));
+    // The region is [95, 71, 66, 50], its footprint 9 rows taller each way
+    // and (Lumi) rounded up at the right and the bottom.
+    assert_eq!(params.extent, [128.0, 128.0]);
+    assert_eq!(sampled_at(&params, 95.0, 71.0), (0.0, 119.0));
+    assert_eq!(sampled_at(&params, 161.0, 121.0), (66.0, 69.0));
 }
 
 /// Nothing to blur records nothing: a degenerate sigma, an empty path, a

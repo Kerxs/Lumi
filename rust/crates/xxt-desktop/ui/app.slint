@@ -20,9 +20,9 @@ export { Theme, Shades, Icons, Ctl, ScreenItem, ScreenCount, SwatchItem, TaskIte
 struct Tab { page: string, text: string, glyph: string }
 
 // The tabs float over the end of the pages, as on a phone. A mark lies around the picture and the name of the open one, flat and calm at
-// rest. With 液态玻璃 it becomes a drop of clear glass under the pointer that swells out of the bar; pulled, or on
-// its way to the tab that was chosen, it stays in the bar and bends what it passes, its edges in colours. As in the
-// Android app (GlassTabs.kt).
+// rest. With 液态玻璃 it becomes a drop of clear glass under the pointer that swells out of the bar and stays as large
+// while it is pulled; the faster it goes, the longer and flatter it gets, and it springs back like jelly. On its way to
+// the tab that was chosen it stays in the bar and bends what it passes. As in the Android app (GlassTabs.kt).
 component NavBar inherits Rectangle {
     property <[Tab]> tabs: Ctl.screen-available ? [
         { page: "run", text: "课程任务", glyph: Icons.home },
@@ -51,7 +51,7 @@ component NavBar inherits Rectangle {
             root.at = root.index;
         }
     }
-    init => { root.at = root.index; }
+    init => { root.at = root.index; root.last-at = root.index; }
     changed index => { root.slide(); }
     slider := Timer {
         interval: 16ms;
@@ -63,14 +63,32 @@ component NavBar inherits Rectangle {
         }
     }
     property <bool> on-mark;
-    property <bool> held: Theme.glass > 0 && Theme.motion && ta.pressed && on-mark && !pulling;
-    property <bool> away: Theme.glass > 0 && Theme.motion && (pulling || abs(at - index) > 0.02);
+    property <bool> held: Theme.glass > 0 && Theme.motion && ta.pressed && on-mark;
+    property <bool> away: Theme.glass > 0 && Theme.motion && !held && abs(at - index) > 0.02;
     // 0: the flat mark, 1: the drop
     property <float> glassy: held || away ? 1 : 0;
     animate glassy { duration: Theme.fast; easing: Curves.ease; }
     property <float> swell: held ? 1 : 0;
     animate swell { duration: Theme.normal; easing: Curves.ease; }
     property <length> out: 7px * swell;
+    // how flat the drop is pressed by its speed (1 at 1100 px/s): a weight on a spring, a little too soft, so that it
+    // swings back past its shape once. The same numbers in GlassTabs.kt
+    property <float> flat;
+    property <float> flat-speed;
+    property <float> last-at;
+    property <float> speed;
+    jelly := Timer {
+        interval: 16ms;
+        running: Theme.glass > 0 && Theme.motion && (root.held || root.away || abs(root.flat) > 0.004 || abs(root.flat-speed) > 0.05);
+        triggered => {
+            root.speed = root.speed * 0.6 + abs(root.at - root.last-at) * (root.one / 1px) / 0.016 * 0.4;
+            root.last-at = root.at;
+            root.flat-speed += ((Math.min(1, root.speed / 1100) - root.flat) * 320 - root.flat-speed * 17) * 0.016;
+            root.flat += root.flat-speed * 0.016;
+        }
+    }
+    // at rest the timer stops with a trace left
+    property <float> press: jelly.running ? root.flat : 0;
 
     width: one * count + 2 * gap;
     height: 56px;
@@ -126,11 +144,10 @@ component NavBar inherits Rectangle {
         }
     }
     if root.glassy > 0.01: Rectangle {
-        property <length> long: 8px * (root.away ? 1 : 0);
-        x: root.gap + root.one * root.at - root.out - self.long / 2;
-        y: root.gap - root.out;
-        width: root.one + 2 * root.out + self.long;
-        height: root.height - 2 * root.gap + 2 * root.out;
+        x: root.gap + root.one * (root.at + 0.5) - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: (root.one + 2 * root.out) * (1 + 0.16 * root.press);
+        height: (root.height - 2 * root.gap + 2 * root.out) * (1 - 0.16 * root.press);
         opacity: root.glassy;
         Rectangle {
             border-radius: self.height / 2;

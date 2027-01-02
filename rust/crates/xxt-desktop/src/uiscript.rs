@@ -1,5 +1,5 @@
 //! Test driver for screenshots (never used by people): `XXTPLUS_UI_SCRIPT` holds steps separated
-//! by `;`, run one every 700 ms. Steps: `page=run|settings`, `section=<id>`, `theme=light|dark`,
+//! by `;`, run one every 700 ms (`pace=<ms>` changes that from there on). Steps: `page=run|settings`, `section=<id>`, `theme=light|dark`,
 //! `pref=<key>:<value>`, `scroll=<px>` (a turn of the wheel over the page), `pointer=down|move|up:<x>,<y>`,
 //! `guide`, `guide-next`, `guide-close`, `dialog=courses|prompt|manual|close|update|picker`,
 //! `close-dialogs`, `fake-run` (sample tasks, logs and a quiz), `splash` (show the start-up splash
@@ -14,10 +14,10 @@ use std::time::Duration;
 pub fn start() {
     let Ok(script) = std::env::var("XXTPLUS_UI_SCRIPT") else { return };
     let steps: Vec<String> = script.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    run(steps, 0);
+    run(steps, 0, 700);
 }
 
-fn run(steps: Vec<String>, i: usize) {
+fn run(steps: Vec<String>, i: usize, pace: u64) {
     if i >= steps.len() {
         return;
     }
@@ -27,10 +27,11 @@ fn run(steps: Vec<String>, i: usize) {
         .get(i.wrapping_sub(1))
         .and_then(|p| p.strip_prefix("wait="))
         .and_then(|v| v.parse().ok())
-        .unwrap_or(700);
+        .unwrap_or(pace);
+    let pace = step.strip_prefix("pace=").and_then(|v| v.parse().ok()).unwrap_or(pace);
     slint::Timer::single_shot(Duration::from_millis(delay), move || {
         with_app(move |a| do_step(a, &step));
-        run(steps, i + 1);
+        run(steps, i + 1, pace);
     });
 }
 

@@ -34,6 +34,9 @@ struct Index {
   @Local away: boolean = false;
   @Local sliding: boolean = false;
   private from: number = 0;
+  // how flat the drop is pressed by the speed of the finger, 0 to 1. It springs back like jelly
+  @Local flat: number = 0;
+  private still: number = -1;
   @Local broken: string = '';
 
   aboutToAppear(): void {
@@ -101,7 +104,7 @@ struct Index {
     }
     .justifyContent(FlexAlign.Center)
     // the open tab is seen through the dome that lies on it: closer
-    .scale(this.held && !this.sliding && prefs.motion && nav.tab === id ? { x: 1.13, y: 1.13 } : { x: 1, y: 1 })
+    .scale(this.held && prefs.motion && Math.round(this.at) === (id === 'settings' ? 1 : 0) ? { x: 1.13, y: 1.13 } : { x: 1, y: 1 })
     .animation(theme.motion(240))
     .width(nav.wide ? 76 : '50%')
     .height(nav.wide ? 68 : 56)
@@ -139,8 +142,23 @@ struct Index {
     return glass.on && this.across > 0 && Math.floor(x / (this.across / 2)) === Math.round(this.at);
   }
 
+  private press(by: number): void {
+    clearTimeout(this.still);
+    if (!prefs.motion) {
+      return;
+    }
+    this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.48) }, () => {
+      this.flat = Math.min(by, 1);
+    });
+    if (by > 0) {
+      // a finger that stands still sends nothing
+      this.still = setTimeout(() => this.press(0), 60);
+    }
+  }
+
   private letGo(): void {
     this.held = false;
+    this.press(0);
     if (!this.sliding) {
       return;
     }
@@ -155,21 +173,28 @@ struct Index {
 
   /**
    * The mark around the picture and the name of the open tab, as high as the bar: flat at rest; a drop of glass
-   * that swells out of the bar under a finger, and stays in it while it is pulled or on its way.
+   * that swells out of the bar under a finger and stays as large while it is pulled, the faster the longer and
+   * flatter; on its way to the tab that was chosen it stays in the bar.
    */
   @Builder
   mark() {
-    Column()
-      .width(this.across / 2 - 8)
-      .height(56)
-      .borderRadius(28)
-      .backgroundColor(this.held || this.away || this.sliding ? clearGround() : openTab())
-      .linearGradient(this.held || this.away || this.sliding ? shine(this.held && !this.sliding) : undefined)
-      .border({ width: 0.7, color: this.held || this.away || this.sliding ? (theme.dark ? '#2EFFFFFF' : '#1F000000') : '#00000000', radius: 28 })
-      .scale(this.held && !this.sliding && prefs.motion ? { x: 1.08, y: 1.36 } : { x: 1, y: 1 })
-      .animation(theme.motion(240))
-      .translate({ x: 4 + this.at * this.across / 2 })
-      .hitTestBehavior(HitTestMode.None)
+    // two boxes: a second scale on one would take the place of the first
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .borderRadius(28)
+        .backgroundColor(this.held || this.away || this.sliding ? clearGround() : openTab())
+        .linearGradient(shine(this.held, this.held || this.away || this.sliding))
+        .border({ width: 0.7, color: this.held || this.away || this.sliding ? (theme.dark ? '#2EFFFFFF' : '#1F000000') : '#00000000', radius: 28 })
+        .scale(this.held && prefs.motion ? { x: 1.08, y: 1.36 } : { x: 1, y: 1 })
+        .animation(theme.motion(240))
+    }
+    .width(this.across / 2 - 8)
+    .height(56)
+    .scale({ x: 1 + 0.16 * this.flat, y: 1 - 0.16 * this.flat })
+    .translate({ x: 4 + this.at * this.across / 2 })
+    .hitTestBehavior(HitTestMode.None)
   }
 
   @Builder
@@ -206,7 +231,10 @@ struct Index {
       })
       .onActionUpdate((e: GestureEvent) => {
         if (this.sliding) {
-          this.at = Math.min(1, Math.max(0, this.from + e.offsetX / (this.across / 2)));
+          const to = Math.min(1, Math.max(0, this.from + e.offsetX / (this.across / 2)));
+          // at the end of the bar it stands, however fast the finger goes on
+          this.press(to === this.at ? 0 : Math.abs(e.velocityX) / 1100);
+          this.at = to;
         }
       }))
     .backgroundColor(glass.on ? '#00000000' : theme.c.surface)

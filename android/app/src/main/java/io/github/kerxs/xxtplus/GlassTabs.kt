@@ -26,12 +26,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class GlassTab(val label: String, val icon: ImageVector, val alert: Boolean = false)
@@ -58,9 +62,44 @@ private val GAP = 4.dp
 private val SWELL = 9.dp
 
 /**
+ * How flat the drop is pressed by its speed (1 at 1100 dp a second): a weight on a spring, a little too soft, so that
+ * it swings back past its shape once. The same numbers in app.slint.
+ */
+internal class Jelly {
+    var flat by mutableFloatStateOf(0f)
+        private set
+    private var speed = 0f
+    private var swing = 0f
+    private var last = Float.NaN
+    private var then = 0L
+    val moves get() = abs(flat) > 0.004f || abs(swing) > 0.05f
+
+    /** The drop is at [x] dp at the time [now]. */
+    fun step(x: Float, now: Long) {
+        // a frame that came late must not throw it
+        val dt = if (last.isNaN()) 0f else ((now - then) / 1e9f).coerceIn(0f, 0.032f)
+        then = now
+        if (dt > 0f) {
+            speed = speed * 0.6f + abs(x - last) / dt * 0.4f
+            swing += ((min(1f, speed / 1100f) - flat) * 320f - swing * 17f) * dt
+            flat += swing * dt
+        }
+        last = x
+    }
+
+    fun rest() {
+        flat = 0f
+        speed = 0f
+        swing = 0f
+        last = Float.NaN
+    }
+}
+
+/**
  * The tabs with 液态玻璃. A mark as high as the bar lies around the picture and the name of the open tab, flat and calm
- * at rest. Under a finger it becomes a drop of clear glass that swells out of the bar; pulled, or on its way to the
- * tab that was chosen, the drop stays in the bar and bends what it passes, its edges in colours.
+ * at rest. Under a finger it becomes a drop of clear glass that swells out of the bar and stays as large while it is
+ * pulled; the faster it goes, the longer and flatter it gets, and it springs back like jelly. On its way to the tab that
+ * was chosen it stays in the bar and bends what it passes, its edges in colours.
  * [ground]: what the bar is made of; [page]: what is under the bar, when that can be seen.
  */
 @Composable
@@ -74,20 +113,26 @@ fun GlassTabs(tabs: List<GlassTab>, current: Int, onPick: (Int) -> Unit, ground:
     val pick by rememberUpdatedState(onPick)
     suspend fun goTo(i: Int) { if (moves) at.animateTo(i.toFloat(), spring(0.8f, 380f)) else at.snapTo(i.toFloat()) }
     LaunchedEffect(current) { goTo(current) }
-    val swell = animateFloatAsState(if (held && !pulling && moves) 1f else 0f, spring(0.7f, 500f), label = "swell")
+    val swell = animateFloatAsState(if (held && moves) 1f else 0f, spring(0.7f, 500f), label = "swell")
     // 0: the flat mark, 1: the drop of glass
     val drop = animateFloatAsState(if (moves && (held || at.isRunning)) 1f else 0f, X.motion.fastSpec(), label = "drop")
+    val jelly = remember { Jelly() }
+    val one = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moves, held, at.isRunning) {
+        // until it has come to rest
+        while (moves && (held || at.isRunning || jelly.moves)) withFrameNanos { jelly.step(at.value * one.floatValue, it) }
+        jelly.rest()
+    }
     val bar = rememberCopy()
 
     BoxWithConstraints(modifier.fillMaxWidth().height(TABS)) {
         val across = maxWidth - GAP * 2
+        SideEffect { one.floatValue = across.value / tabs.size }
         val place = Modifier.layout { it, _ ->
             val one = across.toPx() / tabs.size
             val out = SWELL.toPx() * swell.value
-            // longer on its way, the more the faster it goes
-            val long = 10.dp.toPx() * drop.value * (1f - swell.value) + (abs(at.velocity) * 2.dp.toPx()).coerceAtMost(14.dp.toPx())
-            val w = (one + 2 * out + long).roundToInt()
-            val h = (TABS.toPx() - 2 * GAP.toPx() + 2 * out).roundToInt()
+            val w = ((one + 2 * out) * (1f + 0.16f * jelly.flat)).roundToInt()
+            val h = ((TABS.toPx() - 2 * GAP.toPx() + 2 * out) * (1f - 0.16f * jelly.flat)).roundToInt()
             val put = it.measure(Constraints.fixed(w, h))
             layout(0, 0) { put.place((GAP.toPx() + one * (at.value + 0.5f) - w / 2f).roundToInt(), ((TABS.toPx() - h) / 2f).roundToInt()) }
         }

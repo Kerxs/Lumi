@@ -337,6 +337,13 @@ fn work_enc(course: &Obj) -> Result<(String, String)> {
             .query("clazzid", get_str(course, "clazzId"))
             .query("ismooc2", 1),
     )?;
+    if matching::is_captcha_page(&r.url, &r.text()) {
+        return Err(failed("list", "captcha", "超星要求输入图片验证码，请先在超星里打开一次".into()));
+    }
+    if r.status != 200 {
+        let kind = matching::status_kind(r.status);
+        return Err(failed("list", kind, format!("打开课程页面失败（HTTP {}）", r.status)));
+    }
     let fields = parse_course_page(&r.text());
     let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
     let mut cpi = get("cpi");
@@ -349,7 +356,7 @@ fn work_enc(course: &Obj) -> Result<(String, String)> {
 pub fn list_homework(course: &Obj) -> Result<Vec<Homework>> {
     let (enc, cpi) = work_enc(course)?;
     if enc.is_empty() {
-        return Err(TaskError::other("课程页面上没有找到作业入口参数（workEnc）"));
+        return Err(failed("list", "noentry", "课程页面上没有找到作业入口参数（workEnc）".into()));
     }
     let r = http::session().send(
         Request::get(WORK_LIST)
@@ -360,7 +367,11 @@ pub fn list_homework(course: &Obj) -> Result<Vec<Homework>> {
             .query("enc", enc),
     )?;
     if r.status != 200 {
-        return Err(TaskError::other(format!("读取作业列表失败（HTTP {}）", r.status)));
+        return Err(failed(
+            "list",
+            matching::status_kind(r.status),
+            format!("读取作业列表失败（HTTP {}）", r.status),
+        ));
     }
     Ok(parse_work_list(&r.text()))
 }
@@ -476,6 +487,9 @@ pub fn run_homework(cx: &Chaoxing, course: &Obj, submit: bool) -> Counts {
         Ok(i) => i,
         Err(e) => {
             warn!("读取「{}」的作业列表失败，已跳过: {}", get_str(course, "title"), e);
+            if e.is_network() {
+                telemetry::count("homework.err_list.network");
+            }
             counts.failed += 1;
             return counts;
         }
@@ -507,6 +521,9 @@ pub fn run_homework(cx: &Chaoxing, course: &Obj, submit: bool) -> Counts {
             Ok(_) => counts.skipped += 1,
             Err(e) => {
                 counts.failed += 1;
+                if e.is_network() {
+                    telemetry::count("homework.err_fetch.network");
+                }
                 warn!("作业「{}」未能自动完成：{}", hw.title, e);
                 let job = manual::obj(
                     json!({"type": "other", "card_type": "homework", "jobid": hw.param("workId").unwrap_or(&hw.title), "name": hw.title}),

@@ -17,6 +17,7 @@ use once_cell::sync::Lazy;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BinaryHeap};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,15 @@ pub fn automated(job: &Obj, s: &RunSettings) -> bool {
     }
 }
 
+fn job_label(job: &Obj) -> String {
+    let name = get_str(job, "name");
+    if name.is_empty() {
+        get_str(job, "jobid")
+    } else {
+        name
+    }
+}
+
 fn is_media(job: &Obj) -> bool {
     matches!(get_str(job, "type").as_str(), "video" | "live")
 }
@@ -100,6 +110,15 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
     }
     let title = get_str(course, "title");
     match get_str(job, "type").as_str() {
+        "video" if cx.videos_blocked.load(Ordering::Relaxed) => {
+            // every further report would meet the captcha too, and make it last longer
+            telemetry::count("captcha.skipped");
+            let name = job_label(job);
+            warn!("超星要求输入验证码，本次运行不再播放视频，请到超星打开播放一下: {}", name);
+            let job = manual::obj(json!({"type": "other", "card_type": "captcha", "jobid": name, "name": name}));
+            manual::report(course, point, &job, true);
+            Ok(StudyResult::NeedsUser)
+        }
         "video" => {
             trace!("识别到视频任务, 任务章节: {} 任务ID: {}", title, get_str(job, "jobid"));
             let media = get_str(job, "media");
@@ -127,7 +146,7 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
             if r.is_failure() {
                 warn!("课件「{}」未能自动完成，已加入需要手动完成的列表", get_str(job, "name"));
                 manual::report(course, point, job, false);
-                return Ok(StudyResult::Success);
+                return Ok(StudyResult::NeedsUser);
             }
             let label = get_str(job, "file_label");
             info!(
@@ -139,6 +158,10 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
         }
         "workid" => {
             trace!("识别到章节检测任务, 任务章节: {}", title);
+            if cx.tiku.disabled {
+                // not answered at all: nothing the statistics may call done
+                return Ok(StudyResult::NeedsUser);
+            }
             let r = cx.study_work(course, job, info)?;
             if r == StudyResult::NeedsUser {
                 let mut j = job.clone();
@@ -152,7 +175,7 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
                 };
                 j.insert("card_type".into(), json!(format!("workid-{problem}")));
                 manual::report(course, point, &j, false);
-                return Ok(StudyResult::Success);
+                return Ok(StudyResult::NeedsUser);
             }
             if !r.is_failure() && get_bool(job, "_handed_in") {
                 manual::resolve_task(course, point, job);
@@ -214,7 +237,7 @@ fn process_job_inner(cx: &Chaoxing, s: &RunSettings, course: &Obj, job: &mut Obj
                 LiveResult::Unavailable => {
                     outcome = "任务未完成";
                     manual::report(course, point, job, false);
-                    Ok(StudyResult::Success)
+                    Ok(StudyResult::NeedsUser)
                 }
             };
             if started {
@@ -327,7 +350,7 @@ pub fn process_chapter(cx: &Chaoxing, s: &RunSettings, course: &Obj, point: &mut
             if kind == "workid" {
                 point.insert("_failed_work".into(), Value::Object(job.clone()));
             }
-        } else {
+        } else if result.is_success() {
             telemetry::count(&format!("{kind}.ok"));
         }
     }
@@ -834,15 +857,14 @@ impl JobProcessor {
         };
         let name = format!("{} - {}", get_str(&task.course, "title"), get_str(&task.point, "title"));
         if restarts > max_captcha_restarts() {
-            telemetry::count("captcha.skipped");
             warn!(
-                "本次运行已因验证码重新开始 {} 次，跳过「{}」，请到超星打开播放一下",
+                "本次运行已因验证码重新开始 {} 次，跳过「{}」和其余视频，其他任务继续",
                 max_captcha_restarts(),
                 job_name
             );
-            let job = manual::obj(json!({"type": "other", "card_type": "captcha", "jobid": job_name, "name": job_name}));
-            manual::report(&task.course, &task.point, &job, true);
-            self.done(&task);
+            // once more without its videos: they go to the user, the rest of the chapter is done
+            self.cx.videos_blocked.store(true, Ordering::Relaxed);
+            self.retry(task);
             return;
         }
         telemetry::count("captcha.restart");
@@ -1209,6 +1231,29 @@ mod tests {
         );
         telemetry::configure(false, Some(dir.path()), "worker");
         assert_eq!(n, (1, 1, 0));
+    }
+
+    /// Without a question bank a chapter test is passed over, and after too many captchas so is a
+    /// video, which goes to the user: no success the statistics may count.
+    #[test]
+    fn what_was_not_done_is_not_a_success() {
+        let _g = crate::testsrv::lock();
+        crate::stop::reset();
+        let cx = Chaoxing::new(Default::default(), crate::answer::Tiku::dummy(), Default::default());
+        assert!(cx.tiku.disabled);
+        let (s, course, none) = (
+            RunSettings::default(),
+            manual::obj(json!({"courseId": "1", "title": "c"})),
+            Obj::new(),
+        );
+        let point = manual::obj(json!({"id": "9", "title": "1.1"}));
+        let job = |t: &str| {
+            let mut j = manual::obj(json!({"type": t, "jobid": "j", "name": "第一课.mp4"}));
+            process_job(&cx, &s, &course, &mut j, &none, &point).unwrap()
+        };
+        assert_eq!(job("workid"), StudyResult::NeedsUser);
+        cx.videos_blocked.store(true, Ordering::Relaxed);
+        assert_eq!(job("video"), StudyResult::NeedsUser);
     }
 
     #[test]

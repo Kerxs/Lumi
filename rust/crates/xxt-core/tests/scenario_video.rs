@@ -76,8 +76,11 @@ fn captcha_restarts_then_left_to_the_user() {
     );
     assert!(out.at("遇到验证码且无法通过") < out.at("已重新登录"), "{log}");
     assert!(out.has("本次运行已因验证码重新开始 1 次，跳过「第一课.mp4」"), "{log}");
-    assert_eq!(m.to("processVerifyPng").len() % 3, 0, "three tries each time");
-    assert!(m.to("processVerifyPng").len() >= 6, "{log}");
+    // three tries at first, three after starting over; then no video is played any more, not even
+    // by the catch-up pass
+    assert_eq!(m.to("processVerifyPng").len(), 6, "{log}");
+    assert_eq!(m.to("/multimedia/log/").len(), 2, "{log}");
+    assert!(out.has("本次运行不再播放视频，请到超星打开播放一下: 第一课.mp4"), "{log}");
     let manual = out.manual();
     assert!(
         manual

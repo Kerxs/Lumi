@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 pub const VIDEO_REFERER: &str = "https://mooc1.chaoxing.com/ananas/modules/video/index.html?v=2025-0725-1842";
@@ -393,6 +393,8 @@ pub struct Chaoxing {
     pub tiku: Tiku,
     pub opts: Options,
     pub rollback_times: AtomicU32,
+    /// The run met a captcha more often than it may start over: no video is played any more.
+    pub videos_blocked: AtomicBool,
     rate: RateLimiter,
     video_log: RateLimiter,
     login_lock: Mutex<()>,
@@ -405,6 +407,7 @@ impl Chaoxing {
             tiku,
             opts,
             rollback_times: AtomicU32::new(0),
+            videos_blocked: AtomicBool::new(false),
             rate: RateLimiter::new(0.5),
             video_log: RateLimiter::new(2.0),
             login_lock: Mutex::new(()),

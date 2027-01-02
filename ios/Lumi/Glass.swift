@@ -229,6 +229,8 @@ struct FloatingBar: View {
     @State private var pulled: CGFloat?
     /// On its way to the tab that was chosen.
     @State private var away = false
+    /// How flat the drop is pressed by the speed of the finger, 0 to 1. It springs back like jelly.
+    @State private var flat: CGFloat = 0
 
     @Environment(\.colorScheme) private var scheme
 
@@ -251,10 +253,11 @@ struct FloatingBar: View {
     }
 
     /// The mark around the picture and the name of the open tab, as high as the bar: flat at rest; a drop of glass
-    /// that swells out of the bar under a finger, and stays in it while it is pulled or on its way.
+    /// that swells out of the bar under a finger and stays as large while it is pulled, the faster the longer and
+    /// flatter; on its way to the tab that was chosen it stays in the bar.
     private var mark: some View {
         let glass = held || away || pulled != nil
-        let swells = held && pulled == nil && Prefs.shared.motion
+        let swells = held && Prefs.shared.motion
         return ZStack {
             Capsule().fill(rest).opacity(glass ? 0 : 1)
             Lit(color: Theme.clear, dome: swells).opacity(glass ? 1 : 0)
@@ -263,9 +266,15 @@ struct FloatingBar: View {
         .scaleEffect(x: swells ? 1.08 : 1, y: swells ? 1.36 : 1)
         .animation(Theme.motion(0.24), value: glass)
         .animation(Theme.motion(0.24), value: swells)
+        .scaleEffect(x: 1 + 0.16 * flat, y: 1 - 0.16 * flat)
         .offset(x: (pulled ?? home) * across / 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func press(_ by: CGFloat) {
+        guard Prefs.shared.motion else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.48)) { flat = min(by, 1) }
     }
 
     private var pull: some Gesture {
@@ -277,11 +286,15 @@ struct FloatingBar: View {
                     held = true
                 }
                 if pulled != nil || abs(it.translation.width) > 8 {
-                    pulled = min(max(home + it.translation.width / (across / 2), 0), 1)
+                    let to = min(max(home + it.translation.width / (across / 2), 0), 1)
+                    // at the end of the bar it stands, however fast the finger goes on
+                    press(to == pulled ? 0 : abs(it.velocity.width) / 1100)
+                    pulled = to
                 }
             }
             .onEnded { _ in
                 held = false
+                press(0)
                 guard let at = pulled else { return }
                 let to: Nav.Tab = at >= 0.5 ? .settings : .run
                 withAnimation(Prefs.shared.motion ? .spring(response: 0.38, dampingFraction: 0.82) : nil) {
@@ -318,7 +331,7 @@ struct FloatingBar: View {
 
     /// The open tab is seen through the dome that lies on it: closer.
     private func near(_ mine: Nav.Tab) -> CGFloat {
-        held && pulled == nil && tab == mine && Prefs.shared.motion ? 1.13 : 1
+        held && abs((pulled ?? home) - (mine == .run ? 0 : 1)) < 0.5 && Prefs.shared.motion ? 1.13 : 1
     }
 
     var body: some View {
@@ -337,6 +350,12 @@ struct FloatingBar: View {
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bar")
+        // a finger that stands still sends nothing
+        .task(id: pulled) {
+            guard flat != 0 else { return }
+            try? await Task.sleep(for: .milliseconds(60))
+            if !Task.isCancelled { press(0) }
+        }
         // a running task changes the page under the glass without a finger
         .task(id: Run.shared.running) {
             while Run.shared.running {

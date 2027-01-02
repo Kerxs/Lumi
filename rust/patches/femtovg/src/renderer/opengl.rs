@@ -66,10 +66,10 @@ pub struct OpenGl {
     screen_target: Option<Framebuffer>,
     current_render_target: RenderTarget,
     max_texture_size: usize,
-    // The screen's pixels a blur reads, at their place on the screen:
-    // the screen can't be sampled. Kept at the screen's size, since a blur
-    // drawn every frame copies every frame.
-    screen_copy: Option<GlTexture>,
+    // The screen's pixels a blur reads: the screen can't be sampled. Lumi:
+    // only those, not a texture of the screen's size, see `copy_size`. The
+    // last ones used, the latest at the end: a frame needs a few sizes.
+    screen_copies: Vec<GlTexture>,
     // Blurs run every frame, so a skipped one logs once, not per frame.
     warned_blur_skipped: bool,
 }
@@ -336,7 +336,7 @@ impl OpenGl {
             screen_target: None,
             current_render_target: RenderTarget::Screen,
             max_texture_size,
-            screen_copy: None,
+            screen_copies: Vec::new(),
             warned_blur_skipped: false,
         };
 
@@ -816,9 +816,12 @@ impl OpenGl {
         }
     }
 
-    /// Copies `src` of the screen into `screen_copy` at the same place and
-    /// returns the copy's texture.
-    fn copy_screen(&mut self, [x, y, width, height]: [u32; 4]) -> Option<<glow::Context as glow::HasContext>::Texture> {
+    /// Copies `src` of the screen into the corner of a texture and returns
+    /// the copy's texture and its size.
+    fn copy_screen(
+        &mut self,
+        [x, y, width, height]: [u32; 4],
+    ) -> Option<(<glow::Context as glow::HasContext>::Texture, [f32; 2])> {
         // glCopyTexSubImage2D can't resolve a multisampled framebuffer.
         if unsafe { self.context.get_parameter_i32(glow::SAMPLE_BUFFERS) } > 0 {
             self.warn_skipped("the screen framebuffer is multisampled");
@@ -833,25 +836,31 @@ impl OpenGl {
             } else {
                 PixelFormat::Rgba8
             };
-        let size = self.view.map(|extent| extent as usize);
-        if self.screen_copy.as_ref().is_none_or(|copy| {
+        let view = self.view.map(|extent| extent as usize);
+        let size = copy_size(view, [x, y, width, height], self.max_texture_size);
+        let fits = |copy: &GlTexture| {
             let info = copy.info();
-            [info.width(), info.height()] != size || info.format() != format
-        }) {
-            if let Some(copy) = self.screen_copy.take() {
-                copy.delete(&self.context);
-            }
-            let info = ImageInfo::new(ImageFlags::PREMULTIPLIED, size[0], size[1], format);
-            match GlTexture::new(&self.context, info, self.is_opengles_2_0) {
-                Ok(copy) => self.screen_copy = Some(copy),
-                Err(err) => {
-                    self.warn_skipped(&format!("can't create the screen copy: {err:?}"));
-                    return None;
+            [info.width(), info.height()] == size && info.format() == format
+        };
+        let copy = match self.screen_copies.iter().position(fits) {
+            Some(at) => self.screen_copies.remove(at),
+            None => {
+                if self.screen_copies.len() >= SCREEN_COPIES {
+                    self.screen_copies.remove(0).delete(&self.context);
+                }
+                let info = ImageInfo::new(ImageFlags::PREMULTIPLIED, size[0], size[1], format);
+                match GlTexture::new(&self.context, info, self.is_opengles_2_0) {
+                    Ok(copy) => copy,
+                    Err(err) => {
+                        self.warn_skipped(&format!("can't create the screen copy: {err:?}"));
+                        return None;
+                    }
                 }
             }
-        }
-        let texture = self.screen_copy.as_ref()?.id();
-        // The screen holds its rows bottom-up, as the copy does.
+        };
+        let texture = copy.id();
+        self.screen_copies.push(copy);
+        // The screen holds its rows bottom-up, as the copy does: its first is the last of `src`.
         let row = self.view[1] as i32 - (y + height) as i32;
         unsafe {
             self.context.active_texture(glow::TEXTURE0);
@@ -859,8 +868,8 @@ impl OpenGl {
             self.context.copy_tex_sub_image_2d(
                 glow::TEXTURE_2D,
                 0,
-                x as i32,
-                row,
+                0,
+                0,
                 x as i32,
                 row,
                 width as i32,
@@ -869,7 +878,7 @@ impl OpenGl {
             self.context.bind_texture(glow::TEXTURE_2D, None);
         }
         self.check_error("copy_screen");
-        Some(texture)
+        Some((texture, size.map(|extent| extent as f32)))
     }
 
     fn clear_rect(&self, x: u32, y: u32, width: u32, height: u32, color: Color, keep_clip: bool) {
@@ -1193,15 +1202,21 @@ impl OpenGl {
                 (texture.id(), [info.width() as f32, info.height() as f32], true)
             }
             RenderTarget::Screen => {
-                let Some(copy) = self.copy_screen(src) else {
+                let Some((copy, size)) = self.copy_screen(src) else {
                     return false;
                 };
-                (copy, self.view, false)
+                (copy, size, false)
             }
         };
         let (target_width, target_height) = (target_info.width(), target_info.height());
-        // Every OpenGL target holds its rows bottom-up.
-        let flip_y = Transform2D([1.0, 0.0, 0.0, -1.0, 0.0, size[1]]);
+        // Every OpenGL target holds its rows bottom-up. Lumi: a copy of the
+        // screen begins where `src` does.
+        let (left, rows) = if is_image {
+            (0.0, size[1])
+        } else {
+            (src[0] as f32, (src[1] + src[3]) as f32)
+        };
+        let flip_y = Transform2D([1.0, 0.0, 0.0, -1.0, -left, rows]);
         let params = Params::blur_axis(size, sigma, [1.0, 0.0], &(sample_transform * flip_y));
 
         let original_render_target = self.current_render_target;
@@ -1678,7 +1693,7 @@ impl Drop for OpenGl {
                 self.context.delete_buffer(buffer);
             }
         }
-        if let Some(copy) = self.screen_copy.take() {
+        for copy in std::mem::take(&mut self.screen_copies) {
             copy.delete(&self.context);
         }
     }
@@ -1699,5 +1714,41 @@ mod transient_cost_tests {
         assert_eq!(opengl_transient_image_cost(rgba), pixels * 5);
         assert_eq!(opengl_transient_image_cost(rgb), pixels * 5);
         assert_eq!(opengl_transient_image_cost(gray), pixels * 2);
+    }
+}
+
+/// Lumi: how many textures for parts of the screen are kept.
+const SCREEN_COPIES: usize = 6;
+
+/// Lumi: the size of the texture `src` of the screen is copied into. A
+/// texture of the screen's size was made anew for every frame while a window
+/// was resized, and drivers hold on to the deleted ones: over 1 GB. Rounded up,
+/// so that a pane a pixel wider fits too, unless `src` ends at the right or
+/// upper edge: lookups past the screen must find the end of the texture there.
+fn copy_size(view: [usize; 2], [x, y, width, height]: [u32; 4], limit: usize) -> [usize; 2] {
+    let size = [width, height].map(|extent| extent.max(1) as usize);
+    let rounded = size.map(|extent| crate::transient::round_up(extent, crate::transient::LAYER_GRANULARITY));
+    if (x + width) as usize >= view[0] || y == 0 || rounded.iter().any(|&extent| extent > limit) {
+        size
+    } else {
+        rounded
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::copy_size;
+
+    /// Lumi: a window that is being resized keeps its copy.
+    #[test]
+    fn resizing_keeps_the_screen_copy() {
+        for w in 900..2600 {
+            let bar = [(w - 481) / 2, 700, 481 + w % 3, 94];
+            assert_eq!(copy_size([w as usize, 860], bar, 16384), [512, 128]);
+        }
+        // at the right or upper edge the texture has to end with the screen
+        assert_eq!(copy_size([1240, 860], [900, 700, 340, 80], 16384), [340, 80]);
+        assert_eq!(copy_size([1240, 860], [300, 0, 400, 80], 16384), [400, 80]);
+        assert_eq!(copy_size([2040, 2040], [3, 700, 2030, 80], 2040), [2030, 80]);
     }
 }

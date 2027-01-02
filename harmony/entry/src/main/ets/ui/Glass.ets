@@ -165,7 +165,15 @@ export function openTab(): string {
 }
 
 /** The light on the edge of the drop around the open tab. Held, it is a dome: darker where it falls off toward its edge. */
-export function shine(held: boolean): LinearGradientOptions {
+export function shine(held: boolean, on: boolean = true): LinearGradientOptions {
+  if (!on) {
+    // the same stops, nothing on them: from no gradient at all the system runs a white band through the drop
+    return {
+      direction: GradientDirection.Bottom,
+      colors: [[CLEAR_EDGE, 0], [CLEAR_EDGE, 0.014], [CLEAR_EDGE, 0.03], [CLEAR_EDGE, 0.12], [CLEAR_EDGE, 0.34], [CLEAR_EDGE, 0.7],
+        [CLEAR_EDGE, 0.89], [CLEAR_EDGE, 0.97], [CLEAR_EDGE, 0.986], [CLEAR_EDGE, 1]]
+    };
+  }
   const fall = !held ? CLEAR_EDGE : theme.dark ? '#59000000' : '#24000000';
   const half = !held ? CLEAR_EDGE : theme.dark ? '#26000000' : '#0F000000';
   // black without weight: white would leave a pale band between
