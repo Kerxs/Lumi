@@ -1,5 +1,6 @@
 //! The text of a release page: what is new, then the downloads by system as badges, each a direct
-//! link to its file. Only files that are there get a badge.
+//! link to its file. Only files that are there get a badge. The addresses stand at the very end, as
+//! Markdown references: up to 1.2.1 the apps show this text as it is when they offer an update.
 
 use crate::Res;
 use std::path::Path;
@@ -101,6 +102,7 @@ pub fn page(v: &str, news: &str, folder: &Path) -> Res<Page> {
     let blob = format!("https://github.com/{REPO}/blob/main");
     let mut rows = String::new();
     let mut help = String::new();
+    let mut links = String::new();
     let mut files = vec![];
     let mut missing = vec![];
     for d in &DOWNLOADS {
@@ -110,10 +112,17 @@ pub fn page(v: &str, news: &str, folder: &Path) -> Res<Page> {
             continue;
         }
         rows.push_str(&format!(
-            "| {system} | [![{kind} {runs_on}](https://img.shields.io/badge/{a}-{b}-{color}{logo})](https://github.com/{REPO}/releases/download/v{v}/{file}) |\n",
-            system = d.system,
+            "| {} | [![{} {}][{n}]][{kind}] |\n",
+            d.system,
+            d.kind,
+            d.runs_on,
+            n = files.len() + 1,
             kind = d.kind,
-            runs_on = d.runs_on,
+        ));
+        links.push_str(&format!(
+            "[{n}]: https://img.shields.io/badge/{a}-{b}-{color}{logo}\n[{kind}]: https://github.com/{REPO}/releases/download/v{v}/{file}\n",
+            n = files.len() + 1,
+            kind = d.kind,
             a = badge_text(d.kind),
             b = badge_text(d.runs_on),
             color = d.color,
@@ -126,7 +135,7 @@ pub fn page(v: &str, news: &str, folder: &Path) -> Res<Page> {
         return Err(format!("{} 里没有 {v} 的安装文件", folder.display()));
     }
     let text = format!(
-        "**Lumi 课光 {name}**\n\n{news}\n\n### 按系统下载\n\n| 系统 | 下载 |\n| --- | --- |\n{rows}\n{help}\n本软件与任何课程平台官方都没有关联，使用前请阅读应用里的免责声明。\n",
+        "**Lumi 课光 {name}**\n\n{news}\n\n### 按系统下载\n\n| 系统 | 下载 |\n| --- | --- |\n{rows}\n{help}\n本软件与任何课程平台官方都没有关联，使用前请阅读应用里的免责声明。\n\n{links}",
         name = xxt_core::display_version(v),
         news = news.trim(),
     );
@@ -180,12 +189,20 @@ mod tests {
             "{}",
             p.text
         );
-        assert!(p.text.contains(
-            "| Windows | [![Setup x64](https://img.shields.io/badge/Setup-x64-2d7d9a)](https://github.com/Kerxs/Lumi/releases/download/v1.2.0-Beta4/Lumi-Setup-1.2.0-Beta4.exe) |\n"
+        assert!(
+            p.text
+                .contains("| Android | [![APK ARM64 · x64][1]][APK] |\n| Windows | [![Setup x64][2]][Setup] |\n"),
+            "{}",
+            p.text
+        );
+        assert!(p.text.ends_with(
+            "[2]: https://img.shields.io/badge/Setup-x64-2d7d9a\n[Setup]: https://github.com/Kerxs/Lumi/releases/download/v1.2.0-Beta4/Lumi-Setup-1.2.0-Beta4.exe\n"
         ), "{}", p.text);
         assert!(p.text.contains(
-            "[![APK ARM64 · x64](https://img.shields.io/badge/APK-ARM64_%C2%B7_x64-1f883d?logo=android&logoColor=3DDC84)](https://github.com/Kerxs/Lumi/releases/download/v1.2.0-Beta4/Lumi-Android-1.2.0-Beta4.apk)"
+            "\n\n[1]: https://img.shields.io/badge/APK-ARM64_%C2%B7_x64-1f883d?logo=android&logoColor=3DDC84\n[APK]: https://github.com/Kerxs/Lumi/releases/download/v1.2.0-Beta4/Lumi-Android-1.2.0-Beta4.apk\n"
         ), "{}", p.text);
+        // what the apps show of it
+        assert_eq!(xxt_core::release::news(&p.text), "• 解决了一些已知问题。");
         assert_eq!(p.files, ["Lumi-Android-1.2.0-Beta4.apk", "Lumi-Setup-1.2.0-Beta4.exe"]);
         assert_eq!(p.missing, ["macOS", "Linux", "iPhone / iPad", "鸿蒙"]);
         for absent in ["macOS", "Linux", "tar.xz", "1.1.1"] {

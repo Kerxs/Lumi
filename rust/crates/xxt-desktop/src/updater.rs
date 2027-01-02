@@ -108,7 +108,7 @@ pub fn check(a: &mut App, by_user: bool) {
                     .unwrap_or("")
                     .trim_start_matches(['v', 'V'])
                     .to_string();
-                let notes = release.get("body").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                let notes = xxt_core::release::news(release.get("body").and_then(Value::as_str).unwrap_or(""));
                 let asset = pick_asset(&release);
                 if !is_newer(&tag, APP_VERSION) {
                     set_state(

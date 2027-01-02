@@ -183,7 +183,8 @@ fn newer_release(r: &serde_json::Value, version: &str, prefix: &str) -> Option<(
     let tag = r["tag_name"].as_str()?.trim_start_matches(['v', 'V']);
     let file = |a: &serde_json::Value| a["name"].as_str().is_some_and(|n| n.starts_with(prefix));
     let ours = r["assets"].as_array()?.iter().any(file);
-    (ours && xxt_core::release::is_newer(tag, version)).then(|| (tag.to_string(), r["body"].as_str().unwrap_or("").trim().to_string()))
+    (ours && xxt_core::release::is_newer(tag, version))
+        .then(|| (tag.to_string(), xxt_core::release::news(r["body"].as_str().unwrap_or(""))))
 }
 
 /// "" when the captcha model loads and the settings form is readable.
@@ -350,8 +351,8 @@ mod tests {
 
     #[test]
     fn an_update_needs_a_file_for_this_system() {
-        let r = json!({"tag_name": "v1.4.0", "body": "- x", "assets": [{"name": "Lumi-iOS-1.4.0-unsigned.ipa"}]});
-        assert_eq!(newer_release(&r, "1.3.0-Beta1", "Lumi-iOS-"), Some(("1.4.0".into(), "- x".into())));
+        let r = json!({"tag_name": "v1.4.0", "body": "- x\n\n### 按系统下载\n| a |", "assets": [{"name": "Lumi-iOS-1.4.0-unsigned.ipa"}]});
+        assert_eq!(newer_release(&r, "1.3.0-Beta1", "Lumi-iOS-"), Some(("1.4.0".into(), "• x".into())));
         assert_eq!(newer_release(&r, "1.3.0", "Lumi-HarmonyOS-"), None);
         assert_eq!(newer_release(&r, "1.4.0", "Lumi-iOS-"), None);
         assert_eq!(newer_release(&json!({}), "1.4.0", "Lumi-iOS-"), None);

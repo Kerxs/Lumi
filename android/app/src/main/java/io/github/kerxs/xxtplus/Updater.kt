@@ -54,6 +54,20 @@ object Updater {
     private fun beta(v: String): Int =
         Regex("(?i)beta\\.?(\\d+)").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
 
+    /** What is new, as plain text, from the text of a release page: the same as `news` in release.rs. */
+    fun news(page: String): String {
+        val lines = mutableListOf<String>()
+        for (raw in page.lines()) {
+            val line = raw.trimEnd()
+            val heading = line.startsWith("#")
+            if (heading && "下载" in line) break
+            if (lines.isEmpty() && (line.isEmpty() || line.startsWith("**Lumi"))) continue
+            val text = if (heading) line.trimStart('#').trimStart() else line
+            lines += (if (text.startsWith("- ")) "• " + text.drop(2) else text).replace("**", "").replace("`", "")
+        }
+        return lines.joinToString("\n").trimEnd()
+    }
+
     /** The version as people read it: "1.1.0-Beta1" shows as "1.1.0 Beta1". */
     fun displayVersion(ctx: Context): String = currentVersion(ctx).replaceFirst('-', ' ')
 
@@ -89,7 +103,7 @@ object Updater {
                 if (!quiet) { error = "最新版本 $version 没有提供安卓安装包"; showDialog = true }
                 return
             }
-            release = Release(version, json.optString("body").trim(), apk.optString("browser_download_url"),
+            release = Release(version, news(json.optString("body")), apk.optString("browser_download_url"),
                 apk.optString("name"), apk.optLong("size"), apk.optString("digest"), json.optString("html_url"))
             state = if (newer(version, currentVersion(ctx))) "available" else "latest"
             if (state == "available" || !quiet) showDialog = true
